@@ -109,7 +109,11 @@ namespace CppProject
 	{
 		av_log_set_level(AV_LOG_ERROR);
 		AVFormatContext* formatContext = nullptr;
+	#if LIBAVFORMAT_VERSION_MAJOR >= 59
 		const AVCodec* codec = nullptr;
+	#else
+		AVCodec* codec = nullptr;
+	#endif
 		AVCodecContext* codecContext = nullptr;
 		SwrContext* swrContext = nullptr;
 		AVFrame* decodedFrame = nullptr;

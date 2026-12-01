@@ -20,6 +20,7 @@
 #include <vector>
 
 #if __has_include(<vulkan/vulkan.h>)
+	#define MI_HAS_VULKAN_HEADERS 1
 	#define VK_NO_PROTOTYPES
 	#ifdef OS_WINDOWS
 		#define VK_USE_PLATFORM_WIN32_KHR
@@ -62,8 +63,10 @@
 		static constexpr VkStructureType MI_VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR = (VkStructureType)1000006000;
 	#endif
 #else
-	#error "Vulkan headers are required to build VulkanContext.cpp"
+	#define MI_HAS_VULKAN_HEADERS 0
 #endif
+
+#if MI_HAS_VULKAN_HEADERS
 
 namespace CppProject
 {
@@ -2601,3 +2604,53 @@ namespace CppProject
 		}
 	}
 }
+#else
+namespace CppProject
+{
+	struct VulkanSwapchain::Impl {};
+
+	VulkanSwapchain::VulkanSwapchain(QWidget*) {}
+	VulkanSwapchain::~VulkanSwapchain() {}
+	void VulkanSwapchain::MarkDirty() {}
+	void VulkanSwapchain::Present(FrameBuffer*) {}
+
+	namespace VulkanContext
+	{
+		bool Init() { return false; }
+		void Shutdown() {}
+		bool IsReady() { return false; }
+		uintptr_t GetDeviceHandle() { return 0; }
+		IntType GetMaxSize() { return 4096; }
+		void FlushAndWait() {}
+		void* CreateShaderModule(const void*, size_t) { return nullptr; }
+		void DestroyShaderModule(void*) {}
+		IntType CreateTexture(const QImage&) { return 0; }
+		void DestroyTexture(IntType) {}
+		void GenerateMipmaps(IntType) {}
+		void CreateFrameBuffer(FrameBuffer*, QSize, bool, bool) {}
+		void DestroyFrameBuffer(FrameBuffer*) {}
+		IntType GetFrameBufferColorTexId(const FrameBuffer*) { return 0; }
+		bool BeginFrameBuffer(FrameBuffer*) { return false; }
+		void EndFrameBuffer(FrameBuffer*) {}
+		void CopyFrameBufferData(FrameBuffer*, bool, uchar*) {}
+		void SetMRTIndex(IntType, FrameBuffer*) {}
+		void ResetMRT() {}
+		void ClearColor(QColor) {}
+		void ClearDepth() {}
+		void SetCulling(bool) {}
+		void SetCullFrontFace(bool) {}
+		void SetDepthTest(bool) {}
+		void SetDepthWrite(bool) {}
+		void SetBlendingFuncs(IntType, IntType, IntType, IntType) {}
+		void SetColorMask(bool) {}
+		void SetStencilMode(int) {}
+		void ClearStencil() {}
+		bool CreateMeshBuffers(VkMeshBuffers&, const void*, uint64_t, const void*, uint64_t) { return false; }
+		bool UpdateMeshVertexBuffer(VkMeshBuffers&, const void*, uint64_t) { return false; }
+		void DestroyMeshBuffers(VkMeshBuffers&) {}
+		void BindStaticBuffers(const VkMeshBuffers&) {}
+		void BindDynamicBuffers(const void*, uint64_t, const void*, uint64_t) {}
+		void SubmitDraw(void*, void*, int, int, IntType, const void*, uint32_t, const void*, uint32_t, IntType, const IntType*, const BoolType*, const BoolType*, IntType) {}
+	}
+}
+#endif
