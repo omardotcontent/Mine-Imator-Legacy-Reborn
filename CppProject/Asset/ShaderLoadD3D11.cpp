@@ -391,7 +391,7 @@ namespace CppProject
         const QString localCache = cacheLocation.isEmpty() ? QString() : cacheLocation + "/Direct3D11";
         const bool useLocalCache = useCache && !prepareCache && !App->checkStartup && !localCache.isEmpty();
         bool haveEmbeddedPair = useCache && !prepareCache && fragmentIncludes.isEmpty()
-            && name != "shader_clip" && name != "world_checker"
+            && name != "shader_clip"
             && QFile::exists(vsCacheName) && QFile::exists(fsCacheName);
     #if DEBUG_MODE
         if (haveEmbeddedPair)
