@@ -176,33 +176,23 @@ namespace CppProject
 			{
 				glVertexBuffer = new QOpenGLBuffer(QOpenGLBuffer::VertexBuffer);
 				glVertexBuffer->create();
-				glVertexBuffer->setUsagePattern(QOpenGLBuffer::DynamicDraw);
+				glVertexBuffer->setUsagePattern(QOpenGLBuffer::StreamDraw);
 
 				glIndexBuffer = new QOpenGLBuffer(QOpenGLBuffer::IndexBuffer);
 				glIndexBuffer->create();
-				glIndexBuffer->setUsagePattern(QOpenGLBuffer::DynamicDraw);
+				glIndexBuffer->setUsagePattern(QOpenGLBuffer::StreamDraw);
 			}
 
 			// Bind buffers
 			if (!glVertexBuffer->bind() || !glIndexBuffer->bind())
 				return;
 
-			// Write data
-			if (vertSize > vertexBufferSize)
-			{
-				glVertexBuffer->allocate(vertices.Data(), vertSize);
-				vertexBufferSize = vertSize;
-			}
-			else
-				glVertexBuffer->write(0, vertices.Data(), vertSize);
+			// Orphan/stream buffers so cross-context GPU draws never sample overwritten data
+			glVertexBuffer->allocate(vertices.Data(), vertSize);
+			vertexBufferSize = vertSize;
 
-			if (indSize > indexBufferSize)
-			{
-				glIndexBuffer->allocate(indices.Data(), indSize);
-				indexBufferSize = indSize;
-			}
-			else
-				glIndexBuffer->write(0, indices.Data(), indSize);
+			glIndexBuffer->allocate(indices.Data(), indSize);
+			indexBufferSize = indSize;
 		#endif
 		}
 		vertices.Reset();

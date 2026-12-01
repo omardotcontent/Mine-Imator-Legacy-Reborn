@@ -384,6 +384,10 @@ namespace CppProject
 				sVar(setting_timeline_select_jump) = value_get_real(DsMap(interfacemap).Value(/*"timeline_select_jump"*/ STR(3006)), sVar(setting_timeline_select_jump));
 				sVar(setting_timeline_hide_ghosts) = value_get_real(DsMap(interfacemap).Value(/*"timeline_hide_ghosts"*/ STR(3007)), sVar(setting_timeline_hide_ghosts));
 				sVar(setting_timeline_frame_snap) = value_get_real(DsMap(interfacemap).Value(/*"timeline_frame_snap"*/ STR(3008)), sVar(setting_timeline_frame_snap));
+				{
+					extern BoolType g_setting_timeline_audio_scrub;
+					g_setting_timeline_audio_scrub = value_get_real(DsMap(interfacemap).Value(StringType("timeline_audio_scrub")), g_setting_timeline_audio_scrub) > 0;
+				}
 				sReal(setting_z_is_up) = value_get_real(DsMap(interfacemap).Value(/*"z_is_up"*/ STR(3009)), sReal(setting_z_is_up));
 				sBool(setting_show_shortcuts_bar) = value_get_real(DsMap(interfacemap).Value(/*"show_shortcuts_bar"*/ STR(3010)), sBool(setting_show_shortcuts_bar));
 				sVar(setting_gizmos_face_camera) = value_get_real(DsMap(interfacemap).Value(/*"gizmos_face_camera"*/ STR(3011)), sVar(setting_gizmos_face_camera));
@@ -921,6 +925,10 @@ namespace CppProject
 		json_save_var_bool(/*"timeline_select_jump"*/ STR(3006), sVar(setting_timeline_select_jump));
 		json_save_var_bool(/*"timeline_hide_ghosts"*/ STR(3007), sVar(setting_timeline_hide_ghosts));
 		json_save_var_bool(/*"timeline_frame_snap"*/ STR(3008), sVar(setting_timeline_frame_snap));
+		{
+			extern BoolType g_setting_timeline_audio_scrub;
+			json_save_var_bool(StringType("timeline_audio_scrub"), g_setting_timeline_audio_scrub);
+		}
 		json_save_var_bool(/*"z_is_up"*/ STR(3009), sReal(setting_z_is_up));
 		json_save_var_bool(/*"separate_tool_modes"*/ STR(3016), sVar(setting_separate_tool_modes));
 		{

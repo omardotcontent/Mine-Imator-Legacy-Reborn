@@ -262,10 +262,12 @@ namespace CppProject
 				rot = vec3(sVar(value).Value(e_value_ROT_X), sVar(value).Value(e_value_ROT_Y), sVar(value).Value(e_value_ROT_Z));
 				sca = vec3(sVar(value).Value(e_value_SCA_X), sVar(value).Value(e_value_SCA_Y), sVar(value).Value(e_value_SCA_Z));
 				sMat(matrix_local) = matrix_create(pos, rot, sca);
+				VecType incomingCustomBend;
+				BoolType hasIncomingCustomBend = false;
 				{
 					extern BoolType tl_ext_get_incoming_custom_bend(IntType boneTl, VecType& outBendAngles);
-					VecType incomingCustomBend;
-					if (tl_ext_get_incoming_custom_bend(self->id, incomingCustomBend))
+					hasIncomingCustomBend = tl_ext_get_incoming_custom_bend(self->id, incomingCustomBend);
+					if (hasIncomingCustomBend)
 						sMat(matrix_local) = matrix_multiply(sMat(matrix_local), matrix_create(point3D(IntType(0), IntType(0), IntType(0)), incomingCustomBend, vec3(IntType(1))));
 				}
 				sVar(matrix) = matrix_multiply(sMat(matrix_local), sMat(matrix_parent));
@@ -315,7 +317,10 @@ namespace CppProject
 					parmat = array_copy_1d(sMat(matrix_parent));
 					if (!(sVar(inherit_rotation) > 0))
 						matrix_remove_rotation(VarType::CreateRef(parmat));
-					matrixnoscale = matrix_multiply(matrix_create(pos, rot, vec3(IntType(1))), parmat);
+					matrixnoscale = matrix_create(pos, rot, vec3(IntType(1)));
+					if (hasIncomingCustomBend)
+						matrixnoscale = matrix_multiply(matrixnoscale, matrix_create(point3D(IntType(0), IntType(0), IntType(0)), incomingCustomBend, vec3(IntType(1))));
+					matrixnoscale = matrix_multiply(matrixnoscale, parmat);
 					if (hasik)
 						matrixnoscale = matrix_multiply(sArr(part_joints_matrix).Value(IntType(0)), matrixnoscale);
 					else if (hasExtIk)

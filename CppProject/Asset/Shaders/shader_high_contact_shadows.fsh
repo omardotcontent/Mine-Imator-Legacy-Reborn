@@ -36,7 +36,15 @@ float transformDepth(float depth)
 vec3 posFromBuffer(vec2 coord, float depth)
 {
 	vec4 pos = uProjMatrixInv * vec4(coord.x * 2.0 - 1.0, 1.0 - coord.y * 2.0, transformDepth(depth), 1.0);
-	return pos.xyz / pos.w;
+	return pos.xyz / max(abs(pos.w), 0.0001);
+}
+
+vec2 projectContactUV(vec3 viewPos)
+{
+	vec4 clip = uProjMatrix * vec4(viewPos, 1.0);
+	vec2 uv = (clip.xy / max(0.0001, clip.w)) * 0.5 + 0.5;
+	uv.y = 1.0 - uv.y;
+	return uv;
 }
 
 float screenNoise(vec2 px)
@@ -46,7 +54,7 @@ float screenNoise(vec2 px)
 
 void main()
 {
-	vec4 depthTex = texture2D(uDepthBuffer, vTexCoord);
+	vec4 depthTex = texture2D(/* lod0 */uDepthBuffer, vTexCoord);
 	if (depthTex.a < 0.99 || uStrength <= 0.001)
 	{
 		gl_FragColor = vec4(1.0);
@@ -54,19 +62,19 @@ void main()
 	}
 	
 	// Respect emissive/SSAO brightness mask (.r) so glowing blocks aren't darkened
-	float brMask = texture2D(uMaterialBuffer, vTexCoord).r;
+	float brMask = texture2D(/* lod0 */uMaterialBuffer, vTexCoord).r;
 	if (brMask <= 0.01)
 	{
 		gl_FragColor = vec4(1.0);
 		return;
 	}
 	
-	vec3 N = unpackNormal(texture2D(uNormalBuffer, vTexCoord));
+	vec3 N = unpackNormal(texture2D(/* lod0 */uNormalBuffer, vTexCoord));
 	vec3 rayDir = normalize(uSunViewDir);
 	
 	// Skip faces already turned away from the sun (prevents self-shadowing bands on flat walls)
 	float ndotl = dot(N, rayDir);
-	if (ndotl <= 0.06)
+	if (ndotl <= 0.04)
 	{
 		gl_FragColor = vec4(1.0);
 		return;
@@ -75,7 +83,7 @@ void main()
 	float originDepth = unpackDepth(depthTex);
 	vec3 origin = posFromBuffer(vTexCoord, originDepth);
 	float viewDist = max(0.5, origin.z);
-	if (viewDist > 650.0)
+	if (viewDist > 850.0)
 	{
 		gl_FragColor = vec4(1.0);
 		return;
@@ -85,14 +93,15 @@ void main()
 	float slope = 1.0 - clamp(ndotl, 0.0, 1.0);
 	
 	int steps = clamp(uSteps, 8, MAXSTEPS);
-	float rayLen = clamp(uLength, 0.5, 40.0) * clamp(viewDist / 28.0, 0.30, 1.0);
+	float rayLen = clamp(uLength, 0.5, 40.0) * clamp(viewDist / 26.0, 0.30, 1.15);
 	float jitter = screenNoise(vTexCoord * max(uScreenSize, vec2(1.0, 1.0)));
-	float thickness = max(0.35, uThickness) * clamp(viewDist / 32.0, 0.45, 2.5);
+	float thickness = max(0.35, uThickness) * clamp(viewDist / 30.0, 0.40, 2.5);
 	
-	vec3 rayStart = origin + N * (pxWorld * (1.6 + 2.8 * slope));
-	float baseBias = pxWorld * (1.2 + 2.6 * slope);
+	vec3 rayStart = origin + N * (pxWorld * (1.35 + 2.5 * slope));
+	float baseBias = pxWorld * (1.05 + 2.3 * slope);
 	
 	float occluded = 0.0;
+	vec3 prevPos = rayStart;
 	
 	for (int i = 0; i < MAXSTEPS; i++)
 	{
@@ -100,8 +109,8 @@ void main()
 			break;
 		
 		float fracS = (float(i) + 0.15 + 0.85 * jitter) / float(steps);
-		float t = rayLen * mix(fracS, fracS * fracS, 0.42);
-		float stepBias = baseBias + (t / float(steps)) * (0.35 + 0.45 * slope);
+		float t = rayLen * mix(fracS, fracS * fracS, 0.45);
+		float stepBias = baseBias + (t / float(steps)) * (0.28 + 0.40 * slope);
 		vec3 samplePos = rayStart + rayDir * t;
 		if (samplePos.z <= uNear || samplePos.z >= uFar)
 			break;
@@ -117,27 +126,64 @@ void main()
 		
 		vec2 pxDelta = (uv - vTexCoord) * max(uScreenSize, vec2(1.0, 1.0));
 		if (dot(pxDelta, pxDelta) < 2.25)
+		{
+			prevPos = samplePos;
 			continue;
+		}
 		
 		vec4 sDepth = texture2D(/* lod0 */uDepthBuffer, uv);
 		if (sDepth.a < 0.99)
+		{
+			prevPos = samplePos;
 			continue;
+		}
 		
 		float sceneZ = posFromBuffer(uv, unpackDepth(sDepth)).z;
 		float diff = samplePos.z - sceneZ;
 		
 		if (diff > stepBias && diff < thickness + stepBias)
 		{
-			float hitWeight = smoothstep(stepBias, stepBias + thickness * 0.25, diff) * (1.0 - smoothstep(stepBias + thickness * 0.65, stepBias + thickness, diff));
-			float distFade = 1.0 - smoothstep(0.55, 1.0, t / rayLen);
-			occluded = max(occluded, hitWeight * distFade);
-			if (occluded > 0.92)
+			// 4-step binary refinement for pin-sharp thin geometry contact shadows
+			vec3 lo = prevPos;
+			vec3 hi = samplePos;
+			for (int b = 0; b < 4; b++)
+			{
+				vec3 mid = 0.5 * (lo + hi);
+				vec2 mUV = projectContactUV(mid);
+				vec4 mD = texture2D(/* lod0 */uDepthBuffer, clamp(mUV, vec2(0.001), vec2(0.999)));
+				if (mD.a >= 0.99)
+				{
+					float mSceneZ = posFromBuffer(mUV, unpackDepth(mD)).z;
+					float mDiff = mid.z - mSceneZ;
+					if (mDiff > stepBias && mDiff < thickness + stepBias)
+						hi = mid;
+					else
+						lo = mid;
+				}
+				else
+					lo = mid;
+			}
+			vec2 refUV = projectContactUV(hi);
+			vec4 refDepth = texture2D(/* lod0 */uDepthBuffer, clamp(refUV, vec2(0.001), vec2(0.999)));
+			float refZ = (refDepth.a >= 0.99) ? posFromBuffer(refUV, unpackDepth(refDepth)).z : sceneZ;
+			float refDiff = hi.z - refZ;
+			float hitFrac = clamp(length(hi - rayStart) / max(rayLen, 0.01), 0.0, 1.0);
+			
+			// Crisp near contact point, soft penumbra further along ray + smooth screen border fade
+			float thickWin = smoothstep(stepBias * 0.75, stepBias + thickness * 0.22, refDiff) * (1.0 - smoothstep(stepBias + thickness * 0.65, stepBias + thickness * 1.15, refDiff));
+			float distSoft = 1.0 - smoothstep(0.45, 1.0, hitFrac);
+			vec2 edgeF = smoothstep(vec2(0.0), vec2(0.04), refUV) * (vec2(1.0) - smoothstep(vec2(0.96), vec2(1.0), refUV));
+			float edgeWeight = edgeF.x * edgeF.y;
+			
+			occluded = max(occluded, thickWin * distSoft * edgeWeight);
+			if (occluded > 0.94)
 				break;
 		}
+		prevPos = samplePos;
 	}
 	
-	float sunFade = smoothstep(0.06, 0.28, ndotl);
-	float farFade = 1.0 - smoothstep(350.0, 650.0, viewDist);
-	float vis = 1.0 - clamp(occluded * uStrength * brMask * sunFade * farFade, 0.0, 0.88);
+	float sunFade = smoothstep(0.04, 0.24, ndotl);
+	float farFade = 1.0 - smoothstep(450.0, 850.0, viewDist);
+	float vis = 1.0 - clamp(occluded * uStrength * brMask * sunFade * farFade, 0.0, 0.90);
 	gl_FragColor = vec4(vis, vis, vis, 1.0);
 }

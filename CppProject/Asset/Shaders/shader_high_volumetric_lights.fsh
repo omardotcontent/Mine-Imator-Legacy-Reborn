@@ -70,23 +70,37 @@ float screenJitter(vec2 px)
 	return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
-float evalSunVisibility(vec3 worldP)
+float volHgPhase(float cosTheta, float g)
+{
+	float g2 = g * g;
+	float denom = max(0.05, 1.0 + g2 - 2.0 * g * cosTheta);
+	return (1.0 - g2) / (denom * sqrt(denom));
+}
+
+vec2 rotTap2D(vec2 v, float cs, float sn)
+{
+	return vec2(v.x * cs - v.y * sn, v.x * sn + v.y * cs);
+}
+
+float evalSunVisibility(vec3 worldP, float rotAng)
 {
 	if (uSunShadowEnable < 1)
 		return 1.0;
 	vec4 sunSc = uSunLightMatrix * vec4(worldP, 1.0);
-	if (sunSc.z <= uSunLightNear || sunSc.z >= uSunLightFar)
+	if (sunSc.w <= 0.001 || sunSc.z <= uSunLightNear || sunSc.z >= uSunLightFar)
 		return 1.0;
-	vec2 sunUV = (vec2(sunSc.x, -sunSc.y) / max(0.0001, sunSc.z) + 1.0) * 0.5;
+	vec2 sunUV = (vec2(sunSc.x, -sunSc.y) / max(0.0001, sunSc.w) + 1.0) * 0.5;
 	if (sunUV.x <= 0.0 || sunUV.x >= 1.0 || sunUV.y <= 0.0 || sunUV.y >= 1.0)
 		return 1.0;
-	float r = max(uSunShadowTexel, 0.0002) * 0.75;
+	float r = max(uSunShadowTexel, 0.0002) * 0.85;
+	float cs = cos(rotAng);
+	float sn = sin(rotAng);
 	float rangeZ = uSunLightFar - uSunLightNear;
 	float cmpZ = sunSc.z - 4.0;
-	float d0 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + vec2(-r, -0.5 * r), vec2(0.0), vec2(1.0)))) * rangeZ;
-	float d1 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + vec2( 0.5 * r, -r), vec2(0.0), vec2(1.0)))) * rangeZ;
-	float d2 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + vec2( r,  0.5 * r), vec2(0.0), vec2(1.0)))) * rangeZ;
-	float d3 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + vec2(-0.5 * r,  r), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d0 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + rotTap2D(vec2(-r, -0.5 * r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d1 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + rotTap2D(vec2( 0.5 * r, -r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d2 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + rotTap2D(vec2( r,  0.5 * r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d3 = uSunLightNear + unpackSunDepth(texture2D(/* lod0 */uSunDepthBuffer, clamp(sunUV + rotTap2D(vec2(-0.5 * r,  r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
 	float vis = 0.0;
 	vis += (cmpZ <= d0) ? 0.25 : 0.0;
 	vis += (cmpZ <= d1) ? 0.25 : 0.0;
@@ -95,7 +109,7 @@ float evalSunVisibility(vec3 worldP)
 	return vis;
 }
 
-float evalSpotVisibility(vec3 worldP)
+float evalSpotVisibility(vec3 worldP, float rotAng)
 {
 	if (uSpotShadowEnable < 1)
 		return 1.0;
@@ -105,13 +119,15 @@ float evalSpotVisibility(vec3 worldP)
 	vec2 spUV = (vec2(spSc.x, -spSc.y) / max(0.0001, spSc.w) + 1.0) * 0.5;
 	if (spUV.x <= 0.0 || spUV.x >= 1.0 || spUV.y <= 0.0 || spUV.y >= 1.0)
 		return 1.0;
-	float r = max(uSpotShadowTexel, 0.0002) * 0.75;
+	float r = max(uSpotShadowTexel, 0.0002) * 0.85;
+	float cs = cos(rotAng);
+	float sn = sin(rotAng);
 	float rangeZ = max(0.0001, uSpotLightFar - uSpotLightNear);
 	float cmpZ = spSc.z - 1.25;
-	float d0 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + vec2(-r, -0.5 * r), vec2(0.0), vec2(1.0)))) * rangeZ;
-	float d1 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + vec2( 0.5 * r, -r), vec2(0.0), vec2(1.0)))) * rangeZ;
-	float d2 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + vec2( r,  0.5 * r), vec2(0.0), vec2(1.0)))) * rangeZ;
-	float d3 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + vec2(-0.5 * r,  r), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d0 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + rotTap2D(vec2(-r, -0.5 * r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d1 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + rotTap2D(vec2( 0.5 * r, -r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d2 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + rotTap2D(vec2( r,  0.5 * r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
+	float d3 = uSpotLightNear + unpackSunDepth(texture2D(/* lod0 */uSpotDepthBuffer, clamp(spUV + rotTap2D(vec2(-0.5 * r,  r), cs, sn), vec2(0.0), vec2(1.0)))) * rangeZ;
 	float vis = 0.0;
 	vis += (cmpZ <= d0) ? 0.25 : 0.0;
 	vis += (cmpZ <= d1) ? 0.25 : 0.0;
@@ -121,7 +137,7 @@ float evalSpotVisibility(vec3 worldP)
 }
 
 // Evaluate lighting scattered from all Point, Spot, and Emit lights at a sample inside a Volume
-vec3 evalInVolumeLights(vec3 sampleView, vec3 worldP, vec3 rayDir, int lcount)
+vec3 evalInVolumeLights(vec3 sampleView, vec3 worldP, vec3 rayDir, int lcount, float rotAng)
 {
 	vec3 scatter = vec3(0.0);
 	for (int k = 0; k < MAXLIGHTS; k++)
@@ -156,14 +172,14 @@ vec3 evalInVolumeLights(vec3 sampleView, vec3 worldP, vec3 rayDir, int lcount)
 				float coneW = smoothstep(cosOuter, cosInner, cosAng);
 				atten *= coneW;
 				if (k == uSpotShadowIndex && uSpotShadowEnable > 0 && atten > 0.0005)
-					atten *= evalSpotVisibility(worldP);
+					atten *= evalSpotVisibility(worldP, rotAng);
 			}
 
 			if (atten > 0.0005)
 			{
-				float cosTheta = dot(rayDir, -lightToSample);
-				float phase = 0.72 + 0.65 * pow(clamp(cosTheta * 0.5 + 0.5, 0.0, 1.0), 2.2);
-				scatter += kd1.rgb * kd1.w * atten * phase * 2.3;
+				float cosTheta = clamp(dot(rayDir, -lightToSample), -1.0, 1.0);
+				float phase = 0.38 + 0.62 * min(volHgPhase(cosTheta, 0.52), 4.5);
+				scatter += kd1.rgb * kd1.w * atten * phase * 2.15;
 			}
 		}
 	}
@@ -178,18 +194,21 @@ void main()
 		return;
 	}
 	
-	float rawDepth = unpackDepth(texture2D(uDepthBuffer, vTexCoord));
+	float rawDepth = unpackDepth(texture2D(/* lod0 */uDepthBuffer, vTexCoord));
 	vec3 endPos = posFromBuffer(vTexCoord, rawDepth);
 	float maxRayDist = length(endPos);
 	vec3 rayDir = endPos / max(0.0001, maxRayDist);
 	
 	int lcount = clamp(uLightCount, 0, MAXLIGHTS);
 	int steps = clamp(uSteps, 8, MAXSTEPS);
-	float jitter = screenJitter(vTexCoord * max(uScreenSize, vec2(1.0, 1.0)));
+	vec2 pxCoord = vTexCoord * max(uScreenSize, vec2(1.0, 1.0));
+	float jitter = screenJitter(pxCoord);
+	float shadowRot = screenJitter(pxCoord + vec2(37.0, 19.0)) * 6.2831853;
 
-	vec3 viewRayW = normalize((uViewMatrixInv * vec4(rayDir, 0.0)).xyz);
-	float sunCos = dot(viewRayW, normalize(uSunLightDir));
-	float sunPhase = 0.55 + 0.85 * pow(clamp(sunCos * 0.5 + 0.5, 0.0, 1.0), 3.0);
+	vec4 vr4 = uViewMatrixInv * vec4(rayDir, 0.0);
+	vec3 viewRayW = normalize(vr4.xyz);
+	float sunCos = clamp(dot(viewRayW, normalize(uSunLightDir)), -1.0, 1.0);
+	float sunPhase = 0.30 + 0.55 * min(volHgPhase(sunCos, 0.62), 5.0) + 0.15 * volHgPhase(sunCos, -0.20);
 	
 	vec3 volAccum = vec3(0.0);
 	
@@ -240,22 +259,29 @@ void main()
 				float t = tStart + stepLen * (float(s) + jitter);
 				vec3 localP = rayOrigL + rayDirL * t;
 				vec3 sampleView = rayDir * t;
-				vec3 worldP = (uViewMatrixInv * vec4(sampleView, 1.0)).xyz;
+				vec4 wp4 = uViewMatrixInv * vec4(sampleView, 1.0);
+				vec3 worldP = wp4.xyz;
 				float mediumDens = volumeMediumDensity(localP, worldP * noiseScale + windVel, shapeType, typeCode, edgeSoft, noiseSoft) * stepLen;
 				if (mediumDens <= 0.0001)
 					continue;
 
-				vec3 lightInVol = evalInVolumeLights(sampleView, worldP, rayDir, lcount);
-				float sunVis = evalSunVisibility(worldP);
+				float stepRot = shadowRot + float(s) * 2.3999632;
+				vec3 lightInVol = evalInVolumeLights(sampleView, worldP, rayDir, lcount, stepRot);
+				float sunVis = evalSunVisibility(worldP, stepRot);
 				vec3 sunScatter = (uSunShadowEnable > 0) ? (uSunLightColor.rgb * sunVis * sunPhase * 0.55) : vec3(0.0);
 				vec3 ambTerm = (uSunShadowEnable > 0) ? (baseAmb * (0.35 + 0.65 * sunVis)) : baseAmb;
-				float sigma = mediumDens * volDensity;
-				volSum += transmittance * volCol * (ambTerm + sunScatter + lightInVol) * mediumDens;
-				transmittance *= exp(-sigma * 0.45);
+				// Frostbite/Hillaire analytical energy-conserving step integration
+				float densityStep = max(mediumDens * volDensity, 0.0);
+				float sigmaT = densityStep * 0.45;
+				float stepTrans = exp(-sigmaT);
+				float integScale = (sigmaT > 0.0001) ? ((1.0 - stepTrans) / sigmaT) : 1.0;
+				vec3 inScatter = volCol * (ambTerm + sunScatter + lightInVol) * densityStep;
+				volSum += transmittance * inScatter * integScale;
+				transmittance *= stepTrans;
 				if (transmittance < 0.02)
 					break;
 			}
-			volAccum += volSum * volDensity;
+			volAccum += volSum;
 		}
 	}
 	

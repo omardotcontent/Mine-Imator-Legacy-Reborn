@@ -1026,9 +1026,18 @@ namespace CppProject
 		}
 		RealType snapval = ((sReal(dragger_snap) > 0) ? sReal(setting_snap_size_rotation) : 0.1);
 		VecType def = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_default_angle) : vec3(IntType(0));
-		VecType bendAxis = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_axis) : vec3(IntType(1));
-		VecType bendMin = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_direction_min) : vec3(-IntType(180));
-		VecType bendMax = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_direction_max) : vec3(IntType(180));
+		VecType bendAxis, bendMin, bendMax, bendInvert;
+		if (hasNativeBend)
+		{
+			bendAxis = idVec(idVar(global::tl_edit, model_part), bend_axis);
+			bendMin = idVec(idVar(global::tl_edit, model_part), bend_direction_min);
+			bendMax = idVec(idVar(global::tl_edit, model_part), bend_direction_max);
+		}
+		else
+		{
+			extern void tl_ext_get_custom_bend_limits(IntType parentTl, VecType& outAxis, VecType& outMin, VecType& outMax, VecType& outInvert);
+			tl_ext_get_custom_bend_limits(global::tl_edit, bendAxis, bendMin, bendMax, bendInvert);
+		}
 		ArrType axis, axisname, wheelx, color;
 		VarType axislen;
 		IntType wheel;

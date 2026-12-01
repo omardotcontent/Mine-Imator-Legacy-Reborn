@@ -1584,7 +1584,7 @@ namespace CppProject
 			
 			default:
 			{
-				if (name == StringType("renderssrratio") || name == StringType("rendervolumetricratio"))
+				if (name == StringType("renderssrratio") || name == StringType("rendervolumetricratio") || name == StringType("renderssgiratio"))
 				{
 					menu_add_item({ 0.5, /*"50% ("*/ STR(1564) + text_get({ /*"renderssaoratiofast"*/ STR(1565) }) + /*")"*/ STR(1151) });
 					menu_add_item({ 0.75, /*"75% ("*/ STR(1566) + text_get({ /*"renderssaoratiobalanced"*/ STR(1567) }) + /*")"*/ STR(1151) });

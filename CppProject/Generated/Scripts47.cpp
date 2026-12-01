@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -562,6 +563,7 @@ namespace CppProject
 			g_project_render_pbr_emissive_strength = 1.5;
 			g_project_render_pbr_ao_strength = 0.75;
 		}
+		Tier1ResetSettings();
 		sVar(project_bend_style) = /*"blocky"*/ STR(2029);
 		sVar(project_render_opaque_leaves) = false;
 		sVar(project_render_liquid_animation) = true;
@@ -1153,6 +1155,7 @@ namespace CppProject
 			json_save_var(StringType("pbr_emissive_strength"), g_project_render_pbr_emissive_strength);
 			json_save_var(StringType("pbr_ao_strength"), g_project_render_pbr_ao_strength);
 		}
+		Tier1SaveSettingsJson();
 		json_save_object_done();
 	}
 	

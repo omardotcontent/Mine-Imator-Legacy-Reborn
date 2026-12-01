@@ -495,6 +495,7 @@ namespace CppProject
 			GFX->surface = win->GetSurface();
 			GFX->surface->BeginUse(win->size());
 
+			GFX->ClearColor(QColor(0, 0, 0, 255));
 			GFX->ClearDepth();
 			GFX->shader = PR->GetShader();
 			GFX->shader->BeginUse();
@@ -555,6 +556,10 @@ namespace CppProject
 			GFX->shader->EndUse();
 			if (GFX->surface)
 				GFX->surface->EndUse();
+		#if API_OPENGL
+			if (!VK_ACTIVE)
+				GFX->glFinish();
+		#endif
 
 			win->mouseWheel = 0;
 			win->mouseLastPos = win->mousePos;
@@ -674,8 +679,15 @@ namespace CppProject
 		if (!unlimited)
 		{
 			double targetMs = 1000.0 / targetFps;
-			delayMs = std::max(0, (int)std::floor(targetMs - workMs));
+			delayMs = std::max(1, (int)std::floor(targetMs - workMs));
 		}
+	#if API_OPENGL
+		else if (mainWindow && !VK_ACTIVE && mainWindow->glWidget && mainWindow->glWidget->swapPending)
+		{
+			// Yield briefly so Qt processes QEvent::Paint instead of starving UI repaints
+			delayMs = 1;
+		}
+	#endif
 		stepTimer.start(delayMs, Qt::PreciseTimer, this);
 	}
 

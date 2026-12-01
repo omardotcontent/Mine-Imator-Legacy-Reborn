@@ -246,9 +246,13 @@ namespace CppProject
 		// Restore blending
 		D3DContext->OMSetBlendState(prevState, blendFactor, 0xFFFFFFFF);
 	#else
-		// Redo frame if blocked, otherwise flip swapchain index and schedule draw
+		// Redo frame if blocked, otherwise publish completed swapchain surface and schedule paint
 		if (!App->blocked)
+		{
+			glWidget->presentIndex = glWidget->swapchainIndex;
 			glWidget->swapchainIndex = 1 - glWidget->swapchainIndex;
+			glWidget->swapPending = true;
+		}
 		glWidget->update();
 	#endif
 	}
@@ -503,6 +507,8 @@ namespace CppProject
 				double hintY = std::clamp(waylandVirtualWrap ? waylandVirtualY : (double)mousePos.y(), 0.0, (double)std::max(0, height() - 1));
 				WaylandSupport::UnlockPointer(this, hintX, hintY);
 				mousePos = mouseLastPos = QPoint((int)std::llround(hintX), (int)std::llround(hintY));
+				mouseLocked = false;
+				mouseUnlock = false;
 				waylandPointerLocked = false;
 				waylandVirtualWrap = false;
 				waylandFrameDeltaX = 0.0;

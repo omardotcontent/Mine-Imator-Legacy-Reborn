@@ -60,6 +60,17 @@ namespace CppProject
 			tex3 = tex4;
 			tex4 = tmp;
 		}
+		extern void model_shape_get_mbcb_ext(IntType shapeId, VecType outVerts[8], BoolType& outHasVerts, BoolType& outMirrorY);
+		VecType vOff[8];
+		BoolType hasVerts = false;
+		BoolType texMirrorY = false;
+		model_shape_get_mbcb_ext(self->id, vOff, hasVerts, texMirrorY);
+		if (texMirrorY)
+		{
+			VecType tmp;
+			tmp = tex1; tex1 = tex4; tex4 = tmp;
+			tmp = tex2; tex2 = tex3; tex3 = tmp;
+		}
 		RealType detail = IntType(2);
 		RealType sharpbend, bendstart, bendend, bendsegsize;
 		VarType bendsize;
@@ -72,14 +83,18 @@ namespace CppProject
 		bendsegsize = (RealType)bendsize / detail;
 		invangle = (sInt(bend_part) == e_part_LOWER || sInt(bend_part) == e_part_BACK || sInt(bend_part) == e_part_LEFT);
 		VecType p1, p2;
+		VecType vs1 = vec3(IntType(0)), vs2 = vec3(IntType(0));
+		VecType ve1 = vec3(IntType(0)), ve2 = vec3(IntType(0));
 		VarType n1, n2;
 		RealType texp1;
 		if (segaxis == X_)
 		{
 			bendstart = (sVar(bend_offset) - (sVar(position).Value(X_) + x1)) - (RealType)bendsize / 2.0;
 			bendend = (sVar(bend_offset) - (sVar(position).Value(X_) + x1)) + (RealType)bendsize / 2.0;
-			p1 = point3D(x1, y1, z2);
-			p2 = point3D(x1, y1, z1);
+			vs1 = vOff[2]; vs2 = vOff[0];
+			ve1 = vOff[3]; ve2 = vOff[1];
+			p1 = point3D_add(point3D(x1, y1, z2), vs1);
+			p2 = point3D_add(point3D(x1, y1, z1), vs2);
 			texp1 = tex1.Real(X_);
 		}
 		else
@@ -87,8 +102,10 @@ namespace CppProject
 			{
 				bendstart = (sVar(bend_offset) - (sVar(position).Value(Z_) + z1)) - (RealType)bendsize / 2.0;
 				bendend = (sVar(bend_offset) - (sVar(position).Value(Z_) + z1)) + (RealType)bendsize / 2.0;
-				p1 = point3D(x1, y1, z1);
-				p2 = point3D(x2, y1, z1);
+				vs1 = vOff[0]; vs2 = vOff[1];
+				ve1 = vOff[2]; ve2 = vOff[3];
+				p1 = point3D_add(point3D(x1, y1, z1), vs1);
+				p2 = point3D_add(point3D(x2, y1, z1), vs2);
 				texp1 = tex3.Real(Y_);
 			}
 		
@@ -148,6 +165,7 @@ namespace CppProject
 			
 			
 			segpos += max({ segsize, 0.005 });
+			RealType segFrac = (std::abs((double)size.Real(segaxis)) > 1e-6) ? std::clamp((double)(segpos / size.Real(segaxis)), 0.0, 1.0) : 1.0;
 			if (segaxis == X_)
 			{
 				np1 = point3D(x1 + segpos, y1, z2);
@@ -160,9 +178,17 @@ namespace CppProject
 				{
 					np1 = point3D(x1, y1, z1 + segpos);
 					np2 = point3D(x2, y1, z1 + segpos);
-					RealType toff = (segpos / size.Real(Z_)) * texsize.Real(Z_);
+					RealType toff = (segpos / size.Real(Z_)) * texsize.Real(Z_) * negate(texMirrorY);
 					ntexp1 = tex3.Real(Y_) - toff;
 				}
+			if (hasVerts)
+			{
+				auto lerpPt3 = [](const VecType& a, const VecType& b, RealType t) -> VecType {
+					return point3D(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t));
+				};
+				np1 = point3D_add(np1, lerpPt3(vs1, ve1, segFrac));
+				np2 = point3D_add(np2, lerpPt3(vs2, ve2, segFrac));
+			}
 			
 			if (isbent)
 			{
@@ -192,7 +218,7 @@ namespace CppProject
 			np2 = point3D_mul_matrix(np2, mat);
 			nn1 = vec3_normalize(vec3_mul_matrix(vec3(IntType(0), IntType(1), IntType(0)), mat));
 			nn2 = vec3_normalize(vec3_mul_matrix(vec3(IntType(0), -IntType(1), IntType(0)), mat));
-			if (sharpbend > 0)
+			if (sharpbend > 0 || hasVerts)
 			{
 				n1 = null_;
 				n2 = null_;

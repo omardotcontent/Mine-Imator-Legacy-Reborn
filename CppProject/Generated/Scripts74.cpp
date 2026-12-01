@@ -401,10 +401,19 @@ namespace CppProject
 			return;
 		VarType gizmoPos = hasNativeBend ? idVar(global::tl_edit, world_pos) : idVar(customBendTl, world_pos);
 		VarType gizmoMat = hasNativeBend ? idVar(global::tl_edit, matrix) : idVar(customBendTl, matrix);
-		VecType bendAxis = hasNativeBend ? idVec(part, bend_axis) : vec3(IntType(1));
-		VecType bendInvert = hasNativeBend ? idVec(part, bend_invert) : vec3(IntType(0));
-		VecType bendMin = hasNativeBend ? idVec(part, bend_direction_min) : vec3(-IntType(180));
-		VecType bendMax = hasNativeBend ? idVec(part, bend_direction_max) : vec3(IntType(180));
+		VecType bendAxis, bendInvert, bendMin, bendMax;
+		if (hasNativeBend)
+		{
+			bendAxis = idVec(part, bend_axis);
+			bendInvert = idVec(part, bend_invert);
+			bendMin = idVec(part, bend_direction_min);
+			bendMax = idVec(part, bend_direction_max);
+		}
+		else
+		{
+			extern void tl_ext_get_custom_bend_limits(IntType parentTl, VecType& outAxis, VecType& outMin, VecType& outMax, VecType& outInvert);
+			tl_ext_get_custom_bend_limits(global::tl_edit, bendAxis, bendMin, bendMax, bendInvert);
+		}
 		len = point3D_distance(global::cam_from, gizmoPos) * view_3d_control_size * 0.4;
 		for (IntType i = X_; i <= Z_; i++)
 		{
@@ -435,7 +444,7 @@ namespace CppProject
 		if (sVar(window_busy) == /*"rendercontrol"*/ STR(33) && sInt(view_control_edit_view) == view && sInt(view_control_edit) >= e_view_control_BEND_X && sInt(view_control_edit) <= e_view_control_BEND_Z)
 		{
 			sInt(mouse_cursor) = cr_handpoint;
-			if (!(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && !(sInt(mouse_still) > 0))
 			{
 				RealType ang, prevang, rot, snapval, mul;
 				VarType move;
@@ -491,7 +500,7 @@ namespace CppProject
 		if (sVar(window_busy) == /*"rendercontrol"*/ STR(33) && sInt(view_control_edit_view) == view && (sInt(view_control_edit) == e_view_control_ROT_ANGLE_XY || sInt(view_control_edit) == e_view_control_ROT_ANGLE_Z))
 		{
 			sInt(mouse_cursor) = cr_handpoint;
-			if (!(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && !(sInt(mouse_still) > 0))
 			{
 				RealType ang, prevang, rot, snapval;
 				VarType axesang, newval;
@@ -551,7 +560,7 @@ namespace CppProject
 		{
 			sInt(mouse_cursor) = cr_handpoint;
 			RealType veclen = vec2_length(sVec(view_control_vec));
-			if (veclen > IntType(0) && !(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && veclen > IntType(0) && !(sInt(mouse_still) > 0))
 			{
 				VecType vecmouse;
 				RealType vecdot, snapval, dis;
@@ -617,7 +626,7 @@ namespace CppProject
 		if (sVar(window_busy) == /*"rendercontrol"*/ STR(33) && sInt(view_control_edit_view) == view && sInt(view_control_edit) >= e_view_control_POS_XY && sInt(view_control_edit) <= e_view_control_POS_PAN)
 		{
 			sInt(mouse_cursor) = cr_handpoint;
-			if (!(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && !(sInt(mouse_still) > 0))
 			{
 				VecType move, pos;
 				RealType snapval;
@@ -665,7 +674,7 @@ namespace CppProject
 			{
 				sInt(mouse_cursor) = cr_handpoint;
 				RealType veclen = vec2_length(sVec(view_control_vec));
-				if (veclen > IntType(0) && !(sInt(mouse_still) > 0))
+				if (sBool(mouse_left) && veclen > IntType(0) && !(sInt(mouse_still) > 0))
 				{
 					VecType vecmouse, move, newval;
 					RealType vecdot, snapval;
@@ -1110,7 +1119,7 @@ namespace CppProject
 		if (sVar(window_busy) == /*"rendercontrol"*/ STR(33) && sInt(view_control_edit_view) == view && sInt(view_control_edit) >= e_view_control_ROT_X && sInt(view_control_edit) <= e_view_control_ROT_Z)
 		{
 			sInt(mouse_cursor) = cr_handpoint;
-			if (!(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && !(sInt(mouse_still) > 0))
 			{
 				RealType ang, prevang, rot, snapval;
 				global::axis_edit = sInt(view_control_edit) - e_view_control_ROT_X;

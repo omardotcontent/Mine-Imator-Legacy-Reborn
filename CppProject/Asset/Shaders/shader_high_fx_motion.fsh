@@ -2,6 +2,7 @@ varying vec2 vTexCoord;
 
 uniform sampler2D uDepthBuffer;
 
+uniform vec2 uScreenSize;
 uniform float uNear;
 uniform float uFar;
 uniform mat4 uProjMatrixInv;
@@ -41,18 +42,27 @@ float hash11(float p)
 	return fract(p);
 }
 
+float ignMotion(vec2 px)
+{
+	return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
 void main()
 {
 	vec4 base = texture2D(gm_BaseTexture, vTexCoord);
 	vec3 col = base.rgb;
+	vec2 screenSz = max(uScreenSize, vec2(1.0, 1.0));
+	float aspect = screenSz.x / screenSz.y;
 	
 	vec2 velocity = vec2(0.0);
+	float centerDepth = 1.0;
+	bool useDepthGate = (uMotionBlur > 0.001);
 	
 	// 1. Velocity Camera / Scene Motion Blur
-	if (uMotionBlur > 0.001)
+	if (useDepthGate)
 	{
-		float d = unpackDepth(texture2D(uDepthBuffer, vTexCoord));
-		vec3 viewPos = posFromBuffer(vTexCoord, d);
+		centerDepth = unpackDepth(texture2D(/* lod0 */uDepthBuffer, vTexCoord));
+		vec3 viewPos = posFromBuffer(vTexCoord, centerDepth);
 		vec4 worldPos = uViewInvMatrix * vec4(viewPos, 1.0);
 		vec4 prevClip = uPrevViewProjMatrix * worldPos;
 		if (prevClip.w > 0.0001)
@@ -74,35 +84,54 @@ void main()
 		velocity += toCenter * (uRadialBlur * 0.08);
 	}
 	
+	// IGN-jittered 13-tap depth-weighted motion blur (eliminates stepping & background bleed over foreground)
 	if (length(velocity) > 0.0002)
 	{
-		vec3 acc = vec3(0.0);
-		for (int i = 0; i < 9; i++)
+		float jit = ignMotion(vTexCoord * screenSz) - 0.5;
+		vec3 acc = base.rgb;
+		float wSum = 1.0;
+		for (int i = 0; i < 12; i++)
 		{
-			float t = float(i - 4) / 4.0;
-			vec2 suv = clamp(vTexCoord + velocity * t, vec2(0.001), vec2(0.999));
-			acc += texture2D(/* lod0 */gm_BaseTexture, suv).rgb;
+			float fracT = ((float(i) + 0.5 + jit) / 12.0) * 2.0 - 1.0;
+			vec2 suv = clamp(vTexCoord + velocity * fracT, vec2(0.001), vec2(0.999));
+			float w = 1.0 - abs(fracT) * 0.35;
+			if (useDepthGate)
+			{
+				float sDepth = unpackDepth(texture2D(/* lod0 */uDepthBuffer, suv));
+				float depthDiff = sDepth - centerDepth;
+				float fgReject = (depthDiff > 0.0) ? exp(-depthDiff * 38.0) : 1.0;
+				w *= mix(0.25, 1.0, fgReject);
+			}
+			acc += texture2D(/* lod0 */gm_BaseTexture, suv).rgb * w;
+			wSum += w;
 		}
-		col = acc / 9.0;
+		col = acc / max(wSum, 0.001);
 	}
 	
-	// 3. Anime / Manga Action Speed Lines
+	// 3. Aspect-Correct Tapered Anime / Manga Action Speed Lines
 	if (uSpeedLines > 0.001)
 	{
 		vec2 p = vTexCoord - vec2(0.5);
-		p.x *= 1.5;
+		p.x *= aspect;
 		float r = length(p);
 		float ang = atan(p.y, p.x);
+		float angNorm = (ang + 3.14159265) / 6.28318530;
 		
 		float tick = floor(uTime * 14.0);
-		float sector1 = floor((ang + 3.14159265) * 42.0);
-		float sector2 = floor((ang + 3.14159265) * 95.0);
+		float s1Pos = angNorm * 92.0;
+		float s2Pos = angNorm * 184.0;
+		float sector1 = floor(s1Pos);
+		float sector2 = floor(s2Pos);
+		float frac1 = abs(fract(s1Pos) - 0.5) * 2.0;
+		float frac2 = abs(fract(s2Pos) - 0.5) * 2.0;
 		float rnd1 = hash11(sector1 + tick * 19.7);
 		float rnd2 = hash11(sector2 + tick * 37.3);
 		
-		float innerR = mix(0.15, 0.72, uSpeedLinesRadius) + rnd1 * 0.14;
-		float spike1 = smoothstep(0.84, 0.96, rnd1) * smoothstep(innerR, innerR + 0.14, r);
-		float spike2 = smoothstep(0.88, 0.98, rnd2) * smoothstep(innerR * 0.9, innerR + 0.08, r);
+		float innerR = mix(0.16, 0.74, uSpeedLinesRadius) + rnd1 * 0.14;
+		float taper1 = smoothstep(innerR, innerR + 0.22, r);
+		float taper2 = smoothstep(innerR * 0.90, innerR + 0.14, r);
+		float spike1 = smoothstep(0.78, 0.95, rnd1) * taper1 * (1.0 - smoothstep(0.0, max(0.02, taper1 * 0.90), frac1));
+		float spike2 = smoothstep(0.84, 0.97, rnd2) * taper2 * (1.0 - smoothstep(0.0, max(0.02, taper2 * 0.85), frac2));
 		float lineMask = clamp((spike1 + spike2) * uSpeedLines, 0.0, 1.0);
 		
 		col = mix(col, uSpeedLinesColor.rgb, lineMask);

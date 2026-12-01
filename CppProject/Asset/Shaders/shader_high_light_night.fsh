@@ -160,9 +160,10 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	return currUV;
 }
 
-vec3 getMappedNormal(vec2 uv)
+vec3 getMappedNormal(vec2 uv, vec3 viewDir)
 {
-	vec3 N = normalize(vNormal);
+	vec3 geomN = normalize(vNormal);
+	vec3 N = geomN;
 	if (uUseNormalMap < 1 || vHasTangent < 0.5)
 		return N;
 	vec4 n = texture2D(uTextureNormal, uv);
@@ -176,26 +177,40 @@ vec3 getMappedNormal(vec2 uv)
 	vec3 tn = normalize(vec3(nxy, nz));
 	vec3 T = normalize(vTangent - dot(vTangent, N) * N);
 	vec3 B = cross(T, N);
-	return normalize(T * tn.x + B * tn.y + N * tn.z);
+	N = normalize(T * tn.x + B * tn.y + N * tn.z);
+	// Grazing-angle horizon protection
+	float ndotv = dot(N, viewDir);
+	if (ndotv < 0.04 && dot(geomN, viewDir) > 0.02)
+		N = normalize(mix(N, geomN, clamp((0.04 - ndotv) * 6.0, 0.0, 0.85)));
+	return N;
 }
 
-void getNightPbr(vec2 uv, out float matEmissive, out float matAo)
+void getNightPbr(vec2 uv, out float matEmissive, out float matAo, out float metallic)
 {
 	matEmissive = 0.0;
 	matAo = 1.0;
-	if (uUseNormalMap < 1)
-		return;
-	vec4 matCol = texture2D(uTextureMaterial, uv);
-	vec4 nrmCol = texture2D(uTextureNormal, uv);
-	if (uMaterialFormat == 2)
+	metallic = 0.0;
+	if (uUseNormalMap > 0)
 	{
-		float aByte = floor(matCol.a * 255.0 + 0.5);
-		matEmissive = (aByte < 254.5) ? ((aByte / 254.0) * max(0.0, uDefaultEmissive) * uPbrEmissiveStrength) : 0.0;
-		if (nrmCol.a >= 0.01)
-			matAo = mix(1.0, clamp(nrmCol.b, 0.0, 1.0), clamp(uPbrAoStrength, 0.0, 1.0));
+		vec4 matCol = texture2D(uTextureMaterial, uv);
+		vec4 nrmCol = texture2D(uTextureNormal, uv);
+		if (uMaterialFormat == 2)
+		{
+			float gByte = floor(matCol.g * 255.0 + 0.5);
+			metallic = (gByte >= 229.5) ? 1.0 : 0.0;
+			float aByte = floor(matCol.a * 255.0 + 0.5);
+			matEmissive = (aByte < 254.5) ? ((aByte / 254.0) * max(0.0, uDefaultEmissive) * uPbrEmissiveStrength) : 0.0;
+			if (nrmCol.a >= 0.01)
+				matAo = mix(1.0, clamp(nrmCol.b, 0.0, 1.0), clamp(uPbrAoStrength, 0.0, 1.0));
+		}
+		else if (uMaterialFormat == 1)
+		{
+			metallic = clamp(matCol.g, 0.0, 1.0);
+			matEmissive = matCol.b * max(0.0, uDefaultEmissive) * uPbrEmissiveStrength;
+		}
 	}
-	else if (uMaterialFormat == 1)
-		matEmissive = matCol.b * max(0.0, uDefaultEmissive) * uPbrEmissiveStrength;
+	if (uPbrMatOverride.y >= 0.0)
+		metallic = clamp(uPbrMatOverride.y, 0.0, 1.0);
 }
 
 void main()
@@ -209,22 +224,28 @@ void main()
 	if (texCol.a < 0.05 || baseColor.a < 0.01)
 		discard;
 	
-	vec3 N = getMappedNormal(uv);
-	float matEmissive, matAo;
-	getNightPbr(uv, matEmissive, matAo);
+	vec3 N = getMappedNormal(uv, V);
+	float matEmissive, matAo, metallic;
+	getNightPbr(uv, matEmissive, matAo, metallic);
 	float bright = clamp(max(vBrightness, matEmissive), 0.0, 1.0);
 	float aoFactor = mix(pow(max(matAo, 0.001), 0.5), 1.0, bright);
+	float diffuseScale = mix(1.0, 0.28, metallic);
 	vec3 light = vec3(0.0);
 	
 	if (uHemiEnable > 0)
 	{
-		float hemiFactor = clamp(N.z * 0.5 + 0.5, 0.0, 1.0);
-		light += mix(uHemiGroundColor.rgb, uHemiSkyColor.rgb, hemiFactor) * uHemiStrength * 0.35 * aoFactor;
+		float upFactor = clamp(N.z * 0.5 + 0.5, 0.0, 1.0);
+		float horizonBand = 1.0 - abs(N.z);
+		vec3 baseHemi = mix(uHemiGroundColor.rgb, uHemiSkyColor.rgb, upFactor);
+		vec3 horizonFill = mix(uHemiGroundColor.rgb, uHemiSkyColor.rgb, 0.62);
+		light += mix(baseHemi, horizonFill, horizonBand * 0.30) * uHemiStrength * 0.35 * aoFactor * diffuseScale;
 	}
 	
 	if (uRimEnable > 0)
 	{
-		float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), uRimPower) * uRimStrength * 0.45 * aoFactor;
+		float fresRim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), uRimPower);
+		float skyMask = mix(0.45, 1.15, clamp(N.z * 0.5 + 0.5, 0.0, 1.0));
+		float rim = fresRim * skyMask * uRimStrength * 0.45 * aoFactor;
 		light += uRimColor.rgb * rim;
 	}
 	

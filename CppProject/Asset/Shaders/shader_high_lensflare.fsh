@@ -21,7 +21,31 @@ float ghostHex(vec2 uv, vec2 pos, float radius, float aspect)
 	vec2 d = uv - pos;
 	d.x *= aspect;
 	float h = hexDist(d);
-	return smoothstep(radius, radius * 0.55, h);
+	float fill = smoothstep(radius, radius * 0.42, h) * 0.72;
+	float ring = smoothstep(radius, radius * 0.78, h) * smoothstep(radius * 0.48, radius * 0.80, h) * 0.45;
+	return fill + ring;
+}
+
+vec3 ghostHexChroma(vec2 uv, vec2 pos, vec2 axisDir, float radius, float aspect)
+{
+	vec2 disp = axisDir * (radius * 0.14);
+	float r = ghostHex(uv, pos + disp, radius * 1.02, aspect);
+	float g = ghostHex(uv, pos, radius, aspect);
+	float b = ghostHex(uv, pos - disp, radius * 0.98, aspect);
+	return vec3(r, g, b);
+}
+
+float sampleSunOpen(vec2 sunPos, float aspect)
+{
+	float rad = 0.012;
+	float occ = 1.0 - texture2D(/* lod0 */uOcclusionMask, clamp(sunPos, vec2(0.0), vec2(1.0))).r;
+	for (int k = 0; k < 8; k++)
+	{
+		float ang = float(k) * 0.78539816;
+		vec2 off = vec2(cos(ang) / max(aspect, 0.1), sin(ang)) * rad;
+		occ += 1.0 - texture2D(/* lod0 */uOcclusionMask, clamp(sunPos + off, vec2(0.0), vec2(1.0))).r;
+	}
+	return occ / 9.0;
 }
 
 void main()
@@ -33,15 +57,10 @@ void main()
 		return;
 	}
 	
-	// Sample occlusion around the sun disc (5-tap soft visibility check so flare fades smoothly behind objects)
-	vec2 off = vec2(0.012, 0.012);
-	float occ = 0.0;
-	occ += 1.0 - texture2D(uOcclusionMask, clamp(uSunScreenPos, vec2(0.0), vec2(1.0))).r;
-	occ += 1.0 - texture2D(uOcclusionMask, clamp(uSunScreenPos + vec2(off.x, 0.0), vec2(0.0), vec2(1.0))).r;
-	occ += 1.0 - texture2D(uOcclusionMask, clamp(uSunScreenPos - vec2(off.x, 0.0), vec2(0.0), vec2(1.0))).r;
-	occ += 1.0 - texture2D(uOcclusionMask, clamp(uSunScreenPos + vec2(0.0, off.y), vec2(0.0), vec2(1.0))).r;
-	occ += 1.0 - texture2D(uOcclusionMask, clamp(uSunScreenPos - vec2(0.0, off.y), vec2(0.0), vec2(1.0))).r;
-	float sunOpen = (occ / 5.0) * uVisibility;
+	float aspect = uScreenSize.x / max(1.0, uScreenSize.y);
+	
+	// Aspect-correct 9-tap soft ring occlusion check so flare fades smoothly behind thin objects
+	float sunOpen = sampleSunOpen(uSunScreenPos, aspect) * uVisibility;
 	
 	if (sunOpen <= 0.001)
 	{
@@ -49,25 +68,26 @@ void main()
 		return;
 	}
 	
-	float aspect = uScreenSize.x / max(1.0, uScreenSize.y);
 	vec2 toSun = vTexCoord - uSunScreenPos;
 	vec2 toSunAsp = vec2(toSun.x * aspect, toSun.y);
 	float dSun = length(toSunAsp);
 	
 	vec3 flare = vec3(0.0);
 	
-	// 1. Soft sun corona + 6-point starburst + subtle horizontal anamorphic streak
+	// 1. Multi-frequency 12-point diffraction starburst with spectral fringe + anamorphic streak
 	if (uStarburst > 0.001)
 	{
 		float angle = atan(toSunAsp.y, toSunAsp.x);
-		float rays = pow(abs(cos(angle * 3.0)), 14.0) * 0.65 + pow(abs(cos(angle * 6.0 + 0.5)), 24.0) * 0.35;
-		float starburst = rays * exp(-dSun * 4.5);
-		float streak = exp(-abs(toSunAsp.y) * 42.0) * exp(-abs(toSunAsp.x) * 2.2) * 0.55;
-		float core = exp(-dSun * 10.0) * 0.45;
-		flare += uColor.rgb * (starburst + streak + core) * uStarburst;
+		float rays = pow(abs(cos(angle * 3.0)), 16.0) * 0.62 + pow(abs(cos(angle * 6.0 + 0.2618)), 28.0) * 0.38;
+		float starburst = rays * exp(-dSun * 4.2);
+		float specPhase = dSun * 18.0 + angle * 2.0;
+		vec3 prismTint = vec3(0.92 + 0.14 * sin(specPhase), 0.94 + 0.12 * sin(specPhase + 2.094), 0.96 + 0.14 * sin(specPhase + 4.189));
+		float streak = exp(-abs(toSunAsp.y) * 44.0) * exp(-abs(toSunAsp.x) * 2.0) * 0.56;
+		float core = exp(-dSun * 10.5) * 0.45;
+		flare += uColor.rgb * (starburst * prismTint + streak * vec3(0.88, 0.94, 1.05) + core) * uStarburst;
 	}
 	
-	// 2. Chromatic halo ring centered opposite/around axis
+	// 2. Chromatic halo ring centered opposite/around optical axis
 	if (uHalo > 0.001)
 	{
 		vec2 axis = vec2(0.5, 0.5) - uSunScreenPos;
@@ -81,16 +101,17 @@ void main()
 		flare += vec3(ringR, ringG, ringB) * uColor.rgb * 0.22 * uHalo;
 	}
 	
-	// 3. Hexagonal cinema ghosts along sun-to-center axis
+	// 3. Chromatically-dispersed hexagonal cinema ghosts along sun-to-center optical axis
 	if (uGhosts > 0.001)
 	{
 		vec2 axis = vec2(0.5, 0.5) - uSunScreenPos;
+		vec2 axisDir = axis / max(length(axis), 0.001);
 		vec3 g = vec3(0.0);
-		g += vec3(1.0, 0.65, 0.35) * ghostHex(vTexCoord, uSunScreenPos + axis * 0.55, 0.055, aspect) * 0.25;
-		g += vec3(0.55, 0.85, 1.0) * ghostHex(vTexCoord, uSunScreenPos + axis * 0.90, 0.032, aspect) * 0.30;
-		g += vec3(0.95, 0.55, 0.85) * ghostHex(vTexCoord, uSunScreenPos + axis * 1.35, 0.075, aspect) * 0.22;
-		g += vec3(0.65, 1.0, 0.70) * ghostHex(vTexCoord, uSunScreenPos + axis * 1.75, 0.042, aspect) * 0.28;
-		g += vec3(1.0, 0.80, 0.45) * ghostHex(vTexCoord, uSunScreenPos + axis * 2.15, 0.110, aspect) * 0.18;
+		g += vec3(1.0, 0.65, 0.35) * ghostHexChroma(vTexCoord, uSunScreenPos + axis * 0.55, axisDir, 0.055, aspect) * 0.25;
+		g += vec3(0.55, 0.85, 1.0) * ghostHexChroma(vTexCoord, uSunScreenPos + axis * 0.90, axisDir, 0.032, aspect) * 0.30;
+		g += vec3(0.95, 0.55, 0.85) * ghostHexChroma(vTexCoord, uSunScreenPos + axis * 1.35, axisDir, 0.075, aspect) * 0.22;
+		g += vec3(0.65, 1.0, 0.70) * ghostHexChroma(vTexCoord, uSunScreenPos + axis * 1.75, axisDir, 0.042, aspect) * 0.28;
+		g += vec3(1.0, 0.80, 0.45) * ghostHexChroma(vTexCoord, uSunScreenPos + axis * 2.15, axisDir, 0.110, aspect) * 0.18;
 		flare += g * uColor.rgb * uGhosts;
 	}
 	

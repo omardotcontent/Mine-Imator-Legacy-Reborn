@@ -648,6 +648,8 @@ namespace CppProject
 				break;
 			}
 		}
+		extern void audio_scrub_update(ScopeAny self, BoolType markerChanged);
+		audio_scrub_update(self, updatevalues);
 		sVar(timeline_marker_previous) = sVar(timeline_marker);
 		if (bgobject > 0)
 		{

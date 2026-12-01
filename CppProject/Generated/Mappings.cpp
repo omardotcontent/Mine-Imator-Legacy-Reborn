@@ -8,6 +8,7 @@
 
 #include "Asset/Script.hpp"
 #include "Render/SkyClouds.hpp"
+#include "Render/Tier1Lighting.hpp"
 #include "Asset/Shader.hpp"
 #include "Asset/Sprite.hpp"
 #include "Scripts.hpp"
@@ -132,6 +133,15 @@ namespace CppProject
 	extern void action_tl_ext_mirror_cube_mode(ScopeAny self, VarType val);
 	extern void action_tl_ext_ik_chain_length(ScopeAny self, VarType val, VarType add);
 	extern void action_tl_ext_custom_bend_bone(ScopeAny self, VarType boneSid);
+	extern void popup_custom_bend_editor_draw(ScopeAny self);
+	extern void action_tl_ext_custom_bend_max_angle(ScopeAny self, RealType val, VarType add);
+	extern void action_tl_ext_custom_bend_axis_min(ScopeAny self, RealType val, VarType add);
+	extern void action_tl_ext_custom_bend_axis_max(ScopeAny self, RealType val, VarType add);
+	extern void action_tl_ext_custom_bend_axis_toggle(ScopeAny self, VarType val);
+	extern void action_tl_ext_custom_bend_axis_invert(ScopeAny self, VarType val);
+	extern void action_tl_ext_custom_bend_direction(ScopeAny self, VarType mode);
+	extern void action_tl_ext_custom_bend_reset(ScopeAny self);
+	extern void action_setting_audio_scrub(ScopeAny self, VarType enable);
 	extern void action_setting_graphics_backend(ScopeAny self, VarType val);
 	extern void action_tl_ext_pbr_override_enable(ScopeAny self, VarType enable);
 	extern void action_tl_ext_pbr_disp_mode(ScopeAny self, VarType val);
@@ -298,6 +308,12 @@ namespace CppProject
 		AddShader("shader_high_volumetric_lights", ID_shader_high_volumetric_lights);
 		AddShader("shader_high_weather", ID_shader_high_weather);
 		AddShader("shader_sky_clouds", ID_shader_sky_clouds);
+		AddShader("shader_high_atmo_sky", ID_shader_high_atmo_sky);
+		AddShader("shader_high_ibl", ID_shader_high_ibl);
+		AddShader("shader_high_ssgi", ID_shader_high_ssgi);
+		AddShader("shader_high_evsm_blur", ID_shader_high_evsm_blur);
+		AddShader("shader_high_refraction", ID_shader_high_refraction);
+		AddShader("shader_high_ssgi_apply", ID_shader_high_ssgi_apply);
 		AddShader("shader_noise", ID_shader_noise);
 		AddShader("shader_outline", ID_shader_outline);
 		AddShader("shader_palette", ID_shader_palette);
@@ -2855,6 +2871,42 @@ namespace CppProject
 		AddScript("action_project_render_pbr_disp_max_tris", IntType(3070), { action_project_render_pbr_disp_max_tris(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("action_tl_ext_custom_bend_bone", IntType(3071), { action_tl_ext_custom_bend_bone(ScopeAny(s, o), a[0]); return VarType(); });
 		AddScript("action_background_sky_clouds_vol_resolution", IntType(3072), { action_background_sky_clouds_vol_resolution(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("popup_custom_bend_editor_draw", IntType(3073), { popup_custom_bend_editor_draw(ScopeAny(s, o)); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_max_angle", IntType(3074), { action_tl_ext_custom_bend_max_angle(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_axis_min", IntType(3075), { action_tl_ext_custom_bend_axis_min(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_axis_max", IntType(3076), { action_tl_ext_custom_bend_axis_max(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_axis_toggle", IntType(3077), { action_tl_ext_custom_bend_axis_toggle(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_axis_invert", IntType(3078), { action_tl_ext_custom_bend_axis_invert(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_direction", IntType(3079), { action_tl_ext_custom_bend_direction(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_tl_ext_custom_bend_reset", IntType(3080), { action_tl_ext_custom_bend_reset(ScopeAny(s, o)); return VarType(); });
+		AddScript("action_setting_audio_scrub", IntType(3081), { action_setting_audio_scrub(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_atmo_sky_enable", ID_action_project_render_atmo_sky_enable, { action_project_render_atmo_sky_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_atmo_sky_turbidity", ID_action_project_render_atmo_sky_turbidity, { action_project_render_atmo_sky_turbidity(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_atmo_sky_rayleigh", ID_action_project_render_atmo_sky_rayleigh, { action_project_render_atmo_sky_rayleigh(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_atmo_sky_mie", ID_action_project_render_atmo_sky_mie, { action_project_render_atmo_sky_mie(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_atmo_sky_exposure", ID_action_project_render_atmo_sky_exposure, { action_project_render_atmo_sky_exposure(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_atmo_sky_sun_disc", ID_action_project_render_atmo_sky_sun_disc, { action_project_render_atmo_sky_sun_disc(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_ibl_enable", ID_action_project_render_ibl_enable, { action_project_render_ibl_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_ibl_diffuse_strength", ID_action_project_render_ibl_diffuse_strength, { action_project_render_ibl_diffuse_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_ibl_specular_strength", ID_action_project_render_ibl_specular_strength, { action_project_render_ibl_specular_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_ibl_use_skybox", ID_action_project_render_ibl_use_skybox, { action_project_render_ibl_use_skybox(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_ssgi_enable", ID_action_project_render_ssgi_enable, { action_project_render_ssgi_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_ssgi_ratio", ID_action_project_render_ssgi_ratio, { action_project_render_ssgi_ratio(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_ssgi_samples", ID_action_project_render_ssgi_samples, { action_project_render_ssgi_samples(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_ssgi_steps", ID_action_project_render_ssgi_steps, { action_project_render_ssgi_steps(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_ssgi_radius", ID_action_project_render_ssgi_radius, { action_project_render_ssgi_radius(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_ssgi_strength", ID_action_project_render_ssgi_strength, { action_project_render_ssgi_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_evsm_enable", ID_action_project_render_evsm_enable, { action_project_render_evsm_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_evsm_blur", ID_action_project_render_evsm_blur, { action_project_render_evsm_blur(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_evsm_bleed_reduction", ID_action_project_render_evsm_bleed_reduction, { action_project_render_evsm_bleed_reduction(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_gtao_enable", ID_action_project_render_gtao_enable, { action_project_render_gtao_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_ao_multibounce", ID_action_project_render_ao_multibounce, { action_project_render_ao_multibounce(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_refraction_enable", ID_action_project_render_refraction_enable, { action_project_render_refraction_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_refraction_strength", ID_action_project_render_refraction_strength, { action_project_render_refraction_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_refraction_dispersion", ID_action_project_render_refraction_dispersion, { action_project_render_refraction_dispersion(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_caustics_enable", ID_action_project_render_caustics_enable, { action_project_render_caustics_enable(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_project_render_caustics_strength", ID_action_project_render_caustics_strength, { action_project_render_caustics_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_project_render_caustics_scale", ID_action_project_render_caustics_scale, { action_project_render_caustics_scale(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 	}
 	
 	void obj_colorpicker::InitMembers()

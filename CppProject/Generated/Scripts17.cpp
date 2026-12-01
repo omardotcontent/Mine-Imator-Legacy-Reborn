@@ -739,6 +739,9 @@ namespace CppProject
 		DsMap(global::collapse_map)[StringType("sky_clouds_vol_quality")] = false;
 		collapse_register(StringType("tl_pbr_override"));
 		DsMap(global::collapse_map)[StringType("tl_pbr_override")] = true;
+		collapse_register(StringType("tier1_ibl"));
+		collapse_register(StringType("tier1_ssgi"));
+		collapse_register(StringType("tier1_atmo_sky"));
 	}
 	
 	void action_lib_pc_type_color_mix_enabled(ScopeAny self, VarType enabled)

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -838,6 +839,21 @@ namespace CppProject
 			tab_control_switch(self);
 			draw_switch(self, StringType("rendershadowscache"), sVar(dx), sVar(dy), g_project_render_shadows_cache, IntType(2900), StringType("rendershadowscachetip"));
 			tab_next(self);
+			{
+				extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
+				tab_control_switch(self);
+				draw_switch(self, StringType("renderevsmenable"), sVar(dx), sVar(dy), g_tier1_render.evsm_enable, ID_action_project_render_evsm_enable, StringType("renderevsmenabletip"));
+				tab_next(self);
+				if (g_tier1_render.evsm_enable)
+				{
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderevsmblur"), sVar(dx), sVar(dy), sVar(dw), g_tier1_render.evsm_blur, 0.5, 6.0, 2.0, 0.1, GetRenderSettingTbx(9, false, false), ID_action_project_render_evsm_blur, StringType("renderevsmblurtip"));
+					tab_next(self);
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderevsmbleed"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.evsm_bleed_reduction * 100.0), IntType(0), IntType(80), IntType(25), IntType(1), GetRenderSettingTbx(10, true, false), ID_action_project_render_evsm_bleed_reduction, StringType("renderevsmbleedtip"));
+					tab_next(self);
+				}
+			}
 			tab_collapse_end(self);
 			hasEndDivider = true;
 		}
@@ -926,6 +942,66 @@ namespace CppProject
 			tab_control_color(self);
 			draw_button_color(self, /*"renderssaocolor"*/ STR(3641), sVar(dx), sVar(dy), sVar(dw), sVar(project_render_ssao_color), c_black, false, ID_action_project_render_ssao_color);
 			tab_next(self);
+			{
+				extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
+				tab_control_switch(self);
+				draw_switch(self, StringType("rendergtaoenable"), sVar(dx), sVar(dy), g_tier1_render.gtao_enable, ID_action_project_render_gtao_enable, StringType("rendergtaoenabletip"));
+				tab_next(self);
+				tab_control_meter(self);
+				draw_meter(self, StringType("renderaomultibounce"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.ao_multibounce * 100.0), IntType(0), IntType(100), IntType(50), IntType(1), GetRenderSettingTbx(11, true, false), ID_action_project_render_ao_multibounce, StringType("renderaomultibouncetip"));
+				tab_next(self);
+			}
+			tab_collapse_end(self);
+			hasEndDivider = true;
+		}
+
+		// Image-Based Lighting (IBL)
+		hasEndDivider = false;
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("tier1_ibl"), DsMap(global::collapse_map).Value(StringType("tier1_ibl")), ID_action_project_render_ibl_enable, g_tier1_render.ibl_enable, StringType("renderibl"), StringType("renderibltip"));
+		tab_next(self);
+		if (g_tier1_render.ibl_enable && DsMap(global::collapse_map).Value(StringType("tier1_ibl")) > 0)
+		{
+			extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
+			tab_collapse_start(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderibldiffuse"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.ibl_diffuse_strength * 100.0), IntType(0), IntType(200), IntType(35), IntType(1), GetRenderSettingTbx(12, true, false), ID_action_project_render_ibl_diffuse_strength);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderiblspecular"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.ibl_specular_strength * 100.0), IntType(0), IntType(200), IntType(65), IntType(1), GetRenderSettingTbx(13, true, false), ID_action_project_render_ibl_specular_strength);
+			tab_next(self);
+			tab_control_switch(self);
+			draw_switch(self, StringType("renderiblskybox"), sVar(dx), sVar(dy), g_tier1_render.ibl_use_skybox, ID_action_project_render_ibl_use_skybox, StringType("renderiblskyboxtip"));
+			tab_next(self);
+			tab_collapse_end(self);
+			hasEndDivider = true;
+		}
+
+		// Screen-Space Global Illumination (SSGI)
+		hasEndDivider = false;
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("tier1_ssgi"), DsMap(global::collapse_map).Value(StringType("tier1_ssgi")), ID_action_project_render_ssgi_enable, g_tier1_render.ssgi_enable, StringType("renderssgi"), StringType("renderssgitip"));
+		tab_next(self);
+		if (g_tier1_render.ssgi_enable && DsMap(global::collapse_map).Value(StringType("tier1_ssgi")) > 0)
+		{
+			extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
+			tab_collapse_start(self);
+			StringType ssgiratiotxt = (g_tier1_render.ssgi_ratio <= 0.5 ? /*"50% ("*/ STR(1564) + text_get({ /*"renderssaoratiofast"*/ STR(1565) }) + /*")"*/ STR(1151) : (g_tier1_render.ssgi_ratio < 1.0 ? /*"75% ("*/ STR(1566) + text_get({ /*"renderssaoratiobalanced"*/ STR(1567) }) + /*")"*/ STR(1151) : /*"100% ("*/ STR(1568) + text_get({ /*"renderssaoratiofull"*/ STR(1569) }) + /*")"*/ STR(1151)));
+			tab_control_menu(self);
+			draw_button_menu(self, { StringType("renderssgiratio"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), g_tier1_render.ssgi_ratio, ssgiratiotxt, ID_action_project_render_ssgi_ratio });
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderssgisamples"), sVar(dx), sVar(dy), sVar(dw), g_tier1_render.ssgi_samples, IntType(4), IntType(24), IntType(8), IntType(1), GetRenderSettingTbx(14, false, true), ID_action_project_render_ssgi_samples);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderssgisteps"), sVar(dx), sVar(dy), sVar(dw), g_tier1_render.ssgi_steps, IntType(4), IntType(24), IntType(10), IntType(1), GetRenderSettingTbx(15, false, true), ID_action_project_render_ssgi_steps);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderssgiradius"), sVar(dx), sVar(dy), sVar(dw), g_tier1_render.ssgi_radius, 4.0, 120.0, 36.0, 1.0, GetRenderSettingTbx(16, false, false), ID_action_project_render_ssgi_radius);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderssgistrength"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.ssgi_strength * 100.0), IntType(0), IntType(300), IntType(85), IntType(1), GetRenderSettingTbx(17, true, false), ID_action_project_render_ssgi_strength);
+			tab_next(self);
 			tab_collapse_end(self);
 			hasEndDivider = true;
 		}
@@ -1013,6 +1089,32 @@ namespace CppProject
 		// 3. ATMOSPHERE & WATER
 		// =========================================================================
 		drawSection("rendersecatmosphere");
+		hasEndDivider = false;
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("tier1_atmo_sky"), DsMap(global::collapse_map).Value(StringType("tier1_atmo_sky")), ID_action_project_render_atmo_sky_enable, g_tier1_render.atmo_sky_enable, StringType("renderatmosky"), StringType("renderatmoskytip"));
+		tab_next(self);
+		if (g_tier1_render.atmo_sky_enable && DsMap(global::collapse_map).Value(StringType("tier1_atmo_sky")) > 0)
+		{
+			extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
+			tab_collapse_start(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderatmoskyturbidity"), sVar(dx), sVar(dy), sVar(dw), g_tier1_render.atmo_sky_turbidity, 0.5, 4.0, 1.5, 0.05, GetRenderSettingTbx(18, false, false), ID_action_project_render_atmo_sky_turbidity);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderatmoskyrayleigh"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.atmo_sky_rayleigh * 100.0), IntType(0), IntType(300), IntType(100), IntType(1), GetRenderSettingTbx(19, true, false), ID_action_project_render_atmo_sky_rayleigh);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderatmoskymie"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.atmo_sky_mie * 100.0), IntType(0), IntType(300), IntType(100), IntType(1), GetRenderSettingTbx(20, true, false), ID_action_project_render_atmo_sky_mie);
+			tab_next(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("renderatmoskyexposure"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.atmo_sky_exposure * 100.0), IntType(25), IntType(300), IntType(100), IntType(1), GetRenderSettingTbx(21, true, false), ID_action_project_render_atmo_sky_exposure);
+			tab_next(self);
+			tab_control_switch(self);
+			draw_switch(self, StringType("renderatmoskysundisc"), sVar(dx), sVar(dy), g_tier1_render.atmo_sky_sun_disc, ID_action_project_render_atmo_sky_sun_disc);
+			tab_next(self);
+			tab_collapse_end(self);
+			hasEndDivider = true;
+		}
 		hasEndDivider = false;
 		tab_control_switch(self);
 		draw_button_collapse(self, /*"atm_fog"*/ STR(151), DsMap(global::collapse_map).Value(/*"atm_fog"*/ STR(151)), null_, true, /*"renderatmfog"*/ STR(3713), /*"renderatmfogtip"*/ STR(3714));
@@ -1104,6 +1206,33 @@ namespace CppProject
 				tab_control_switch(self);
 				draw_switch(self, /*"renderwetnessripples"*/ STR(3696), sVar(dx), sVar(dy), sVar(project_render_wetness_ripples), ID_action_project_render_wetness_ripples, /*"renderwetnessripplestip"*/ STR(3697));
 				tab_next(self);
+			}
+			{
+				extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
+				tab_control_switch(self);
+				draw_switch(self, StringType("renderwaterrefraction"), sVar(dx), sVar(dy), g_tier1_render.refraction_enable, ID_action_project_render_refraction_enable, StringType("renderwaterrefractiontip"));
+				tab_next(self);
+				if (g_tier1_render.refraction_enable)
+				{
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderwaterrefractionstrength"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.refraction_strength * 100.0), IntType(0), IntType(200), IntType(65), IntType(1), GetRenderSettingTbx(22, true, false), ID_action_project_render_refraction_strength);
+					tab_next(self);
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderwaterrefractiondispersion"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.refraction_dispersion * 100.0), IntType(0), IntType(100), IntType(20), IntType(1), GetRenderSettingTbx(23, true, false), ID_action_project_render_refraction_dispersion);
+					tab_next(self);
+				}
+				tab_control_switch(self);
+				draw_switch(self, StringType("renderwatercaustics"), sVar(dx), sVar(dy), g_tier1_render.caustics_enable, ID_action_project_render_caustics_enable, StringType("renderwatercausticstip"));
+				tab_next(self);
+				if (g_tier1_render.caustics_enable)
+				{
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderwatercausticsstrength"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.caustics_strength * 100.0), IntType(0), IntType(200), IntType(70), IntType(1), GetRenderSettingTbx(24, true, false), ID_action_project_render_caustics_strength);
+					tab_next(self);
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderwatercausticsscale"), sVar(dx), sVar(dy), sVar(dw), round(g_tier1_render.caustics_scale * 100.0), IntType(25), IntType(400), IntType(100), IntType(1), GetRenderSettingTbx(25, true, false), ID_action_project_render_caustics_scale);
+					tab_next(self);
+				}
 			}
 			tab_collapse_end(self);
 			hasEndDivider = true;

@@ -9184,9 +9184,13 @@ namespace CppProject
 		// Custom model IK chain length (1..8, default 2 = classic 2-bone limb IK)
 		IntType ik_chain_length = 2;
 
-		// Custom model bend bone selector (child bone/part acting as bend joint for this parent bone)
+		// Custom model bend bone selector & popup editor constraints
 		QString custom_bend_bone_sid;
 		QString custom_bend_bone_name;
+		BoolType custom_bend_axis[3] = { true, true, true };
+		RealType custom_bend_min[3] = { -180.0, -180.0, -180.0 };
+		RealType custom_bend_max[3] = { 180.0, 180.0, 180.0 };
+		BoolType custom_bend_invert[3] = { false, false, false };
 	};
 
 	IntType g_cat_frame_modifiers = null_;
@@ -9490,6 +9494,8 @@ namespace CppProject
 		g_audioPrevTrackPos.clear();
 		g_audioPrevLisValid = false;
 		g_bg_sky_clouds_vol = SkyCloudVolParams{};
+		extern void audio_scrub_reset();
+		audio_scrub_reset();
 
 		extern BoolType g_cam_work_bookmark_used[5];
 		for (int b = 0; b < 5; b++)
@@ -9503,40 +9509,62 @@ namespace CppProject
 
 	void tl_ext_on_timeline_destroy(IntType tlId)
 	{
-		QString destroyedSid;
-		if (tlId > 0 && instance_exists(tlId))
-			destroyedSid = save_id_get(tlId).Str().QStr();
-		g_tlExtMap.remove(tlId);
-		g_tlExtDefault.remove(tlId);
-		g_audioPrevTrackPos.remove(tlId);
-		g_extRigSelectedMorph.remove(tlId);
-		ext_rig_clear_bone_ik(tlId);
-		if (!destroyedSid.isEmpty())
+		try
 		{
-			bool anyCleared = false;
-			for (auto it = g_tlExtDefault.begin(); it != g_tlExtDefault.end(); ++it)
+			extern IntType g_popup_custom_bend_tl;
+			if (g_popup_custom_bend_tl == tlId)
+				g_popup_custom_bend_tl = null_;
+
+			QString destroyedSid;
+			if (tlId > 0 && instance_exists(tlId))
 			{
-				if (it.value().custom_bend_bone_sid == destroyedSid)
-				{
-					it.value().custom_bend_bone_sid.clear();
-					it.value().custom_bend_bone_name.clear();
-					if (g_tlExtMap.contains(it.key()))
-					{
-						g_tlExtMap[it.key()].custom_bend_bone_sid.clear();
-						g_tlExtMap[it.key()].custom_bend_bone_name.clear();
-					}
-					ext_rig_clear_bone_ik(it.key());
-					if (it.key() > 0 && instance_exists(it.key()))
-					{
-						withOne (obj_timeline, it.key(), noone)
-							tl_update_value_types(ScopeAny(self));
-						ObjType(obj_timeline, it.key())->update_matrix = true;
-					}
-					anyCleared = true;
-				}
+				VarType sidVar = save_id_get(tlId);
+				if (sidVar.IsString())
+					destroyedSid = sidVar.Str().QStr();
 			}
-			if (anyCleared && global::_app)
-				global::_app->project_ik_part_array = null_;
+			g_tlExtMap.remove(tlId);
+			g_tlExtDefault.remove(tlId);
+			g_audioPrevTrackPos.remove(tlId);
+			g_extRigSelectedMorph.remove(tlId);
+			ext_rig_clear_bone_ik(tlId);
+			if (!destroyedSid.isEmpty())
+			{
+				QVector<IntType> clearedParents;
+				for (auto it = g_tlExtDefault.begin(); it != g_tlExtDefault.end(); ++it)
+				{
+					if (it.value().custom_bend_bone_sid == destroyedSid)
+					{
+						it.value().custom_bend_bone_sid.clear();
+						it.value().custom_bend_bone_name.clear();
+						if (g_tlExtMap.contains(it.key()))
+						{
+							g_tlExtMap[it.key()].custom_bend_bone_sid.clear();
+							g_tlExtMap[it.key()].custom_bend_bone_name.clear();
+						}
+						clearedParents.append(it.key());
+					}
+				}
+				for (IntType parentId : clearedParents)
+				{
+					ext_rig_clear_bone_ik(parentId);
+					if (parentId > 0 && parentId != tlId && instance_exists(parentId))
+					{
+						obj_timeline* parentObj = ObjType(obj_timeline, parentId);
+						if (parentObj && !parentObj->delete_ready)
+						{
+							withOne (obj_timeline, parentId, noone)
+								tl_update_value_types(ScopeAny(self));
+							parentObj->update_matrix = true;
+						}
+					}
+				}
+				if (!clearedParents.isEmpty() && global::_app)
+					global::_app->project_ik_part_array = null_;
+			}
+		}
+		catch (const QString& ex)
+		{
+			WARNING("tl_ext_on_timeline_destroy: " + ex);
 		}
 	}
 
@@ -9656,9 +9684,17 @@ namespace CppProject
 		}
 		if (g_tlExtDefault.contains(tlId))
 		{
-			out.audio_spatial = g_tlExtDefault[tlId].audio_spatial;
-			out.custom_bend_bone_sid = g_tlExtDefault[tlId].custom_bend_bone_sid;
-			out.custom_bend_bone_name = g_tlExtDefault[tlId].custom_bend_bone_name;
+			const TlExtData& defExt = g_tlExtDefault[tlId];
+			out.audio_spatial = defExt.audio_spatial;
+			out.custom_bend_bone_sid = defExt.custom_bend_bone_sid;
+			out.custom_bend_bone_name = defExt.custom_bend_bone_name;
+			for (int a = 0; a < 3; a++)
+			{
+				out.custom_bend_axis[a] = defExt.custom_bend_axis[a];
+				out.custom_bend_min[a] = defExt.custom_bend_min[a];
+				out.custom_bend_max[a] = defExt.custom_bend_max[a];
+				out.custom_bend_invert[a] = defExt.custom_bend_invert[a];
+			}
 		}
 		return out;
 	}
@@ -9865,9 +9901,17 @@ namespace CppProject
 		{
 			if (g_tlExtDefault.contains(tlId))
 			{
-				accum.audio_spatial = g_tlExtDefault[tlId].audio_spatial;
-				accum.custom_bend_bone_sid = g_tlExtDefault[tlId].custom_bend_bone_sid;
-				accum.custom_bend_bone_name = g_tlExtDefault[tlId].custom_bend_bone_name;
+				const TlExtData& defExt = g_tlExtDefault[tlId];
+				accum.audio_spatial = defExt.audio_spatial;
+				accum.custom_bend_bone_sid = defExt.custom_bend_bone_sid;
+				accum.custom_bend_bone_name = defExt.custom_bend_bone_name;
+				for (int a = 0; a < 3; a++)
+				{
+					accum.custom_bend_axis[a] = defExt.custom_bend_axis[a];
+					accum.custom_bend_min[a] = defExt.custom_bend_min[a];
+					accum.custom_bend_max[a] = defExt.custom_bend_max[a];
+					accum.custom_bend_invert[a] = defExt.custom_bend_invert[a];
+				}
 			}
 			g_tlExtMap[tlId] = accum;
 			if (accum.has_sky_clouds_vol && instance_exists(tlId) && ObjType(obj_timeline, tlId)->type == e_tl_type_BACKGROUND)
@@ -10059,8 +10103,16 @@ namespace CppProject
 			out.audio_spatial = g_tlExtDefault.contains(self->id) ? g_tlExtDefault[self->id].audio_spatial : d0.audio_spatial;
 			if (g_tlExtDefault.contains(self->id))
 			{
-				out.custom_bend_bone_sid = g_tlExtDefault[self->id].custom_bend_bone_sid;
-				out.custom_bend_bone_name = g_tlExtDefault[self->id].custom_bend_bone_name;
+				const TlExtData& defExt = g_tlExtDefault[self->id];
+				out.custom_bend_bone_sid = defExt.custom_bend_bone_sid;
+				out.custom_bend_bone_name = defExt.custom_bend_bone_name;
+				for (int a = 0; a < 3; a++)
+				{
+					out.custom_bend_axis[a] = defExt.custom_bend_axis[a];
+					out.custom_bend_min[a] = defExt.custom_bend_min[a];
+					out.custom_bend_max[a] = defExt.custom_bend_max[a];
+					out.custom_bend_invert[a] = defExt.custom_bend_invert[a];
+				}
 			}
 			out.audio_range = lerpf(d0.audio_range, d1.audio_range);
 			out.audio_falloff = lerpf(d0.audio_falloff, d1.audio_falloff);
@@ -10237,6 +10289,18 @@ namespace CppProject
 			std::abs(ext.audio_reverb_decay - 0.50) > 1e-4;
 	}
 
+	static BoolType CustomBendConfigNonDefault(const TlExtData& ext)
+	{
+		for (int a = 0; a < 3; a++)
+		{
+			if (!ext.custom_bend_axis[a] || ext.custom_bend_invert[a] ||
+			    std::abs((double)ext.custom_bend_min[a] - (-180.0)) > 1e-4 ||
+			    std::abs((double)ext.custom_bend_max[a] - 180.0) > 1e-4)
+				return true;
+		}
+		return false;
+	}
+
 	static BoolType TlExtHasNonDefault(const TlExtData& ext)
 	{
 		if (ext.mirror_enable || ext.gobo_mode > 0 || ext.volume_mode > 0 || ext.hdr_light_enable ||
@@ -10247,6 +10311,7 @@ namespace CppProject
 		    ext.ik_chain_length != 2 ||
 		    !ext.custom_bend_bone_sid.isEmpty() ||
 		    !ext.custom_bend_bone_name.isEmpty() ||
+		    CustomBendConfigNonDefault(ext) ||
 		    AudioExtHasNonDefault(ext))
 			return true;
 		for (auto it = ext.ext_mat_overrides.constBegin(); it != ext.ext_mat_overrides.constEnd(); ++it)
@@ -10590,12 +10655,22 @@ namespace CppProject
 		}
 		if (ext.ik_chain_length != 2 || writeAllFlags)
 			json_save_var(StringType("ik_chain_length"), ext.ik_chain_length);
-		if (!ext.custom_bend_bone_sid.isEmpty() || !ext.custom_bend_bone_name.isEmpty())
+		if (!ext.custom_bend_bone_sid.isEmpty() || !ext.custom_bend_bone_name.isEmpty() || CustomBendConfigNonDefault(ext))
 		{
 			if (!ext.custom_bend_bone_sid.isEmpty())
 				json_save_var(StringType("custom_bend_bone_sid"), StringType(ext.custom_bend_bone_sid));
 			if (!ext.custom_bend_bone_name.isEmpty())
 				json_save_var(StringType("custom_bend_bone_name"), StringType(ext.custom_bend_bone_name));
+			if (CustomBendConfigNonDefault(ext))
+			{
+				for (int a = 0; a < 3; a++)
+				{
+					json_save_var_bool(StringType("custom_bend_axis") + StringType(axisSuffix[a]), ext.custom_bend_axis[a]);
+					json_save_var(StringType("custom_bend_min") + StringType(axisSuffix[a]), ext.custom_bend_min[a]);
+					json_save_var(StringType("custom_bend_max") + StringType(axisSuffix[a]), ext.custom_bend_max[a]);
+					json_save_var_bool(StringType("custom_bend_invert") + StringType(axisSuffix[a]), ext.custom_bend_invert[a]);
+				}
+			}
 		}
 	}
 
@@ -10828,6 +10903,13 @@ namespace CppProject
 		StringType savedBendName = value_get_string(DsMap(extmap).Value(StringType("custom_bend_bone_name")), /*""*/ STR(0));
 		if (savedBendName != /*""*/ STR(0))
 			ext.custom_bend_bone_name = savedBendName.QStr();
+		for (int a = 0; a < 3; a++)
+		{
+			ext.custom_bend_axis[a] = value_get_real(DsMap(extmap).Value(StringType("custom_bend_axis") + StringType(axisSuffix[a])), ext.custom_bend_axis[a]) > 0;
+			ext.custom_bend_min[a] = std::clamp((double)value_get_real(DsMap(extmap).Value(StringType("custom_bend_min") + StringType(axisSuffix[a])), ext.custom_bend_min[a]), -180.0, 0.0);
+			ext.custom_bend_max[a] = std::clamp((double)value_get_real(DsMap(extmap).Value(StringType("custom_bend_max") + StringType(axisSuffix[a])), ext.custom_bend_max[a]), 0.0, 180.0);
+			ext.custom_bend_invert[a] = value_get_real(DsMap(extmap).Value(StringType("custom_bend_invert") + StringType(axisSuffix[a])), ext.custom_bend_invert[a]) > 0;
+		}
 	}
 
 	void tl_ext_get_morph_weights(IntType rootTlId, const QStringList& names, const QVector<RealType>& defaults, QVector<RealType>& outWeights)
@@ -12298,17 +12380,21 @@ namespace CppProject
 			return false;
 		if (!instance_exists(ancestorTl) || !instance_exists(candidateTl))
 			return false;
+		if (global::_app && (ancestorTl == global::_app->id || candidateTl == global::_app->id))
+			return false;
 		obj_timeline* ancObj = ObjType(obj_timeline, ancestorTl);
 		obj_timeline* candObj = ObjType(obj_timeline, candidateTl);
-		if (!ancObj || !candObj || candObj->type != e_tl_type_BODYPART)
+		if (!ancObj || !candObj || ancObj->delete_ready || candObj->delete_ready || candObj->type != e_tl_type_BODYPART)
 			return false;
 		if (ancObj->part_of != null_ && candObj->part_of != ancObj->part_of)
 			return false;
 		IntType cur = candidateTl;
 		for (int guard = 0; guard < 64 && cur > 0 && instance_exists(cur); guard++)
 		{
+			if (global::_app && cur == global::_app->id)
+				return false;
 			VarType pVar = ObjType(obj_timeline, cur)->parent;
-			if (pVar == null_ || !instance_exists(pVar))
+			if (pVar == null_ || !instance_exists(pVar) || (global::_app && pVar == global::_app->id))
 				return false;
 			IntType pTl = (IntType)pVar;
 			if (pTl == ancestorTl)
@@ -12323,7 +12409,7 @@ namespace CppProject
 		if (depth > 32 || parentTl <= 0 || !instance_exists(parentTl))
 			return null_;
 		obj_timeline* pObj = ObjType(obj_timeline, parentTl);
-		if (!pObj || !ds_list_valid(pObj->tree_list))
+		if (!pObj || pObj->delete_ready || !ds_list_valid(pObj->tree_list))
 			return null_;
 		for (IntType i = 0; i < ds_list_size(pObj->tree_list); i++)
 		{
@@ -12331,9 +12417,9 @@ namespace CppProject
 			if (childTl <= 0 || !instance_exists(childTl))
 				continue;
 			obj_timeline* cObj = ObjType(obj_timeline, childTl);
-			if (cObj && cObj->type == e_tl_type_BODYPART && (partOf == null_ || cObj->part_of == partOf))
+			if (cObj && !cObj->delete_ready && cObj->type == e_tl_type_BODYPART && (partOf == null_ || cObj->part_of == partOf))
 			{
-				if (cObj->model_part_name.Str().QStr() == partName)
+				if (cObj->model_part_name.IsString() && cObj->model_part_name.Str().QStr() == partName)
 					return childTl;
 			}
 			IntType nested = FindDescendantBoneByName(childTl, partOf, partName, depth + 1);
@@ -12431,13 +12517,37 @@ namespace CppProject
 		return false;
 	}
 
-	BoolType tl_ext_get_incoming_custom_bend(IntType boneTl, VecType& outBendAngles)
+	void tl_ext_get_custom_bend_limits(IntType parentTl, VecType& outAxis, VecType& outMin, VecType& outMax, VecType& outInvert)
+	{
+		outAxis = vec3(IntType(1), IntType(1), IntType(1));
+		outMin = vec3(-180.0, -180.0, -180.0);
+		outMax = vec3(180.0, 180.0, 180.0);
+		outInvert = vec3(IntType(0), IntType(0), IntType(0));
+		if (parentTl <= 0 || !instance_exists(parentTl))
+			return;
+		const TlExtData* ext = nullptr;
+		if (g_tlExtDefault.contains(parentTl))
+			ext = &g_tlExtDefault[parentTl];
+		else if (g_tlExtMap.contains(parentTl))
+			ext = &g_tlExtMap[parentTl];
+		if (!ext)
+			return;
+		for (int a = 0; a < 3; a++)
+		{
+			outAxis.Real(a) = ext->custom_bend_axis[a] ? 1.0 : 0.0;
+			outMin.Real(a) = std::clamp((double)ext->custom_bend_min[a], -180.0, 0.0);
+			outMax.Real(a) = std::clamp((double)ext->custom_bend_max[a], 0.0, 180.0);
+			outInvert.Real(a) = ext->custom_bend_invert[a] ? 1.0 : 0.0;
+		}
+	}
+
+	IntType tl_ext_get_custom_bend_parent(IntType boneTl)
 	{
 		if (boneTl <= 0 || !instance_exists(boneTl))
-			return false;
+			return null_;
 		obj_timeline* boneObj = ObjType(obj_timeline, boneTl);
 		if (!boneObj || boneObj->type != e_tl_type_BODYPART)
-			return false;
+			return null_;
 		IntType cur = boneTl;
 		for (int guard = 0; guard < 16 && cur > 0 && instance_exists(cur); guard++)
 		{
@@ -12446,31 +12556,62 @@ namespace CppProject
 				break;
 			IntType pTl = (IntType)pVar;
 			if (tl_ext_get_custom_bend_bone(pTl) == boneTl)
-			{
-				obj_timeline* pObj = ObjType(obj_timeline, pTl);
-				if (!pObj)
-					return false;
-				RealType ikBlend = 0.0;
-				VarType ikTarget = pObj->value.Value(e_value_IK_TARGET);
-				if (ikTarget != null_ && instance_exists(ikTarget))
-					ikBlend = std::clamp((double)pObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
-				RealType manualScale = 1.0 - ikBlend;
-				RealType bx = (RealType)pObj->value.Value(e_value_BEND_ANGLE_X).ToReal() * manualScale;
-				RealType by = (RealType)pObj->value.Value(e_value_BEND_ANGLE_Y).ToReal() * manualScale;
-				RealType bz = (RealType)pObj->value.Value(e_value_BEND_ANGLE_Z).ToReal() * manualScale;
-				if (std::abs((double)bx) > 1e-6 || std::abs((double)by) > 1e-6 || std::abs((double)bz) > 1e-6)
-				{
-					outBendAngles = vec3(bx, by, bz);
-					return true;
-				}
-				return false;
-			}
+				return pTl;
 			cur = pTl;
+		}
+		return null_;
+	}
+
+	BoolType tl_ext_get_incoming_custom_bend(IntType boneTl, VecType& outBendAngles)
+	{
+		IntType pTl = tl_ext_get_custom_bend_parent(boneTl);
+		if (pTl == null_ || !instance_exists(pTl))
+			return false;
+		obj_timeline* pObj = ObjType(obj_timeline, pTl);
+		obj_timeline* boneObj = ObjType(obj_timeline, boneTl);
+		if (!pObj || !boneObj)
+			return false;
+		VecType bendAxis, bendMin, bendMax, bendInvert;
+		tl_ext_get_custom_bend_limits(pTl, bendAxis, bendMin, bendMax, bendInvert);
+		RealType ikBlend = 0.0;
+		VarType ikTarget = pObj->value.Value(e_value_IK_TARGET);
+		if (ikTarget != null_ && instance_exists(ikTarget))
+			ikBlend = std::clamp((double)pObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
+		else
+		{
+			VarType boneIkTarget = boneObj->value.Value(e_value_IK_TARGET);
+			if (boneIkTarget != null_ && instance_exists(boneIkTarget))
+				ikBlend = std::clamp((double)boneObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
+		}
+		RealType manualScale = 1.0 - ikBlend;
+		RealType b[3] = { 0.0, 0.0, 0.0 };
+		for (int a = 0; a < 3; a++)
+		{
+			if (!bendAxis.Real(a))
+				continue;
+			RealType raw = (RealType)pObj->value.Value(e_value_BEND_ANGLE_X + a).ToReal();
+			raw = std::clamp((double)raw, (double)bendMin.Real(a), (double)bendMax.Real(a));
+			if (bendInvert.Real(a))
+				raw = -raw;
+			b[a] = raw * manualScale;
+		}
+		if (std::abs((double)b[0]) > 1e-6 || std::abs((double)b[1]) > 1e-6 || std::abs((double)b[2]) > 1e-6)
+		{
+			outBendAngles = vec3(b[0], b[1], b[2]);
+			return true;
 		}
 		return false;
 	}
 
-	static void PopulateDescendantBendMenu(IntType parentTl, VarType partOf, int depth)
+	struct CustomBendBoneCandidate
+	{
+		IntType tlId = null_;
+		QString sid;
+		QString displayName;
+		int depth = 0;
+	};
+
+	static void CollectDescendantBendCandidates(IntType parentTl, VarType partOf, int depth, QVector<CustomBendBoneCandidate>& outList)
 	{
 		if (depth > 16 || parentTl <= 0 || !instance_exists(parentTl))
 			return;
@@ -12485,15 +12626,30 @@ namespace CppProject
 			obj_timeline* cObj = ObjType(obj_timeline, childTl);
 			if (cObj && cObj->type == e_tl_type_BODYPART && (partOf == null_ || cObj->part_of == partOf))
 			{
-				QString prefix(depth * 2, QChar(' '));
-				if (depth > 0)
-					prefix += QString::fromUtf8("└ ");
 				QString dispName = cObj->display_name.Str().QStr();
 				if (dispName.isEmpty())
 					dispName = cObj->model_part_name.Str().QStr();
-				menu_add_item({ save_id_get(childTl), StringType(prefix + dispName) });
+				CustomBendBoneCandidate cand;
+				cand.tlId = childTl;
+				cand.sid = save_id_get(childTl).Str().QStr();
+				cand.displayName = dispName;
+				cand.depth = depth;
+				outList.append(cand);
 			}
-			PopulateDescendantBendMenu(childTl, partOf, depth + 1);
+			CollectDescendantBendCandidates(childTl, partOf, depth + 1, outList);
+		}
+	}
+
+	static void PopulateDescendantBendMenu(IntType parentTl, VarType partOf, int depth)
+	{
+		QVector<CustomBendBoneCandidate> cands;
+		CollectDescendantBendCandidates(parentTl, partOf, depth, cands);
+		for (const auto& c : cands)
+		{
+			QString prefix(c.depth * 2, QChar(' '));
+			if (c.depth > 0)
+				prefix += QString::fromUtf8("└ ");
+			menu_add_item({ StringType(c.sid), StringType(prefix + c.displayName) });
 		}
 	}
 
@@ -12509,13 +12665,312 @@ namespace CppProject
 		PopulateDescendantBendMenu(global::tl_edit, tlObj->part_of, 0);
 	}
 
+	static IntType g_popup_custom_bend_editor = null_;
+	IntType g_popup_custom_bend_tl = null_;
+	static IntType g_popup_custom_bend_scroll = null_;
+	static IntType g_popup_custom_bend_tbx_max = null_;
+	static IntType g_popup_custom_bend_tbx_min[3] = { null_, null_, null_ };
+	static IntType g_popup_custom_bend_tbx_max_axis[3] = { null_, null_, null_ };
+
+	// =========================================================================
+	// Timeline Frame Audio Scrubbing (optional setting)
+	// =========================================================================
+	BoolType g_setting_timeline_audio_scrub = true;
+	struct AudioScrubVoice
+	{
+		IntType voiceId = -1;
+		IntType stopAtMs = 0;
+	};
+	static QVector<AudioScrubVoice> g_audioScrubVoices;
+	static BoolType g_audioScrubInit = false;
+	static RealType g_audioScrubLastMarker = 0.0;
+
+	void audio_scrub_stop()
+	{
+		for (const auto& v : g_audioScrubVoices)
+		{
+			if (v.voiceId > 0)
+				audio_stop_sound(v.voiceId);
+		}
+		g_audioScrubVoices.clear();
+	}
+
+	void audio_scrub_reset()
+	{
+		audio_scrub_stop();
+		g_audioScrubInit = false;
+		g_popup_custom_bend_tl = null_;
+	}
+
+	// ID 3081: Toggle frame audio scrubbing setting
+	void action_setting_audio_scrub(ScopeAny self, VarType enable)
+	{
+		(void)self;
+		g_setting_timeline_audio_scrub = (enable > 0);
+		if (!g_setting_timeline_audio_scrub)
+			audio_scrub_stop();
+	}
+
+	void audio_scrub_update(ScopeAny self, BoolType markerChanged)
+	{
+		(void)self;
+		if (!global::_app)
+			return;
+
+		// Expire any active scrub voices whose frame slice has elapsed
+		if (!g_audioScrubVoices.isEmpty())
+		{
+			IntType nowMs = current_time();
+			extern void audio_release_sound(IntType index);
+			for (int i = g_audioScrubVoices.size() - 1; i >= 0; i--)
+			{
+				if (nowMs >= g_audioScrubVoices[i].stopAtMs)
+				{
+					if (g_audioScrubVoices[i].voiceId > 0)
+						audio_release_sound(g_audioScrubVoices[i].voiceId);
+					g_audioScrubVoices.removeAt(i);
+				}
+			}
+		}
+
+		// Never scrub while playing, exporting, loading, or when disabled
+		if (!g_setting_timeline_audio_scrub ||
+		    global::_app->timeline_playing > 0 ||
+		    global::_app->window_state != /*""*/ STR(0) ||
+		    (global::_app->popup > 0 && global::_app->popup == global::_app->popup_loading))
+		{
+			if (!g_audioScrubVoices.isEmpty())
+				audio_scrub_stop();
+			g_audioScrubLastMarker = (RealType)global::_app->timeline_marker;
+			g_audioScrubInit = true;
+			return;
+		}
+
+		RealType marker = (RealType)global::_app->timeline_marker;
+		if (!g_audioScrubInit)
+		{
+			g_audioScrubLastMarker = marker;
+			g_audioScrubInit = true;
+			return;
+		}
+
+		if (!markerChanged)
+			return;
+
+		// Trigger on integer frame change or >= 0.25 frame movement
+		BoolType frameChanged = (std::floor((double)marker) != std::floor((double)g_audioScrubLastMarker)) ||
+		                        (std::abs((double)(marker - g_audioScrubLastMarker)) >= 0.25);
+		if (!frameChanged)
+			return;
+
+		g_audioScrubLastMarker = marker;
+		audio_scrub_stop();
+
+		RealType tempo = (global::_app->project_tempo > 0) ? (RealType)global::_app->project_tempo : 24.0;
+		// 1 frame slice (minimum 40ms so high-FPS frame steps remain audible, capped at 120ms for low FPS)
+		RealType frameSliceSec = std::clamp(1.0 / (double)tempo, 0.04, 0.12);
+		IntType nowMs = current_time();
+
+		withAll (obj_timeline, noone)
+		{
+			if (self->type != e_tl_type_AUDIO || self->hide > 0)
+				continue;
+			if (!ds_list_valid(self->keyframe_list))
+				continue;
+			for (IntType k = IntType(0); k < ds_list_size(self->keyframe_list); k++)
+			{
+				withOne (obj_keyframe, DsList(self->keyframe_list).Value(k), self->id)
+				{
+					VarType sndObj = self->value.Value(e_value_SOUND_OBJ);
+					if (sndObj == null_ || !instance_exists(sndObj) || !idBool(sndObj, ready))
+						continue;
+					RealType kfLen = (RealType)tl_keyframe_length(self->id);
+					if (self->position + kfLen <= marker)
+						continue;
+					if (self->position > marker)
+						break;
+
+					RealType clipDurSec = kfLen / tempo;
+					RealType elapsedSec = std::max(0.0, ((double)marker - (double)self->position) / (double)tempo);
+					RealType remainSec = std::max(0.0, (double)clipDurSec - (double)elapsedSec);
+					RealType playDurSec = std::min((double)remainSec, (double)frameSliceSec);
+					if (playDurSec <= 0.004)
+						continue;
+
+					extern IntType audio_play_sound_tl(IntType soundIndex, IntType tlId, IntType kfId, BoolType loop, RealType totalDurSec, RealType initElapsedSec);
+					IntType voice = audio_play_sound_tl(
+						idInt(sndObj, sound_index),
+						self->timeline, self->id,
+						(self->value.Value(e_value_SOUND_END) > IntType(0) ? true : false),
+						clipDurSec, elapsedSec);
+					if (voice > 0)
+					{
+						RealType sndPitch = std::max(0.01, (double)self->value.Value(e_value_SOUND_PITCH).ToReal());
+						audio_sound_pitch(voice, self->value.Value(e_value_SOUND_PITCH));
+						RealType sndTotalSec = (idReal(sndObj, sound_samples) / sndPitch) / sample_rate_;
+						if (sndTotalSec > 1e-5)
+						{
+							RealType trackSec = mod((self->value.Value(e_value_SOUND_START) + (marker - self->position) / tempo), sndTotalSec) * sndPitch;
+							audio_sound_set_track_position(voice, trackSec);
+						}
+						audio_sound_gain(voice, self->value.Value(e_value_SOUND_VOLUME), 0.0);
+						AudioScrubVoice sv;
+						sv.voiceId = voice;
+						sv.stopAtMs = nowMs + (IntType)std::llround(playDurSec * 1000.0);
+						g_audioScrubVoices.append(sv);
+					}
+				}
+			}
+		}
+	}
+
+	static IntType GetCustomBendEditTargetTl()
+	{
+		if (g_popup_custom_bend_tl != null_ && instance_exists(g_popup_custom_bend_tl))
+			return g_popup_custom_bend_tl;
+		if (global::tl_edit != null_ && instance_exists(global::tl_edit))
+			return global::tl_edit;
+		return null_;
+	}
+
+	template<typename Mutator>
+	static void ApplyCustomBendConfigChange(ScopeAny self, IntType tlId, Mutator&& mutate, BoolType combine, const char* subTag)
+	{
+		if (tlId <= 0 || !instance_exists(tlId))
+			return;
+		if (!tl_ext_supports_custom_bend_selector(tlId) && !tl_ext_has_custom_bend_bone(tlId))
+			return;
+
+		BoolType hadDef = g_tlExtDefault.contains(tlId);
+		TlExtData oldDef = hadDef ? g_tlExtDefault[tlId] : TlExtData();
+		IntType oldBendTl = tl_ext_get_custom_bend_bone(tlId);
+
+		TlExtData newDef = oldDef;
+		mutate(newDef);
+
+		bool changed = (oldDef.custom_bend_bone_sid != newDef.custom_bend_bone_sid ||
+		                oldDef.custom_bend_bone_name != newDef.custom_bend_bone_name);
+		for (int a = 0; a < 3; a++)
+		{
+			newDef.custom_bend_min[a] = std::clamp((double)newDef.custom_bend_min[a], -180.0, 0.0);
+			newDef.custom_bend_max[a] = std::clamp((double)newDef.custom_bend_max[a], 0.0, 180.0);
+			if (oldDef.custom_bend_axis[a] != newDef.custom_bend_axis[a] ||
+			    oldDef.custom_bend_invert[a] != newDef.custom_bend_invert[a] ||
+			    std::abs((double)oldDef.custom_bend_min[a] - (double)newDef.custom_bend_min[a]) > 1e-4 ||
+			    std::abs((double)oldDef.custom_bend_max[a] - (double)newDef.custom_bend_max[a]) > 1e-4)
+				changed = true;
+		}
+		if (!changed)
+			return;
+
+		StringType sid = save_id_get(tlId);
+		StringType tagStr(subTag ? subTag : "");
+		bool combined = false;
+		if (combine && global::_app && global::_app->history_pos == IntType(0) && global::_app->history_amount > IntType(0))
+		{
+			IntType lastH = global::_app->history.Value(IntType(0));
+			if (lastH > 0 && instance_exists(lastH) && g_extHistoryMap.contains(lastH))
+			{
+				ExtHistoryRecord& prevRec = g_extHistoryMap[lastH];
+				if (prevRec.actionTag == 3071 && prevRec.subTag == tagStr &&
+				    prevRec.tlDefaults.size() == 1 && prevRec.tlDefaults[0].tlSaveId == sid)
+				{
+					prevRec.tlDefaults[0].newDef = newDef;
+					combined = true;
+				}
+			}
+		}
+		if (!combined)
+		{
+			ExtHistoryRecord rec;
+			rec.actionTag = 3071;
+			rec.subTag = tagStr;
+			ExtTlDefSnapshot dsnap;
+			dsnap.tlSaveId = sid;
+			dsnap.hadDefBefore = hadDef;
+			dsnap.oldDef = oldDef;
+			dsnap.newDef = newDef;
+			rec.tlDefaults.append(dsnap);
+
+			IntType hobj = history_set(self, IntType(2948));
+			g_extHistoryMap[hobj] = rec;
+		}
+
+		g_tlExtDefault[tlId] = newDef;
+		g_tlExtMap[tlId] = newDef;
+		ext_rig_clear_bone_ik(tlId);
+		if (oldBendTl != null_ && instance_exists(oldBendTl))
+		{
+			ext_rig_clear_bone_ik(oldBendTl);
+			ObjType(obj_timeline, oldBendTl)->update_matrix = true;
+		}
+		IntType newBendTl = tl_ext_get_custom_bend_bone(tlId);
+		if (newBendTl != null_ && instance_exists(newBendTl))
+			ObjType(obj_timeline, newBendTl)->update_matrix = true;
+		if (global::_app)
+			global::_app->project_ik_part_array = null_;
+
+		withOne (obj_timeline, tlId, self->id)
+		{
+			tl_update_value_types(ScopeAny(self));
+			tl_update_values(ScopeAny(self));
+			self->update_matrix = true;
+		}
+		tl_update_matrix(self);
+		withOne (app, global::_app->id, self->id)
+		{
+			app_update_tl_edit(ScopeAny(self));
+			app_update_tl_edit_tabs(ScopeAny(self));
+		}
+		global::render_samples = -IntType(1);
+	}
+
+	static IntType ComputeCustomBendDirectionMode(const TlExtData& ext)
+	{
+		// 0 = Both, 1 = Forward (0..+max), 2 = Backward (-max..0), -1 = Custom
+		bool anyEnabled = false;
+		bool allFwd = true, allBwd = true, allBoth = true;
+		for (int a = 0; a < 3; a++)
+		{
+			if (!ext.custom_bend_axis[a])
+				continue;
+			anyEnabled = true;
+			double mn = ext.custom_bend_min[a];
+			double mx = ext.custom_bend_max[a];
+			if (std::abs(mn) > 0.5 || mx < 0.5)
+				allFwd = false;
+			if (std::abs(mx) > 0.5 || mn > -0.5)
+				allBwd = false;
+			if (std::abs(mx + mn) > 0.5 || mx < 0.5)
+				allBoth = false;
+		}
+		if (!anyEnabled)
+			return 0;
+		if (allBoth) return 0;
+		if (allFwd) return 1;
+		if (allBwd) return 2;
+		return -1;
+	}
+
+	static RealType ComputeCustomBendMaxAngle(const TlExtData& ext)
+	{
+		RealType maxAng = 0.0;
+		bool anyEnabled = false;
+		for (int a = 0; a < 3; a++)
+		{
+			if (!ext.custom_bend_axis[a])
+				continue;
+			anyEnabled = true;
+			maxAng = std::max(maxAng, std::max((RealType)std::abs((double)ext.custom_bend_min[a]), (RealType)std::abs((double)ext.custom_bend_max[a])));
+		}
+		return anyEnabled ? maxAng : 180.0;
+	}
+
 	// ID 3071: Select custom bend bone for a parent bone/part
 	void action_tl_ext_custom_bend_bone(ScopeAny self, VarType boneSidVar)
 	{
-		if (global::tl_edit == null_ || !instance_exists(global::tl_edit))
-			return;
-		IntType tlId = global::tl_edit;
-		if (!tl_ext_supports_custom_bend_selector(tlId) && !tl_ext_has_custom_bend_bone(tlId))
+		IntType tlId = GetCustomBendEditTargetTl();
+		if (tlId == null_ || !instance_exists(tlId))
 			return;
 
 		QString newSid = boneSidVar.Str().QStr().trimmed();
@@ -12535,53 +12990,396 @@ namespace CppProject
 			}
 		}
 
-		BoolType hadDef = g_tlExtDefault.contains(tlId);
-		TlExtData oldDef = hadDef ? g_tlExtDefault[tlId] : TlExtData();
-		if (oldDef.custom_bend_bone_sid == newSid && oldDef.custom_bend_bone_name == newName)
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			ed.custom_bend_bone_sid = newSid;
+			ed.custom_bend_bone_name = newName;
+		}, false, "bone");
+	}
+
+	// ID 3074: Set overall max bend angle (scales enabled axes preserving direction mode)
+	void action_tl_ext_custom_bend_max_angle(ScopeAny self, RealType val, VarType add)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		if (tlId == null_)
 			return;
+		RealType addMul = (RealType)add;
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			RealType curMax = ComputeCustomBendMaxAngle(ed);
+			RealType newMax = std::clamp((double)(curMax * addMul + val), 0.0, 180.0);
+			IntType dirMode = ComputeCustomBendDirectionMode(ed);
+			for (int a = 0; a < 3; a++)
+			{
+				if (!ed.custom_bend_axis[a])
+					continue;
+				if (dirMode == 1)
+				{
+					ed.custom_bend_min[a] = 0.0;
+					ed.custom_bend_max[a] = newMax;
+				}
+				else if (dirMode == 2)
+				{
+					ed.custom_bend_min[a] = -newMax;
+					ed.custom_bend_max[a] = 0.0;
+				}
+				else if (dirMode == 0)
+				{
+					ed.custom_bend_min[a] = -newMax;
+					ed.custom_bend_max[a] = newMax;
+				}
+				else
+				{
+					// Custom asymmetric per-axis limits: clamp both ends to [-newMax, +newMax] or expand dominant side
+					if (std::abs((double)ed.custom_bend_min[a]) > 1e-3)
+						ed.custom_bend_min[a] = -newMax;
+					if (std::abs((double)ed.custom_bend_max[a]) > 1e-3)
+						ed.custom_bend_max[a] = newMax;
+					if (std::abs((double)ed.custom_bend_min[a]) <= 1e-3 && std::abs((double)ed.custom_bend_max[a]) <= 1e-3)
+					{
+						ed.custom_bend_min[a] = -newMax;
+						ed.custom_bend_max[a] = newMax;
+					}
+				}
+			}
+		}, true, "max_angle");
+	}
 
-		IntType oldBendTl = tl_ext_get_custom_bend_bone(tlId);
+	// ID 3075: Set per-axis min bend angle (uses global::axis_edit)
+	void action_tl_ext_custom_bend_axis_min(ScopeAny self, RealType val, VarType add)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		IntType ax = std::clamp((int)global::axis_edit, 0, 2);
+		if (tlId == null_)
+			return;
+		RealType addMul = (RealType)add;
+		const char* tags[3] = { "min_x", "min_y", "min_z" };
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			ed.custom_bend_min[ax] = std::clamp((double)(ed.custom_bend_min[ax] * addMul + val), -180.0, 0.0);
+		}, true, tags[ax]);
+	}
 
-		TlExtData newDef = oldDef;
-		newDef.custom_bend_bone_sid = newSid;
-		newDef.custom_bend_bone_name = newName;
+	// ID 3076: Set per-axis max bend angle (uses global::axis_edit)
+	void action_tl_ext_custom_bend_axis_max(ScopeAny self, RealType val, VarType add)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		IntType ax = std::clamp((int)global::axis_edit, 0, 2);
+		if (tlId == null_)
+			return;
+		RealType addMul = (RealType)add;
+		const char* tags[3] = { "max_x", "max_y", "max_z" };
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			ed.custom_bend_max[ax] = std::clamp((double)(ed.custom_bend_max[ax] * addMul + val), 0.0, 180.0);
+		}, true, tags[ax]);
+	}
 
-		ExtHistoryRecord rec;
-		rec.actionTag = 3071;
-		ExtTlDefSnapshot dsnap;
-		dsnap.tlSaveId = save_id_get(tlId);
-		dsnap.hadDefBefore = hadDef;
-		dsnap.oldDef = oldDef;
-		dsnap.newDef = newDef;
-		rec.tlDefaults.append(dsnap);
+	// ID 3077: Toggle bend axis enabled (uses global::axis_edit)
+	void action_tl_ext_custom_bend_axis_toggle(ScopeAny self, VarType val)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		IntType ax = std::clamp((int)global::axis_edit, 0, 2);
+		if (tlId == null_)
+			return;
+		BoolType enable = (val > 0);
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			ed.custom_bend_axis[ax] = enable;
+		}, false, "axis_toggle");
+	}
 
-		IntType hobj = history_set(self, IntType(2948));
-		g_extHistoryMap[hobj] = rec;
+	// ID 3078: Toggle bend axis invert (uses global::axis_edit)
+	void action_tl_ext_custom_bend_axis_invert(ScopeAny self, VarType val)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		IntType ax = std::clamp((int)global::axis_edit, 0, 2);
+		if (tlId == null_)
+			return;
+		BoolType inv = (val > 0);
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			ed.custom_bend_invert[ax] = inv;
+		}, false, "axis_invert");
+	}
 
-		g_tlExtDefault[tlId] = newDef;
-		g_tlExtMap[tlId] = newDef;
-		ext_rig_clear_bone_ik(tlId);
-		if (oldBendTl != null_ && instance_exists(oldBendTl))
+	// ID 3079: Set bend direction preset (0 = Both, 1 = Forward, 2 = Backward)
+	void action_tl_ext_custom_bend_direction(ScopeAny self, VarType modeVar)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		if (tlId == null_)
+			return;
+		IntType mode = (IntType)modeVar;
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			RealType maxAng = ComputeCustomBendMaxAngle(ed);
+			if (maxAng < 1.0)
+				maxAng = 180.0;
+			for (int a = 0; a < 3; a++)
+			{
+				if (!ed.custom_bend_axis[a])
+					continue;
+				if (mode == 1)
+				{
+					ed.custom_bend_min[a] = 0.0;
+					ed.custom_bend_max[a] = maxAng;
+				}
+				else if (mode == 2)
+				{
+					ed.custom_bend_min[a] = -maxAng;
+					ed.custom_bend_max[a] = 0.0;
+				}
+				else
+				{
+					ed.custom_bend_min[a] = -maxAng;
+					ed.custom_bend_max[a] = maxAng;
+				}
+			}
+		}, false, "direction");
+	}
+
+	// ID 3080: Reset custom bend constraints to defaults (keeps selected bone)
+	void action_tl_ext_custom_bend_reset(ScopeAny self)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		if (tlId == null_)
+			return;
+		ApplyCustomBendConfigChange(self, tlId, [&](TlExtData& ed) {
+			for (int a = 0; a < 3; a++)
+			{
+				ed.custom_bend_axis[a] = true;
+				ed.custom_bend_min[a] = -180.0;
+				ed.custom_bend_max[a] = 180.0;
+				ed.custom_bend_invert[a] = false;
+			}
+		}, false, "reset");
+	}
+
+	static void EnsureCustomBendPopupCreated()
+	{
+		if (g_popup_custom_bend_editor != null_ && instance_exists(g_popup_custom_bend_editor))
+			return;
+		const StringType degSuffix = StringType(QString(QChar(0x00B0)));
+		g_popup_custom_bend_editor = new_popup({ StringType("custombendeditor"), IntType(3073), IntType(520), null_, true });
+		g_popup_custom_bend_scroll = (new obj_scrollbar)->id;
+		g_popup_custom_bend_tbx_max = new_textbox_decimals();
+		ObjType(obj_textbox, g_popup_custom_bend_tbx_max)->suffix = degSuffix;
+		for (int a = 0; a < 3; a++)
 		{
-			ext_rig_clear_bone_ik(oldBendTl);
-			ObjType(obj_timeline, oldBendTl)->update_matrix = true;
+			g_popup_custom_bend_tbx_min[a] = new_textbox_ndecimals();
+			ObjType(obj_textbox, g_popup_custom_bend_tbx_min[a])->suffix = degSuffix;
+			g_popup_custom_bend_tbx_max_axis[a] = new_textbox_decimals();
+			ObjType(obj_textbox, g_popup_custom_bend_tbx_max_axis[a])->suffix = degSuffix;
 		}
-		if (global::_app)
-			global::_app->project_ik_part_array = null_;
+	}
 
-		withOne (obj_timeline, tlId, self->id)
+	void popup_custom_bend_editor_show(ScopeAny self, IntType tlId)
+	{
+		if (tlId <= 0 || !instance_exists(tlId))
+			return;
+		EnsureCustomBendPopupCreated();
+		g_popup_custom_bend_tl = tlId;
+		if (g_popup_custom_bend_scroll != null_ && instance_exists(g_popup_custom_bend_scroll))
 		{
-			tl_update_value_types(ScopeAny(self));
-			tl_update_values(ScopeAny(self));
-			self->update_matrix = true;
+			ObjType(obj_scrollbar, g_popup_custom_bend_scroll)->value = IntType(0);
+			ObjType(obj_scrollbar, g_popup_custom_bend_scroll)->value_goal = IntType(0);
 		}
-		tl_update_matrix(self);
-		withOne (app, global::_app->id, self->id)
+		popup_show(self, g_popup_custom_bend_editor);
+	}
+
+	// ID 3073: Draw Custom Bend Editor popup
+	void popup_custom_bend_editor_draw(ScopeAny self)
+	{
+		IntType tlId = GetCustomBendEditTargetTl();
+		if (tlId == null_ || !instance_exists(tlId))
 		{
-			app_update_tl_edit(ScopeAny(self));
-			app_update_tl_edit_tabs(ScopeAny(self));
+			popup_close(self);
+			return;
 		}
-		global::render_samples = -IntType(1);
+
+		obj_timeline* parentObj = ObjType(obj_timeline, tlId);
+		if (!parentObj)
+		{
+			popup_close(self);
+			return;
+		}
+
+		TlExtData ext = g_tlExtDefault.contains(tlId) ? g_tlExtDefault[tlId] : TlExtData();
+		IntType activeBendTl = tl_ext_get_custom_bend_bone(tlId);
+		QString activeSid = (activeBendTl != null_ && instance_exists(activeBendTl)) ? save_id_get(activeBendTl).Str().QStr() : QString();
+
+		// Parent bone subtitle
+		QString parentName = parentObj->display_name.Str().QStr();
+		if (parentName.isEmpty())
+			parentName = parentObj->model_part_name.Str().QStr();
+		tab_control(self, IntType(20));
+		draw_label(self, { text_get({ StringType("custombendeditorparent"), StringType(parentName) }), sVar(dx), sVar(dy) + IntType(10), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_caption) });
+		tab_next(self);
+
+		// Section 1: Scrollable Bone Selector list
+		draw_label(self, { text_get({ StringType("custombendeditorbone") }), sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_tertiary, global::a_text_tertiary, sInt(font_subheading) });
+		sVar(dy) += IntType(22);
+
+		QVector<CustomBendBoneCandidate> cands;
+		CollectDescendantBendCandidates(tlId, parentObj->part_of, 0, cands);
+
+		const RealType rowH = 26.0;
+		const IntType totalRows = cands.size() + 1; // +1 for "(None)"
+		const RealType listH = std::clamp((double)totalRows * rowH + 6.0, 72.0, 168.0);
+		const RealType listW = (RealType)sVar(dw);
+		const RealType listX = (RealType)sVar(dx);
+		const RealType listY = (RealType)sVar(dy);
+
+		tab_control(self, listH);
+		draw_box(listX, listY, listW, listH, false, global::c_level_bottom, IntType(1));
+		draw_outline(listX, listY, listW, listH, IntType(1), global::c_border, global::a_border, true);
+
+		const RealType contentTotalH = (RealType)totalRows * rowH;
+		BoolType needScroll = (contentTotalH > listH);
+		RealType scrollVal = 0.0;
+		if (g_popup_custom_bend_scroll != null_ && instance_exists(g_popup_custom_bend_scroll))
+		{
+			if (app_mouse_box(self, listX, listY, listW, listH) && sBool(content_mouseon))
+				sStr(window_scroll_focus) = string(g_popup_custom_bend_scroll);
+			scrollbar_draw(self, g_popup_custom_bend_scroll, e_scroll_VERTICAL, listX + listW - 12.0, listY + 2.0, listH - 4.0, contentTotalH);
+			scrollVal = (RealType)ObjType(obj_scrollbar, g_popup_custom_bend_scroll)->value;
+		}
+		RealType itemW = needScroll ? (listW - 14.0) : listW;
+
+		clip_begin(listX + 1.0, listY + 1.0, itemW - 2.0, listH - 2.0);
+		for (IntType r = 0; r < totalRows; r++)
+		{
+			RealType ry = listY + 2.0 + (RealType)r * rowH - scrollVal;
+			if (ry + rowH < listY || ry > listY + listH)
+				continue;
+
+			bool isNone = (r == 0);
+			QString rowSid = isNone ? QString() : cands[r - 1].sid;
+			bool isSelected = isNone ? activeSid.isEmpty() : (rowSid == activeSid);
+			bool mouseOnRow = (sBool(content_mouseon) && sVar(window_busy) == /*""*/ STR(0) &&
+			                   app_mouse_box(self, listX + 1.0, std::max(ry, listY + 1.0), itemW - 2.0, std::min(ry + rowH, listY + listH - 1.0) - std::max(ry, listY + 1.0)));
+
+			if (isSelected)
+				draw_box(listX + 2.0, ry, itemW - 4.0, rowH, false, global::c_accent_overlay, global::a_accent_overlay);
+			else if (mouseOnRow)
+				draw_box(listX + 2.0, ry, itemW - 4.0, rowH, false, global::c_overlay, global::a_overlay);
+
+			StringType rowLabel;
+			if (isNone)
+			{
+				rowLabel = text_get({ /*"listnone"*/ STR(880) });
+			}
+			else
+			{
+				const auto& c = cands[r - 1];
+				QString prefix(c.depth * 2, QChar(' '));
+				if (c.depth > 0)
+					prefix += QString::fromUtf8("└ ");
+				rowLabel = StringType(prefix + c.displayName);
+			}
+
+			RealType textX = listX + 10.0;
+			if (isSelected)
+			{
+				draw_image({ ID_spr_icons, icons_TICK, listX + 14.0, ry + rowH * 0.5, 1, 1, global::c_accent, 1.0 });
+				textX += 18.0;
+			}
+			draw_label(self, { rowLabel, textX, ry + rowH * 0.5, fa_left, fa_middle, isSelected ? global::c_accent : global::c_text_main, isSelected ? 1.0 : global::a_text_main, sInt(font_value) });
+
+			if (mouseOnRow)
+			{
+				sInt(mouse_cursor) = cr_handpoint;
+				if (sBool(mouse_left_released))
+					action_tl_ext_custom_bend_bone(self, StringType(rowSid));
+			}
+		}
+		clip_end();
+		tab_next(self);
+
+		// Divider
+		sVar(dy) += IntType(4);
+		draw_divide(sVar(dx), sVar(dy), sVar(dw));
+		sVar(dy) += IntType(12);
+
+		// Section 2: Rotation Axes (respecting setting_z_is_up so X/Y/Z match viewport & frame editor)
+		draw_label(self, { text_get({ StringType("custombendeditoraxes") }), sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_tertiary, global::a_text_tertiary, sInt(font_subheading) });
+		sVar(dy) += IntType(24);
+
+		IntType dispAxes[3];
+		if (!(sReal(setting_z_is_up) > 0))
+		{
+			dispAxes[0] = X_; dispAxes[1] = Z_; dispAxes[2] = Y_;
+		}
+		else
+		{
+			dispAxes[0] = X_; dispAxes[1] = Y_; dispAxes[2] = Z_;
+		}
+		static const char* axisLabelKeys[3] = { "custombendeditoraxisx", "custombendeditoraxisy", "custombendeditoraxisz" };
+
+		tab_control(self, IntType(30));
+		RealType colW = floor(((RealType)sVar(dw) - 16.0) / 3.0);
+		for (int i = 0; i < 3; i++)
+		{
+			IntType ax = dispAxes[i];
+			global::axis_edit = ax;
+			RealType cx = (RealType)sVar(dx) + (RealType)i * (colW + 8.0);
+			draw_checkbox(self, StringType(axisLabelKeys[i]), cx, (RealType)sVar(dy) + 4.0, ext.custom_bend_axis[ax], IntType(3077));
+		}
+		tab_next(self);
+		sVar(dy) += IntType(4);
+
+		// Section 3: Bend Direction preset (Both / Forward / Backward) & Max Bend Angle
+		IntType dirMode = ComputeCustomBendDirectionMode(ext);
+		tab_control_togglebutton(self);
+		togglebutton_add(self, { StringType("custombendeditordirboth"), null_, IntType(0), dirMode == 0, IntType(3079) });
+		togglebutton_add(self, { StringType("custombendeditordirforward"), null_, IntType(1), dirMode == 1, IntType(3079) });
+		togglebutton_add(self, { StringType("custombendeditordirbackward"), null_, IntType(2), dirMode == 2, IntType(3079) });
+		draw_togglebutton(self, StringType("custombendeditordirection"), sVar(dx), sVar(dy), true, true);
+		tab_next(self);
+		sVar(dy) += IntType(4);
+
+		RealType maxAngleVal = ComputeCustomBendMaxAngle(ext);
+		tab_control_meter(self);
+		draw_meter(self, StringType("custombendeditormaxangle"), sVar(dx), sVar(dy), sVar(dw), round(maxAngleVal), 0.0, 180.0, 180.0, 1.0, g_popup_custom_bend_tbx_max, IntType(3074), StringType("custombendeditormaxangletip"));
+		tab_next(self);
+
+		// Section 4: Per-Axis Limits (Min / Max / Invert) for enabled axes
+		bool anyAxisEnabled = (ext.custom_bend_axis[0] || ext.custom_bend_axis[1] || ext.custom_bend_axis[2]);
+		if (anyAxisEnabled)
+		{
+			sVar(dy) += IntType(4);
+			draw_divide(sVar(dx), sVar(dy), sVar(dw));
+			sVar(dy) += IntType(12);
+			draw_label(self, { text_get({ StringType("custombendeditorlimits") }), sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_tertiary, global::a_text_tertiary, sInt(font_subheading) });
+			sVar(dy) += IntType(24);
+
+			static const char* minKeys[3] = { "custombendeditorminx", "custombendeditorminy", "custombendeditorminz" };
+			static const char* maxKeys[3] = { "custombendeditormaxx", "custombendeditormaxy", "custombendeditormaxz" };
+			static const char* invKeys[3] = { "custombendeditorinvx", "custombendeditorinvy", "custombendeditorinvz" };
+
+			const RealType availW = (RealType)sVar(dw);
+			const RealType capW = 48.0;
+			const RealType invW = 92.0;
+			const RealType gap = 14.0;
+			const RealType fieldW = std::max(72.0, floor((availW - invW - gap * 2.0 - capW * 2.0) * 0.5));
+			const RealType minX = (RealType)sVar(dx);
+			const RealType maxX = minX + capW + fieldW + gap;
+			const RealType invX = maxX + capW + fieldW + gap;
+
+			for (int i = 0; i < 3; i++)
+			{
+				IntType ax = dispAxes[i];
+				if (!ext.custom_bend_axis[ax])
+					continue;
+				global::axis_edit = ax;
+				tab_control_dragger(self);
+				draw_dragger(self, StringType(minKeys[i]), minX, sVar(dy), fieldW, ext.custom_bend_min[ax], 0.5, -180.0, 0.0, -180.0, 1.0, g_popup_custom_bend_tbx_min[ax], IntType(3075), capW);
+				draw_dragger(self, StringType(maxKeys[i]), maxX, sVar(dy), fieldW, ext.custom_bend_max[ax], 0.5, 0.0, 180.0, 180.0, 1.0, g_popup_custom_bend_tbx_max_axis[ax], IntType(3076), capW);
+				draw_checkbox(self, StringType(invKeys[i]), invX, (RealType)sVar(dy) + 4.0, ext.custom_bend_invert[ax], IntType(3078));
+				tab_next(self);
+			}
+		}
+
+		// Footer buttons: Reset (left) + Done (right)
+		sVar(dy) += IntType(8);
+		tab_control_button_label(self);
+		draw_button_label(self, StringType("custombendeditorreset"), sVar(dx), sVar(dy), null_, icons_RESET, e_button_SECONDARY, IntType(3080), e_anchor_LEFT);
+		if (draw_button_label(self, StringType("custombendeditordone"), sVar(dx) + sVar(dw), sVar(dy), null_, null_, e_button_PRIMARY, null_, e_anchor_RIGHT))
+			popup_close(self);
+		tab_next(self);
 	}
 
 	void tab_frame_editor_custom_bend_selector(ScopeAny self)
@@ -12592,17 +13390,41 @@ namespace CppProject
 			return;
 
 		IntType bendTl = tl_ext_get_custom_bend_bone(global::tl_edit);
-		VarType curVal = (bendTl != null_ && instance_exists(bendTl)) ? VarType(save_id_get(bendTl)) : VarType(StringType(""));
-		VarType curText = text_get({ /*"listnone"*/ STR(880) });
+		QString boneLabel = text_get({ /*"listnone"*/ STR(880) }).Str().QStr();
+		QString summary;
 		if (bendTl != null_ && instance_exists(bendTl))
 		{
 			obj_timeline* bObj = ObjType(obj_timeline, bendTl);
 			if (bObj)
-				curText = (bObj->display_name != /*""*/ STR(0)) ? bObj->display_name : bObj->model_part_name;
+			{
+				QString dn = bObj->display_name.Str().QStr();
+				boneLabel = dn.isEmpty() ? bObj->model_part_name.Str().QStr() : dn;
+			}
+			TlExtData ext = g_tlExtDefault.contains(global::tl_edit) ? g_tlExtDefault[global::tl_edit] : TlExtData();
+			QString axesStr;
+			IntType dispAxes[3] = { X_, (sReal(setting_z_is_up) > 0) ? Y_ : Z_, (sReal(setting_z_is_up) > 0) ? Z_ : Y_ };
+			static const char* axCh[3] = { "X", "Y", "Z" };
+			for (int i = 0; i < 3; i++)
+				if (ext.custom_bend_axis[dispAxes[i]])
+					axesStr += axCh[i];
+			if (axesStr.isEmpty())
+				axesStr = "-";
+			int maxDeg = (int)std::llround((double)ComputeCustomBendMaxAngle(ext));
+			summary = boneLabel + QString(" (%1, %2%3)").arg(axesStr).arg(maxDeg).arg(QChar(0x00B0));
+		}
+		else
+		{
+			summary = boneLabel;
 		}
 
-		tab_control_menu(self);
-		draw_button_menu(self, { StringType("tlextcustombendbone"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), curVal, curText, IntType(3071) });
+		tab_control(self, IntType(28));
+		draw_label(self, { text_get({ StringType("tlextcustombendbone") }), sVar(dx), sVar(dy) + IntType(14), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
+		RealType btnW = 88.0;
+		RealType valX = (RealType)sVar(dx) + 74.0;
+		RealType valW = std::max(40.0, (RealType)sVar(dw) - 74.0 - btnW - 8.0);
+		draw_label(self, { string_limit(StringType(summary), valW), valX, sVar(dy) + IntType(14), fa_left, fa_middle, (bendTl != null_) ? global::c_text_main : global::c_text_tertiary, (bendTl != null_) ? global::a_text_main : global::a_text_tertiary, sInt(font_value) });
+		if (draw_button_label(self, StringType("tlextcustombendedit"), (RealType)sVar(dx) + (RealType)sVar(dw), sVar(dy), btnW, icons_PENCIL, e_button_SECONDARY, null_, e_anchor_RIGHT))
+			popup_custom_bend_editor_show(self, global::tl_edit);
 		tab_next(self);
 	}
 

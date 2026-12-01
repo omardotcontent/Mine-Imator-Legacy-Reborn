@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Render/SkyClouds.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -16,7 +17,7 @@ namespace CppProject
 	VarType g_render_surface_ssr = null_;
 	VarType g_render_surface_vol = null_;
 	VarType g_render_surface_dof_coc[2] = { null_, null_ };
-	VarType g_render_surface_bloom_mip[5] = { null_, null_, null_, null_, null_ };
+	VarType g_render_surface_bloom_mip[7] = { null_, null_, null_, null_, null_, null_, null_ };
 	VarType g_render_surface_bloom_temp = null_;
 	VarType g_render_surface_bloom_accum = null_;
 	VarType g_render_surface_contact = null_;
@@ -34,6 +35,7 @@ namespace CppProject
 	void render_free()
 	{
 		FreeSkyCloudDepth();
+		Tier1FreeSurfaces();
 		surface_free((IntType)(global::render_surface.Value(IntType(0))));
 		surface_free((IntType)(global::render_surface.Value(IntType(1))));
 		surface_free((IntType)(global::render_surface.Value(IntType(2))));
@@ -66,7 +68,7 @@ namespace CppProject
 		}
 		surface_free((IntType)(g_render_surface_dof_coc[0]));
 		surface_free((IntType)(g_render_surface_dof_coc[1]));
-		for (IntType b = IntType(0); b < IntType(5); b++)
+		for (IntType b = IntType(0); b < IntType(7); b++)
 		{
 			surface_free((IntType)(g_render_surface_bloom_mip[b]));
 			g_render_surface_bloom_mip[b] = null_;
@@ -510,7 +512,7 @@ namespace CppProject
 		DisplacementPrepareFrameBudget();
 		extern void render_planar_mirrors(ScopeAny self, BoolType highQuality);
 		render_planar_mirrors(self, true);
-		if (global::render_ssao > 0 || global::render_ssr || global::render_contact_shadows || global::render_outline || global::render_volumetric_lights || global::render_motion_fx || (global::render_effects > 0 && global::render_camera_dof))
+		if (global::render_ssao > 0 || global::render_ssr || global::render_contact_shadows || global::render_outline || global::render_volumetric_lights || global::render_motion_fx || (global::render_effects > 0 && global::render_camera_dof) || Tier1NeedsGBuffer())
 			render_high_gbuffer(self);
 		if (global::render_ssao > 0)
 			global::render_surface_ssao = render_high_ssao(self);
@@ -528,6 +530,11 @@ namespace CppProject
 			global::render_surface_fog = null_;
 		
 		finalsurf = render_high_scene(self, global::render_surface_ssao, global::render_surface_shadows);
+		if (global::render_pass == e_render_pass_COMBINED)
+		{
+			finalsurf = Tier1RenderIbl(self, finalsurf, global::render_surface_ssao);
+			finalsurf = Tier1RenderSsgi(self, finalsurf);
+		}
 		render_high_scene_post(self, finalsurf, global::render_surface_shadows, global::render_surface_fog);
 		if (global::render_pass == e_render_pass_COMBINED)
 			RenderSkyClouds(self, finalsurf, true);
@@ -613,11 +620,11 @@ namespace CppProject
 	{
 		IntType hw = max({ IntType(2), (IntType)round((RealType)global::render_width * 0.5) });
 		IntType hh = max({ IntType(2), (IntType)round((RealType)global::render_height * 0.5) });
-		g_render_surface_bloom_mip[4] = surface_require(g_render_surface_bloom_mip[4], hw, hh, false, true);
+		g_render_surface_bloom_mip[6] = surface_require(g_render_surface_bloom_mip[6], hw, hh, false, true);
 		gpu_set_tex_repeat(false);
 		gpu_set_texfilter(true);
 		gpu_set_blendmode_ext(bm_one, bm_zero);
-		surface_set_target((IntType)(g_render_surface_bloom_mip[4]));
+		surface_set_target((IntType)(g_render_surface_bloom_mip[6]));
 		{
 			draw_clear_alpha(c_black, 1.0);
 			render_set_projection_ortho(IntType(0), IntType(0), hw, hh, IntType(0));
@@ -626,6 +633,7 @@ namespace CppProject
 			{
 				shader_set(sInt(shader));
 				render_set_uniform(/*"uThreshold"*/ STR(2854), threshold);
+				render_set_uniform_vec2(/*"uScreenSize"*/ STR(3099), global::render_width, global::render_height);
 			}
 			draw_surface_ext((IntType)(srcSurf), IntType(0), IntType(0), (RealType)hw / max({ IntType(1), global::render_width }), (RealType)hh / max({ IntType(1), global::render_height }), 0.0, c_white, 1.0);
 			withOne (Object, global::render_shader_obj, noone)
@@ -635,16 +643,17 @@ namespace CppProject
 		gpu_set_blendmode(bm_normal);
 		gpu_set_texfilter(false);
 		gpu_set_tex_repeat(true);
-		return g_render_surface_bloom_mip[4];
+		return g_render_surface_bloom_mip[6];
 	}
 
 	VarType render_bloom_pyramid_from_half(VarType halfThreshSurf, RealType radiusScale)
 	{
 		extern void shader_blur_bloom_set(IntType mode, RealType srcW, RealType srcH, RealType radius);
-		IntType mipW[4], mipH[4];
+		// 6-level cinematic bloom pyramid (1/2 -> 1/4 -> 1/8 -> 1/16 -> 1/32 -> 1/64)
+		IntType mipW[6], mipH[6];
 		IntType cw = max({ IntType(2), (IntType)round((RealType)global::render_width * 0.5) });
 		IntType ch = max({ IntType(2), (IntType)round((RealType)global::render_height * 0.5) });
-		for (IntType m = IntType(0); m < IntType(4); m++)
+		for (IntType m = IntType(0); m < IntType(6); m++)
 		{
 			mipW[m] = cw;
 			mipH[m] = ch;
@@ -667,7 +676,7 @@ namespace CppProject
 		withOne (Object, global::render_shader_obj, noone)
 			shader_set(sInt(shader));
 
-		for (IntType m = IntType(0); m < IntType(3); m++)
+		for (IntType m = IntType(0); m < IntType(5); m++)
 		{
 			surface_set_target((IntType)(g_render_surface_bloom_mip[m + 1]));
 			{
@@ -682,15 +691,16 @@ namespace CppProject
 		}
 
 		RealType upRad = clamp(radiusScale, 0.35, 3.0);
+		// Energy-balanced cascade upsampling creates wide, velvety filmic halation without washing out core highlights
 		gpu_set_blendmode_ext_sepalpha(bm_src_alpha, bm_one, bm_zero, bm_one);
-		for (IntType m = IntType(2); m >= IntType(0); m--)
+		for (IntType m = IntType(4); m >= IntType(0); m--)
 		{
 			surface_set_target((IntType)(g_render_surface_bloom_mip[m]));
 			{
 				render_set_projection_ortho(IntType(0), IntType(0), mipW[m], mipH[m], IntType(0));
 				withOne (Object, global::render_shader_obj, noone)
 					shader_blur_bloom_set(IntType(2), mipW[m + 1], mipH[m + 1], upRad);
-				draw_surface_ext((IntType)(g_render_surface_bloom_mip[m + 1]), IntType(0), IntType(0), (RealType)mipW[m] / max({ IntType(1), mipW[m + 1] }), (RealType)mipH[m] / max({ IntType(1), mipH[m + 1] }), 0.0, c_white, 1.0);
+				draw_surface_ext((IntType)(g_render_surface_bloom_mip[m + 1]), IntType(0), IntType(0), (RealType)mipW[m] / max({ IntType(1), mipW[m + 1] }), (RealType)mipH[m] / max({ IntType(1), mipH[m + 1] }), 0.0, c_white, 0.85);
 			}
 			surface_reset_target();
 		}
@@ -1172,7 +1182,7 @@ namespace CppProject
 	void render_high_gbuffer(ScopeAny self)
 	{
 		VarType gw, gh;
-		if (global::render_ssr || global::render_contact_shadows || global::render_outline || global::render_volumetric_lights || global::render_motion_fx || (global::render_effects > 0 && global::render_camera_dof))
+		if (global::render_ssr || global::render_contact_shadows || global::render_outline || global::render_volumetric_lights || global::render_motion_fx || (global::render_effects > 0 && global::render_camera_dof) || Tier1NeedsGBuffer())
 		{
 			gw = global::render_width;
 			gh = global::render_height;

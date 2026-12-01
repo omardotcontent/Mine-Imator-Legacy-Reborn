@@ -27,54 +27,85 @@ vec3 unpackNormal(vec4 c)
 
 void main()
 {
-	vec4 base = texture2D(gm_BaseTexture, vTexCoord);
-	vec2 texel = (uThickness / uScreenSize);
+	vec4 base = texture2D(/* lod0 */gm_BaseTexture, vTexCoord);
+	vec2 texel = (uThickness / max(uScreenSize, vec2(1.0, 1.0)));
+	vec2 diag = texel * 0.70710678;
 	
-	// Per-object outline mask (.a = 1 for outline-enabled objects, 0 for infinite ground / sky / disabled objects)
-	float mC = texture2D(uMaterialBuffer, vTexCoord).a;
-	float mL = texture2D(uMaterialBuffer, vTexCoord + vec2(-texel.x, 0.0)).a;
-	float mR = texture2D(uMaterialBuffer, vTexCoord + vec2( texel.x, 0.0)).a;
-	float mU = texture2D(uMaterialBuffer, vTexCoord + vec2(0.0, -texel.y)).a;
-	float mD = texture2D(uMaterialBuffer, vTexCoord + vec2(0.0,  texel.y)).a;
+	// Per-object outline mask (.a = 1 for outline-enabled objects, 0 for ground/sky/disabled)
+	vec2 uvL  = clamp(vTexCoord + vec2(-texel.x,  0.0),     vec2(0.0), vec2(1.0));
+	vec2 uvR  = clamp(vTexCoord + vec2( texel.x,  0.0),     vec2(0.0), vec2(1.0));
+	vec2 uvU  = clamp(vTexCoord + vec2( 0.0,     -texel.y), vec2(0.0), vec2(1.0));
+	vec2 uvD  = clamp(vTexCoord + vec2( 0.0,      texel.y), vec2(0.0), vec2(1.0));
+	vec2 uvTL = clamp(vTexCoord + vec2(-diag.x,  -diag.y),  vec2(0.0), vec2(1.0));
+	vec2 uvTR = clamp(vTexCoord + vec2( diag.x,  -diag.y),  vec2(0.0), vec2(1.0));
+	vec2 uvBL = clamp(vTexCoord + vec2(-diag.x,   diag.y),  vec2(0.0), vec2(1.0));
+	vec2 uvBR = clamp(vTexCoord + vec2( diag.x,   diag.y),  vec2(0.0), vec2(1.0));
 	
-	float objMask = max(mC, max(max(mL, mR), max(mU, mD)));
+	float mC  = texture2D(/* lod0 */uMaterialBuffer, vTexCoord).a;
+	float mL  = texture2D(/* lod0 */uMaterialBuffer, uvL).a;
+	float mR  = texture2D(/* lod0 */uMaterialBuffer, uvR).a;
+	float mU  = texture2D(/* lod0 */uMaterialBuffer, uvU).a;
+	float mD  = texture2D(/* lod0 */uMaterialBuffer, uvD).a;
+	float mTL = texture2D(/* lod0 */uMaterialBuffer, uvTL).a;
+	float mTR = texture2D(/* lod0 */uMaterialBuffer, uvTR).a;
+	float mBL = texture2D(/* lod0 */uMaterialBuffer, uvBL).a;
+	float mBR = texture2D(/* lod0 */uMaterialBuffer, uvBR).a;
+	
+	float objMask = max(mC, max(max(max(mL, mR), max(mU, mD)), max(max(mTL, mTR), max(mBL, mBR))));
 	if (objMask < 0.5)
 	{
 		gl_FragColor = base;
 		return;
 	}
 	
-	vec4 dTexC = texture2D(uDepthBuffer, vTexCoord);
-	float dC = unpackDepth(dTexC);
-	float dL = unpackDepth(texture2D(uDepthBuffer, vTexCoord + vec2(-texel.x, 0.0)));
-	float dR = unpackDepth(texture2D(uDepthBuffer, vTexCoord + vec2( texel.x, 0.0)));
-	float dU = unpackDepth(texture2D(uDepthBuffer, vTexCoord + vec2(0.0, -texel.y)));
-	float dD = unpackDepth(texture2D(uDepthBuffer, vTexCoord + vec2(0.0,  texel.y)));
+	// 8-tap isotropic depth discontinuity (cardinal + diagonal Laplacian eliminates jagged 45-deg stair-stepping)
+	float dC  = unpackDepth(texture2D(/* lod0 */uDepthBuffer, vTexCoord));
+	float dL  = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvL));
+	float dR  = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvR));
+	float dU  = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvU));
+	float dD  = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvD));
+	float dTL = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvTL));
+	float dTR = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvTR));
+	float dBL = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvBL));
+	float dBR = unpackDepth(texture2D(/* lod0 */uDepthBuffer, uvBR));
 	
-	vec3 nC = unpackNormal(texture2D(uNormalBuffer, vTexCoord));
-	vec3 nL = unpackNormal(texture2D(uNormalBuffer, vTexCoord + vec2(-texel.x, 0.0)));
-	vec3 nR = unpackNormal(texture2D(uNormalBuffer, vTexCoord + vec2( texel.x, 0.0)));
-	vec3 nU = unpackNormal(texture2D(uNormalBuffer, vTexCoord + vec2(0.0, -texel.y)));
-	vec3 nD = unpackNormal(texture2D(uNormalBuffer, vTexCoord + vec2(0.0,  texel.y)));
+	vec3 nC  = unpackNormal(texture2D(/* lod0 */uNormalBuffer, vTexCoord));
+	vec3 nL  = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvL));
+	vec3 nR  = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvR));
+	vec3 nU  = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvU));
+	vec3 nD  = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvD));
+	vec3 nTL = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvTL));
+	vec3 nTR = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvTR));
+	vec3 nBL = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvBL));
+	vec3 nBR = unpackNormal(texture2D(/* lod0 */uNormalBuffer, uvBR));
 	
-	// 2nd-order Laplacian depth discontinuity + grazing-angle compensation (zero false trigger on flat angled planes!)
-	float lapDepth = abs(dL + dR - 2.0 * dC) + abs(dU + dD - 2.0 * dC);
-	float grazeComp = clamp(abs(nC.z) * 2.2, 0.10, 1.0);
-	float depthEdge = smoothstep(0.0020, 0.0110, lapDepth * grazeComp * uDepthSens * (1.0 / max(0.04, dC)));
+	float lapCard = abs(dL + dR - 2.0 * dC) + abs(dU + dD - 2.0 * dC);
+	float lapDiag = abs(dTL + dBR - 2.0 * dC) + abs(dTR + dBL - 2.0 * dC);
+	float lapDepth = max(lapCard, lapDiag * 0.92);
+	float grazeComp = clamp(abs(nC.z) * 2.2, 0.12, 1.0);
+	float minD = min(dC, min(min(min(dL, dR), min(dU, dD)), min(min(dTL, dTR), min(dBL, dBR))));
+	float depthEdge = smoothstep(0.0018, 0.0095, lapDepth * grazeComp * uDepthSens * (1.0 / max(0.035, minD)));
 	
-	// Only allow normal crease outlines on pixels belonging to an outline-enabled object
-	float normalDiff = (length(nL - nR) + length(nU - nD)) * mC;
-	float normalEdge = smoothstep(0.45, 1.15, normalDiff * uNormalSens);
+	// Full 8-tap Sobel + Roberts-Cross normal crease detection (clean diagonal inner ink lines!)
+	vec3 nGradX = (nTR + 2.0 * nR + nBR) - (nTL + 2.0 * nL + nBL);
+	vec3 nGradY = (nBL + 2.0 * nD + nBR) - (nTL + 2.0 * nU + nTR);
+	float sobelN = sqrt(dot(nGradX, nGradX) + dot(nGradY, nGradY)) * 0.35;
+	float robertsN = (length(nTL - nBR) + length(nTR - nBL)) * 0.55;
+	float normalEdge = smoothstep(0.42, 1.05, max(sobelN, robertsN) * uNormalSens) * mC;
 	
-	// Optional distance fade (safe smoothstep bounds; disabled = pure crisp outlines at all distances)
+	// Optional smooth distance fade
 	float distFade = 1.0;
 	if (uDistFadeEnable > 0 && uDistFade > 0.001)
 	{
-		float minD = min(dC, min(min(dL, dR), min(dU, dD)));
 		float startD = clamp(1.0 - uDistFade, 0.02, 0.97);
 		distFade = 1.0 - smoothstep(startD, 0.995, minD);
 	}
 	
-	float edge = clamp(max(depthEdge, normalEdge) * distFade * uOpacity, 0.0, 1.0);
-	gl_FragColor = vec4(mix(base.rgb, uColor.rgb, edge), base.a);
+	// Outer silhouette gets crisp full ink color; inner normal creases blend slightly with darkened albedo for hand-drawn anime ink look
+	float silAmt = clamp(depthEdge * distFade * uOpacity, 0.0, 1.0);
+	float creaseAmt = clamp(normalEdge * distFade * uOpacity * 0.85, 0.0, 1.0);
+	vec3 creaseCol = mix(base.rgb * 0.22, uColor.rgb, 0.78);
+	vec3 inked = mix(base.rgb, creaseCol, creaseAmt);
+	inked = mix(inked, uColor.rgb, silAmt);
+	gl_FragColor = vec4(inked, base.a);
 }

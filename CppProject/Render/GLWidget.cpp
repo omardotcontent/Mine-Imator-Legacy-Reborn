@@ -43,7 +43,8 @@ namespace CppProject
 		GFX->glViewport(0, 0, (GLsizei)std::llround(width() * dpr), (GLsizei)std::llround(height() * dpr));
 		GL_CHECK_ERROR();
 
-		GFX->surface = swapchain[1 - swapchainIndex];
+		GFX->surface = swapchain[presentIndex];
+		swapPending = false;
  
 		if (!App->blocked)
 		{
@@ -52,19 +53,26 @@ namespace CppProject
 		}
 
 		GFX->SetCulling(false);
+		GFX->SetDepthTest(false);
+		GFX->glDisable(GL_SCISSOR_TEST);
 		GFX->glDisable(GL_BLEND);
-		
-		// Render swapchain surface
-		draw_clear_alpha(0, 0.0);
+
+		// Render swapchain surface as opaque RGB (alpha = 1.0) so anti-aliased text and
+		// semi-transparent UI overlays never punch alpha holes into Qt/Wayland composition.
+		draw_clear_alpha(0, 1.0);
+		GFX->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 		gpu_set_texfilter(false);
 		draw_surface_ext(GFX->surface->id, 0, 0, App->scale, App->scale, 0.0, -1, 1.0);
 		GFX->SubmitBatch();
-		
+		GFX->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
 		GFX->SetCulling(true);
 		GFX->glEnable(GL_BLEND);
 
 		if (!App->blocked)
 			GFX->shader->EndUse();
+
+		GFX->glFlush();
 	}
 }
 #endif

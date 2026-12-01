@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Asset/ExternalRig.hpp"
+#include "Render/Tier1Lighting.hpp"
 #include <QSet>
 #include <algorithm>
 #include <cmath>
@@ -75,7 +76,8 @@ namespace CppProject
 			render_set_texture(idVar(sVar(background_image), texture));
 			vbuffer_render({ vbuf, global::cam_from, point3D(IntType(0), IntType(0), sVar(background_image_rotation)), vec3(dis) });
 		}
-		if (sVar(background_fog_show) > 0 && sVar(background_fog_sky) > 0)
+		BoolType skipVanillaSkyFog = (g_tier1_render.atmo_sky_enable && global::render_quality == e_view_mode_RENDER && !(sVar(background_image_show) > 0));
+		if (sVar(background_fog_show) > 0 && sVar(background_fog_sky) > 0 && !skipVanillaSkyFog)
 		{
 			if (sVar(background_fog_vbuffer) == null_)
 				sVar(background_fog_vbuffer) = vbuffer_create_sphere(IntType(1), point2D(IntType(0), IntType(0)), point2D(IntType(1), IntType(1)), IntType(32), IntType(16), true, true);
@@ -102,18 +104,24 @@ namespace CppProject
 				render_set_texture(sInt(background_sky_stars_texture));
 				vbuffer_render_matrix(sVar(background_sky_stars_vbuffer), matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, dis, dis, dis), skymat));
 			}
-			RealType vis = percent(vec3_dot(sVec(background_sun_direction), vec3(IntType(0), IntType(0), IntType(1))), -0.15, IntType(0));
+			if (!(skipVanillaSkyFog && g_tier1_render.atmo_sky_sun_disc))
+			{
+				RealType vis = percent(vec3_dot(sVec(background_sun_direction), vec3(IntType(0), IntType(0), IntType(1))), -0.15, IntType(0));
+				if (sVar(background_sky_sun_moon_vbuffer) == null_)
+					sVar(background_sky_sun_moon_vbuffer) = vbuffer_create_surface(IntType(1), point2D(IntType(0), IntType(0)), point2D(IntType(1), IntType(1)), false);
+				render_set_uniform_color(/*"uBlendColor"*/ STR(2075), c_white, vis);
+				if (idVar(sVar(background_sky_sun_tex), type) == e_res_type_PACK)
+					render_set_texture(idVar(sVar(background_sky_sun_tex), sun_texture));
+				else
+					render_set_texture(idVar(sVar(background_sky_sun_tex), texture));
+				
+				RealType sca = (dis / 15000.0) * IntType(1850);
+				vbuffer_render_matrix(sVar(background_sky_sun_moon_vbuffer), matrix_multiply(matrix_build(0.0, 0.0, min({ dis * 0.7, max({ IntType(0), (dis * 0.7) / sVar(background_sky_sun_scale) }) }), 90.0, 0.0, 0.0 + sVar(background_sky_sun_angle), sca * min({ IntType(1), sVar(background_sky_sun_scale) }), sca * min({ IntType(1), sVar(background_sky_sun_scale) }), sca), skymat));
+			}
+			RealType vis = percent(vec3_dot(sVec(background_sun_direction), vec3(IntType(0), IntType(0), -IntType(1))), -0.15, IntType(0));
 			if (sVar(background_sky_sun_moon_vbuffer) == null_)
 				sVar(background_sky_sun_moon_vbuffer) = vbuffer_create_surface(IntType(1), point2D(IntType(0), IntType(0)), point2D(IntType(1), IntType(1)), false);
-			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), c_white, vis);
-			if (idVar(sVar(background_sky_sun_tex), type) == e_res_type_PACK)
-				render_set_texture(idVar(sVar(background_sky_sun_tex), sun_texture));
-			else
-				render_set_texture(idVar(sVar(background_sky_sun_tex), texture));
-			
 			RealType sca = (dis / 15000.0) * IntType(1850);
-			vbuffer_render_matrix(sVar(background_sky_sun_moon_vbuffer), matrix_multiply(matrix_build(0.0, 0.0, min({ dis * 0.7, max({ IntType(0), (dis * 0.7) / sVar(background_sky_sun_scale) }) }), 90.0, 0.0, 0.0 + sVar(background_sky_sun_angle), sca * min({ IntType(1), sVar(background_sky_sun_scale) }), sca * min({ IntType(1), sVar(background_sky_sun_scale) }), sca), skymat));
-			vis = percent(vec3_dot(sVec(background_sun_direction), vec3(IntType(0), IntType(0), -IntType(1))), -0.15, IntType(0));
 			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), c_white, vis);
 			if (idVar(sVar(background_sky_moon_tex), type) == e_res_type_PACK && idBool(sVar(background_sky_moon_tex), ready))
 			{

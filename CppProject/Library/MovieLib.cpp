@@ -15,6 +15,7 @@
 extern "C"
 {
 	#include <libavutil/opt.h>
+	#include <libavutil/log.h>
 	#include <libavutil/mathematics.h>
 	#include <libavutil/channel_layout.h>
 	#include <libavcodec/avcodec.h>
@@ -83,7 +84,7 @@ namespace CppProject
 
 	RealType lib_movie_init()
 	{
-		// Do nothing
+		av_log_set_level(AV_LOG_ERROR);
 		return 0;
 	}
 
@@ -106,6 +107,7 @@ namespace CppProject
 
 	Sound::Sound(StringType filename) : Asset(ID_Sound)
 	{
+		av_log_set_level(AV_LOG_ERROR);
 		AVFormatContext* formatContext = nullptr;
 		const AVCodec* codec = nullptr;
 		AVCodecContext* codecContext = nullptr;
@@ -136,6 +138,7 @@ namespace CppProject
 				throw "avcodec_alloc_context3 failed";
 			if (avcodec_parameters_to_context(codecContext, formatContext->streams[audioIndex]->codecpar) < 0)
 				throw "avcodec_parameters_to_context failed";
+			codecContext->pkt_timebase = formatContext->streams[audioIndex]->time_base;
 
 			// Open codec of the audio file
 			if (avcodec_open2(codecContext, codec, nullptr) < 0)

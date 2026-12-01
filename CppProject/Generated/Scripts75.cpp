@@ -52,7 +52,7 @@ namespace CppProject
 		if (sVar(window_busy) == /*"rendercontrol"*/ STR(33) && sInt(view_control_edit_view) == view && sInt(view_control_edit) >= e_view_control_SCA_XY && sInt(view_control_edit) <= e_view_control_SCA_YZ)
 		{
 			sInt(mouse_cursor) = cr_handpoint;
-			if (!(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && !(sInt(mouse_still) > 0))
 			{
 				VecType move, scale;
 				RealType snapval;
@@ -101,7 +101,7 @@ namespace CppProject
 			{
 				sInt(mouse_cursor) = cr_handpoint;
 				RealType veclen = vec2_length(sVec(view_control_vec));
-				if (veclen > IntType(0) && !(sInt(mouse_still) > 0))
+				if (sBool(mouse_left) && veclen > IntType(0) && !(sInt(mouse_still) > 0))
 				{
 					VecType vecmouse;
 					RealType vecdot, snapval;
@@ -136,7 +136,7 @@ namespace CppProject
 		if (sInt(view_control_edit_view) == view && sInt(view_control_edit) == e_view_control_SCA_XYZ)
 		{
 			sInt(mouse_cursor) = cr_handpoint;
-			if (!(sInt(mouse_still) > 0))
+			if (sBool(mouse_left) && !(sInt(mouse_still) > 0))
 			{
 				RealType snapval;
 				VarType scaleval;

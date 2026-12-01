@@ -36,6 +36,10 @@ uniform int uSpecularEnable; // static
 uniform float uSpecularStrength; // static
 uniform float uSpecularShininess; // static
 
+uniform int uCelEnable; // static
+uniform float uCelSteps; // static
+uniform float uCelSmooth; // static
+
 varying vec3 vPosition;
 uniform vec4 uMirrorClipPlane; // static
 varying vec3 vNormal;
@@ -168,9 +172,10 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	return currUV;
 }
 
-vec3 getMappedNormal(vec2 uv)
+vec3 getMappedNormal(vec2 uv, vec3 viewDir)
 {
-	vec3 N = normalize(vNormal);
+	vec3 geomN = normalize(vNormal);
+	vec3 N = geomN;
 	if (uUseNormalMap < 1 || vHasTangent < 0.5)
 		return N;
 	vec4 n = texture2D(uTextureNormal, uv);
@@ -184,7 +189,12 @@ vec3 getMappedNormal(vec2 uv)
 	vec3 tn = normalize(vec3(nxy, nz));
 	vec3 T = normalize(vTangent - dot(vTangent, N) * N);
 	vec3 B = cross(T, N);
-	return normalize(T * tn.x + B * tn.y + N * tn.z);
+	N = normalize(T * tn.x + B * tn.y + N * tn.z);
+	// Grazing-angle horizon protection
+	float ndotv = dot(N, viewDir);
+	if (ndotv < 0.04 && dot(geomN, viewDir) > 0.02)
+		N = normalize(mix(N, geomN, clamp((0.04 - ndotv) * 6.0, 0.0, 0.85)));
+	return N;
 }
 
 void getPbrMaterial(vec2 uv, out float roughness, out float metallic, out float f0, out vec3 metalTint, out float matEmissive, out float matSss, out float matAo)
@@ -267,14 +277,16 @@ float evalPbrSpecular(vec3 N, vec3 V, vec3 L, float roughness, float metallic, f
 	vec3 H = normalize(L + V);
 	float ndoth = max(dot(N, H), 0.0);
 	float vdoth = max(dot(V, H), 0.0);
-	float a = clamp(roughness * roughness, 0.0004, 1.0);
+	float rSafe = clamp(roughness, 0.04, 1.0);
+	float a = clamp(rSafe * rSafe, 0.0016, 1.0);
 	float a2 = a * a;
 	float dDenom = ndoth * ndoth * (a2 - 1.0) + 1.0;
 	float D = a2 / max(PI * dDenom * dDenom, 0.0001);
-	float k = ((roughness + 1.0) * (roughness + 1.0)) * 0.125;
+	float k = ((rSafe + 1.0) * (rSafe + 1.0)) * 0.125;
 	float G = (ndotv / (ndotv * (1.0 - k) + k)) * (ndotl / (ndotl * (1.0 - k) + k));
 	float fres = f0 + (1.0 - f0) * pow(clamp(1.0 - vdoth, 0.0, 1.0), 5.0);
-	float brdf = (D * G * fres) / max(4.0 * ndotl * ndotv, 0.001);
+	float multiScatter = 1.0 + f0 * (rSafe * 0.55);
+	float brdf = ((D * G * fres) / max(4.0 * ndotl * ndotv, 0.001)) * multiScatter;
 	return clamp(brdf * ndotl, 0.0, 8.0);
 }
 
@@ -295,7 +307,7 @@ void main()
 		lightResult = vec3(0.0);
 	else
 	{
-		vec3 N = getMappedNormal(uv);
+		vec3 N = getMappedNormal(uv, V);
 		float roughness, metallic, f0, matEmissive, matSss, matAo;
 		vec3 metalTint;
 		getPbrMaterial(uv, roughness, metallic, f0, metalTint, matEmissive, matSss, matAo);
@@ -321,6 +333,12 @@ void main()
 			vec3 L = normalize(lightPosition - vPosition);
 			float ndotl = max(0.0, dot(N, L));
 			float dif = clamp(ndotl + bleedTotal, 0.0, 1.0);
+			if (uCelEnable > 0)
+			{
+				float steps = max(2.0, uCelSteps);
+				float sc = dif * steps;
+				dif = clamp((floor(sc) + smoothstep(0.5 - uCelSmooth * 0.48, 0.5 + uCelSmooth * 0.48, fract(sc))) / steps, 0.0, 1.0);
+			}
 			float att = 1.0 - clamp((dist - lightRange * (1.0 - lightFadeSize)) / max(0.0001, lightRange * lightFadeSize), 0.0, 1.0);
 			dif *= att;
 			
@@ -333,6 +351,11 @@ void main()
 			if (uSpecularEnable > 0 && ndotl > 0.0 && att > 0.0)
 			{
 				float specBrdf = evalPbrSpecular(N, V, L, effRough, metallic, f0);
+				if (uCelEnable > 0)
+				{
+					float celEdge = max(0.04, uCelSmooth * 0.25);
+					specBrdf = smoothstep(0.32 - celEdge, 0.32 + celEdge, specBrdf) * 1.15;
+				}
 				light += data2.rgb * metalTint * specBrdf * uSpecularStrength * att;
 			}
 			

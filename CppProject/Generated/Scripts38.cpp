@@ -10,6 +10,33 @@
 
 namespace CppProject
 {
+	struct ModelShapeMbcbExt
+	{
+		VecType verts[8] = {
+			vec3(IntType(0)), vec3(IntType(0)), vec3(IntType(0)), vec3(IntType(0)),
+			vec3(IntType(0)), vec3(IntType(0)), vec3(IntType(0)), vec3(IntType(0))
+		};
+		BoolType has_verts = false;
+		BoolType texture_mirror_y = false;
+	};
+	static QHash<IntType, ModelShapeMbcbExt> g_modelShapeMbcbExt;
+
+	void model_shape_get_mbcb_ext(IntType shapeId, VecType outVerts[8], BoolType& outHasVerts, BoolType& outMirrorY)
+	{
+		outHasVerts = false;
+		outMirrorY = false;
+		for (int i = 0; i < 8; i++)
+			outVerts[i] = vec3(IntType(0));
+		auto it = g_modelShapeMbcbExt.constFind(shapeId);
+		if (it != g_modelShapeMbcbExt.constEnd())
+		{
+			outHasVerts = it.value().has_verts;
+			outMirrorY = it.value().texture_mirror_y;
+			for (int i = 0; i < 8; i++)
+				outVerts[i] = it.value().verts[i];
+		}
+	}
+
 	VarType model_file_load_shape(Scope<obj_model_part> self, VarType map, IntType res)
 	{
 		if (!is_undefined(DsMap(map).Value(/*"visible"*/ STR(1972))) && !(DsMap(map).Value(/*"visible"*/ STR(1972)) > 0))
@@ -154,6 +181,27 @@ namespace CppProject
 			self->scale = vec3_mul(self->scale, ObjType(obj_model_part, self.otherId)->scale);
 			self->from = point3D_mul(point3D_sub(self->from_noscale, self->inflate), self->scale);
 			self->to = point3D_mul(point3D_add(self->to_noscale, self->inflate), self->scale);
+			// Modelbench: Community Build (MB:CB) per-vertex corner offsets & Y-axis texture mirroring
+			ModelShapeMbcbExt mbcbExt;
+			mbcbExt.texture_mirror_y = (value_get_real(DsMap(map).Value(StringType("texture_mirror_y")), false) > 0);
+			{
+				static const char* vertKeys[8] = { "vert1", "vert2", "vert3", "vert4", "vert5", "vert6", "vert7", "vert8" };
+				for (int vi = 0; vi < 8; vi++)
+				{
+					VarType vVal = DsMap(map).Value(StringType(vertKeys[vi]));
+					if (ds_list_valid(vVal))
+					{
+						VecType vRaw = value_get_point3D(vVal, vec3(IntType(0), IntType(0), IntType(0)));
+						if (std::abs((double)vRaw.Real(X_)) > 1e-6 || std::abs((double)vRaw.Real(Y_)) > 1e-6 || std::abs((double)vRaw.Real(Z_)) > 1e-6)
+						{
+							mbcbExt.has_verts = true;
+							mbcbExt.verts[vi] = point3D_mul(vRaw, self->scale);
+						}
+					}
+				}
+			}
+			if (mbcbExt.has_verts || mbcbExt.texture_mirror_y)
+				g_modelShapeMbcbExt[self->id] = mbcbExt;
 			self->locked = value_get_real(DsMap(map).Value(/*"locked"*/ STR(1225)), false);
 			self->bend_shape = value_get_real(DsMap(map).Value(/*"bend"*/ STR(1988)), true);
 			self->bend_part = ObjType(obj_model_part, self.otherId)->bend_part;
@@ -203,14 +251,57 @@ namespace CppProject
 			
 			
 			MatrixType boundsmat = matrix_create(self->position, self->rotation, vec3(IntType(1)));
-			VecType startpos = point3D_mul_matrix(self->from, boundsmat);
-			VecType endpos = point3D_mul_matrix(self->to, boundsmat);
-			self->bounds_start.Real(X_) = min({ startpos.Real(X_), endpos.Real(X_) });
-			self->bounds_start.Real(Y_) = min({ startpos.Real(Y_), endpos.Real(Y_) });
-			self->bounds_start.Real(Z_) = min({ startpos.Real(Z_), endpos.Real(Z_) });
-			self->bounds_end.Real(X_) = max({ startpos.Real(X_), endpos.Real(X_) });
-			self->bounds_end.Real(Y_) = max({ startpos.Real(Y_), endpos.Real(Y_) });
-			self->bounds_end.Real(Z_) = max({ startpos.Real(Z_), endpos.Real(Z_) });
+			if (mbcbExt.has_verts)
+			{
+				RealType bx1 = self->from.Value(X_), by1 = self->from.Value(Y_), bz1 = self->from.Value(Z_);
+				RealType bx2 = self->to.Value(X_), by2 = self->to.Value(Y_), bz2 = self->to.Value(Z_);
+				VecType corners[8];
+				int cornerCount = 0;
+				if (self->type == /*"plane"*/ STR(2018))
+				{
+					corners[0] = point3D_add(point3D(bx1, by1, bz1), mbcbExt.verts[0]);
+					corners[1] = point3D_add(point3D(bx2, by1, bz1), mbcbExt.verts[1]);
+					corners[2] = point3D_add(point3D(bx1, by1, bz2), mbcbExt.verts[2]);
+					corners[3] = point3D_add(point3D(bx2, by1, bz2), mbcbExt.verts[3]);
+					cornerCount = 4;
+				}
+				else
+				{
+					corners[0] = point3D_add(point3D(bx1, by2, bz1), mbcbExt.verts[0]);
+					corners[1] = point3D_add(point3D(bx2, by2, bz1), mbcbExt.verts[1]);
+					corners[2] = point3D_add(point3D(bx2, by1, bz1), mbcbExt.verts[2]);
+					corners[3] = point3D_add(point3D(bx1, by1, bz1), mbcbExt.verts[3]);
+					corners[4] = point3D_add(point3D(bx1, by2, bz2), mbcbExt.verts[4]);
+					corners[5] = point3D_add(point3D(bx2, by2, bz2), mbcbExt.verts[5]);
+					corners[6] = point3D_add(point3D(bx2, by1, bz2), mbcbExt.verts[6]);
+					corners[7] = point3D_add(point3D(bx1, by1, bz2), mbcbExt.verts[7]);
+					cornerCount = 8;
+				}
+				VecType firstPos = point3D_mul_matrix(corners[0], boundsmat);
+				self->bounds_start = firstPos;
+				self->bounds_end = firstPos;
+				for (int ci = 1; ci < cornerCount; ci++)
+				{
+					VecType cp = point3D_mul_matrix(corners[ci], boundsmat);
+					self->bounds_start.Real(X_) = min({ self->bounds_start.Real(X_), cp.Real(X_) });
+					self->bounds_start.Real(Y_) = min({ self->bounds_start.Real(Y_), cp.Real(Y_) });
+					self->bounds_start.Real(Z_) = min({ self->bounds_start.Real(Z_), cp.Real(Z_) });
+					self->bounds_end.Real(X_) = max({ self->bounds_end.Real(X_), cp.Real(X_) });
+					self->bounds_end.Real(Y_) = max({ self->bounds_end.Real(Y_), cp.Real(Y_) });
+					self->bounds_end.Real(Z_) = max({ self->bounds_end.Real(Z_), cp.Real(Z_) });
+				}
+			}
+			else
+			{
+				VecType startpos = point3D_mul_matrix(self->from, boundsmat);
+				VecType endpos = point3D_mul_matrix(self->to, boundsmat);
+				self->bounds_start.Real(X_) = min({ startpos.Real(X_), endpos.Real(X_) });
+				self->bounds_start.Real(Y_) = min({ startpos.Real(Y_), endpos.Real(Y_) });
+				self->bounds_start.Real(Z_) = min({ startpos.Real(Z_), endpos.Real(Z_) });
+				self->bounds_end.Real(X_) = max({ startpos.Real(X_), endpos.Real(X_) });
+				self->bounds_end.Real(Y_) = max({ startpos.Real(Y_), endpos.Real(Y_) });
+				self->bounds_end.Real(Z_) = max({ startpos.Real(Z_), endpos.Real(Z_) });
+			}
 			ObjType(obj_model_part, self.otherId)->bounds_start.Real(X_) = min({ ObjType(obj_model_part, self.otherId)->bounds_start.Real(X_), self->bounds_start.Real(X_) });
 			ObjType(obj_model_part, self.otherId)->bounds_start.Real(Y_) = min({ ObjType(obj_model_part, self.otherId)->bounds_start.Real(Y_), self->bounds_start.Real(Y_) });
 			ObjType(obj_model_part, self.otherId)->bounds_start.Real(Z_) = min({ ObjType(obj_model_part, self.otherId)->bounds_start.Real(Z_), self->bounds_start.Real(Z_) });
@@ -646,6 +737,7 @@ namespace CppProject
 	
 	void model_shape_event_destroy(Scope<obj_model_shape> self)
 	{
+		g_modelShapeMbcbExt.remove(self->id);
 		if (self->vbuffer_default != null_)
 			vbuffer_destroy(self->vbuffer_default);
 	}
@@ -776,6 +868,25 @@ namespace CppProject
 			texdown3 = texdown4;
 			texdown4 = tmp1;
 		}
+		VecType vOff[8];
+		BoolType hasVerts = false;
+		BoolType texMirrorY = false;
+		model_shape_get_mbcb_ext(self->id, vOff, hasVerts, texMirrorY);
+		if (texMirrorY)
+		{
+			VecType tmp1, tmp2, tmp3, tmp4;
+			tmp1 = texsouth1; tmp2 = texsouth2; tmp3 = texsouth3; tmp4 = texsouth4;
+			texsouth1 = texnorth2; texsouth2 = texnorth1; texsouth3 = texnorth4; texsouth4 = texnorth3;
+			texnorth1 = tmp2; texnorth2 = tmp1; texnorth3 = tmp4; texnorth4 = tmp3;
+			tmp1 = texeast1; texeast1 = texeast2; texeast2 = tmp1;
+			tmp1 = texeast3; texeast3 = texeast4; texeast4 = tmp1;
+			tmp1 = texwest1; texwest1 = texwest2; texwest2 = tmp1;
+			tmp1 = texwest3; texwest3 = texwest4; texwest4 = tmp1;
+			tmp1 = texup1; texup1 = texup4; texup4 = tmp1;
+			tmp1 = texup2; texup2 = texup3; texup3 = tmp1;
+			tmp1 = texdown1; texdown1 = texdown4; texdown4 = tmp1;
+			tmp1 = texdown2; texdown2 = texdown3; texdown3 = tmp1;
+		}
 		RealType sharpbend, detail, bendstart, bendend, bendsegsize;
 		VarType bendsize;
 		BoolType invangle;
@@ -787,6 +898,8 @@ namespace CppProject
 		bendsegsize = (RealType)bendsize / detail;
 		invangle = (sInt(bend_part) == e_part_LOWER || sInt(bend_part) == e_part_BACK || sInt(bend_part) == e_part_LEFT);
 		VecType p1, p2, p3, p4;
+		VecType vs1 = vec3(IntType(0)), vs2 = vec3(IntType(0)), vs3 = vec3(IntType(0)), vs4 = vec3(IntType(0));
+		VecType ve1 = vec3(IntType(0)), ve2 = vec3(IntType(0)), ve3 = vec3(IntType(0)), ve4 = vec3(IntType(0));
 		VarType n1, n2, n3, n4;
 		RealType texp1, texp2, texp3;
 		switch ((IntType)segaxis)
@@ -795,10 +908,12 @@ namespace CppProject
 			{
 				bendstart = (sVar(bend_offset) - (sVar(position).Value(X_) + x1)) - (RealType)bendsize / 2.0;
 				bendend = (sVar(bend_offset) - (sVar(position).Value(X_) + x1)) + (RealType)bendsize / 2.0;
-				p1 = point3D(x1, y1, z2);
-				p2 = point3D(x1, y2, z2);
-				p3 = point3D(x1, y2, z1);
-				p4 = point3D(x1, y1, z1);
+				vs1 = vOff[7]; vs2 = vOff[4]; vs3 = vOff[0]; vs4 = vOff[3];
+				ve1 = vOff[6]; ve2 = vOff[5]; ve3 = vOff[1]; ve4 = vOff[2];
+				p1 = point3D_add(point3D(x1, y1, z2), vs1);
+				p2 = point3D_add(point3D(x1, y2, z2), vs2);
+				p3 = point3D_add(point3D(x1, y2, z1), vs3);
+				p4 = point3D_add(point3D(x1, y1, z1), vs4);
 				n1 = vec3(IntType(0), IntType(1), IntType(0));
 				n2 = vec3(IntType(0), -IntType(1), IntType(0));
 				n3 = vec3(IntType(0), IntType(0), IntType(1));
@@ -821,10 +936,12 @@ namespace CppProject
 			{
 				bendstart = (sVar(bend_offset) - (sVar(position).Value(Y_) + y1)) - (RealType)bendsize / 2.0;
 				bendend = (sVar(bend_offset) - (sVar(position).Value(Y_) + y1)) + (RealType)bendsize / 2.0;
-				p1 = point3D(x2, y1, z2);
-				p2 = point3D(x1, y1, z2);
-				p3 = point3D(x1, y1, z1);
-				p4 = point3D(x2, y1, z1);
+				vs1 = vOff[6]; vs2 = vOff[7]; vs3 = vOff[3]; vs4 = vOff[2];
+				ve1 = vOff[5]; ve2 = vOff[4]; ve3 = vOff[0]; ve4 = vOff[1];
+				p1 = point3D_add(point3D(x2, y1, z2), vs1);
+				p2 = point3D_add(point3D(x1, y1, z2), vs2);
+				p3 = point3D_add(point3D(x1, y1, z1), vs3);
+				p4 = point3D_add(point3D(x2, y1, z1), vs4);
 				n1 = vec3(IntType(1), IntType(0), IntType(0));
 				n2 = vec3(-IntType(1), IntType(0), IntType(0));
 				n3 = vec3(IntType(0), IntType(0), IntType(1));
@@ -847,10 +964,12 @@ namespace CppProject
 			{
 				bendstart = (sVar(bend_offset) - (sVar(position).Value(Z_) + z1)) - (RealType)bendsize / 2.0;
 				bendend = (sVar(bend_offset) - (sVar(position).Value(Z_) + z1)) + (RealType)bendsize / 2.0;
-				p1 = point3D(x1, y2, z1);
-				p2 = point3D(x2, y2, z1);
-				p3 = point3D(x2, y1, z1);
-				p4 = point3D(x1, y1, z1);
+				vs1 = vOff[0]; vs2 = vOff[1]; vs3 = vOff[2]; vs4 = vOff[3];
+				ve1 = vOff[4]; ve2 = vOff[5]; ve3 = vOff[6]; ve4 = vOff[7];
+				p1 = point3D_add(point3D(x1, y2, z1), vs1);
+				p2 = point3D_add(point3D(x2, y2, z1), vs2);
+				p3 = point3D_add(point3D(x2, y1, z1), vs3);
+				p4 = point3D_add(point3D(x1, y1, z1), vs4);
 				n1 = vec3(IntType(1), IntType(0), IntType(0));
 				n2 = vec3(-IntType(1), IntType(0), IntType(0));
 				n3 = vec3(IntType(0), IntType(1), IntType(0));
@@ -957,6 +1076,7 @@ namespace CppProject
 			
 			
 			segpos += max({ segsize, 0.005 });
+			RealType segFrac = (std::abs((double)size.Real(segaxis)) > 1e-6) ? std::clamp((double)(segpos / size.Real(segaxis)), 0.0, 1.0) : 1.0;
 			switch ((IntType)segaxis)
 			{
 				case X_:
@@ -970,8 +1090,8 @@ namespace CppProject
 					nn3 = vec3(IntType(0), IntType(0), IntType(1));
 					nn4 = vec3(IntType(0), IntType(0), -IntType(1));
 					RealType toff = (segpos / size.Real(X_)) * texsizefix.Real(X_) * negate(sVar(texture_mirror));
-					ntexp1 = texsouth1.Real(X_) + toff;
-					ntexp2 = texnorth2.Real(X_) - toff;
+					ntexp1 = texsouth1.Real(X_) + toff * negate(texMirrorY);
+					ntexp2 = texnorth2.Real(X_) - toff * negate(texMirrorY);
 					ntexp3 = texdown4.Real(X_) + toff;
 					break;
 				}
@@ -987,9 +1107,9 @@ namespace CppProject
 					nn3 = vec3(IntType(0), IntType(0), IntType(1));
 					nn4 = vec3(IntType(0), IntType(0), -IntType(1));
 					RealType toff = (segpos / size.Real(Y_)) * texsizefix.Real(Y_);
-					ntexp1 = texeast2.Real(X_) - toff * negate(sVar(texture_mirror));
-					ntexp2 = texwest1.Real(X_) + toff * negate(sVar(texture_mirror));
-					ntexp3 = texup1.Real(Y_) + toff;
+					ntexp1 = texeast2.Real(X_) - toff * negate(sVar(texture_mirror)) * negate(texMirrorY);
+					ntexp2 = texwest1.Real(X_) + toff * negate(sVar(texture_mirror)) * negate(texMirrorY);
+					ntexp3 = texup1.Real(Y_) + toff * negate(texMirrorY);
 					break;
 				}
 				
@@ -1008,6 +1128,16 @@ namespace CppProject
 					break;
 				}
 				
+			}
+			if (hasVerts)
+			{
+				auto lerpPt3 = [](const VecType& a, const VecType& b, RealType t) -> VecType {
+					return point3D(lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t));
+				};
+				np1 = point3D_add(np1, lerpPt3(vs1, ve1, segFrac));
+				np2 = point3D_add(np2, lerpPt3(vs2, ve2, segFrac));
+				np3 = point3D_add(np3, lerpPt3(vs3, ve3, segFrac));
+				np4 = point3D_add(np4, lerpPt3(vs4, ve4, segFrac));
 			}
 			
 			if (isbent)
@@ -1042,7 +1172,7 @@ namespace CppProject
 			np2 = point3D_mul_matrix(np2, mat);
 			np3 = point3D_mul_matrix(np3, mat);
 			np4 = point3D_mul_matrix(np4, mat);
-			if (sharpbend > 0)
+			if (sharpbend > 0 || hasVerts)
 			{
 				n1 = null_;
 				n2 = null_;

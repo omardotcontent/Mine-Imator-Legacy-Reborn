@@ -577,15 +577,47 @@ namespace CppProject
 		return ext_rig_is_bone_tl(tlId);
 	}
 
+	static inline VecType TransformPoint3(const Matrix& M, const VecType& p)
+	{
+		return VecType(
+			M.m[0] * p.x + M.m[4] * p.y + M.m[8] * p.z + M.m[12],
+			M.m[1] * p.x + M.m[5] * p.y + M.m[9] * p.z + M.m[13],
+			M.m[2] * p.x + M.m[6] * p.y + M.m[10] * p.z + M.m[14]
+		);
+	}
+
+	static inline VecType TransformDir3(const Matrix& M, const VecType& d)
+	{
+		return VecType(
+			M.m[0] * d.x + M.m[4] * d.y + M.m[8] * d.z,
+			M.m[1] * d.x + M.m[5] * d.y + M.m[9] * d.z,
+			M.m[2] * d.x + M.m[6] * d.y + M.m[10] * d.z
+		);
+	}
+
+	static bool IsBoneOwnedByOtherIkChain(IntType boneTl, IntType excludeKeyTl)
+	{
+		for (auto it = g_extRigIkChainBones.constBegin(); it != g_extRigIkChainBones.constEnd(); ++it)
+		{
+			if (it.key() != excludeKeyTl && it.value().contains(boneTl))
+				return true;
+		}
+		return false;
+	}
+
 	void ext_rig_clear_bone_ik(IntType boneTlId)
 	{
-		g_extRigIkDeltas.remove(boneTlId);
 		if (g_extRigIkChainBones.contains(boneTlId))
 		{
 			const QVector<IntType> old = g_extRigIkChainBones.take(boneTlId);
 			for (IntType bt : old)
-				g_extRigIkDeltas.remove(bt);
+			{
+				if (!IsBoneOwnedByOtherIkChain(bt, boneTlId))
+					g_extRigIkDeltas.remove(bt);
+			}
 		}
+		if (!IsBoneOwnedByOtherIkChain(boneTlId, boneTlId))
+			g_extRigIkDeltas.remove(boneTlId);
 	}
 
 	BoolType ext_rig_get_bone_ik_delta(IntType boneTlId, MatrixType& outDeltaMat)
@@ -605,14 +637,19 @@ namespace CppProject
 
 		const Matrix invBend = (std::abs(MatDet3x3(bendPre)) > 1e-8) ? bendPre.GetInversed() : Matrix::Identity();
 		const VecType bendOrigin(bendPre.m[12], bendPre.m[13], bendPre.m[14]);
+		const Matrix bendCur = bendObj->matrix_render.matrix;
+		const Matrix invBendCur = (std::abs(MatDet3x3(bendCur)) > 1e-8) ? bendCur.GetInversed() : invBend;
+		const VecType bendCurOrigin(bendCur.m[12], bendCur.m[13], bendCur.m[14]);
 
-		// 1. Prefer a child bodypart timeline's joint origin (e.g. Hand under Forearm, Foot under Shin)
+		// 1. Prefer a child bodypart timeline's joint origin (e.g. Hand under Forearm, Foot under Shin).
+		// Invert with bendCur (post-IK) so the resulting localTip is invariant across IK iterations,
+		// and prefer primary non-twist children over intermediate twist helper bones.
 		if (ds_list_valid(bendObj->tree_list))
 		{
-			VecType bestTip(0.0, 0.0, 0.0);
-			double bestDist = 0.0;
-			int validChildren = 0;
-			VecType sumTip(0.0, 0.0, 0.0);
+			VecType bestPrimaryTip(0.0, 0.0, 0.0);
+			double bestPrimaryDist = 0.0;
+			VecType bestAnyTip(0.0, 0.0, 0.0);
+			double bestAnyDist = 0.0;
 			for (IntType c = 0; c < ds_list_size(bendObj->tree_list); c++)
 			{
 				IntType childTl = (IntType)DsList(bendObj->tree_list).Value(c);
@@ -625,28 +662,30 @@ namespace CppProject
 					continue;
 				Matrix childMat = childObj->matrix_parent_pre_ik.matrix;
 				VecType childOrigin(childMat.m[12], childMat.m[13], childMat.m[14]);
-				double dist = vec3_length(vec3_sub(childOrigin, bendOrigin));
+				double dist = vec3_length(vec3_sub(childOrigin, bendCurOrigin));
 				if (dist > 1e-3)
 				{
-					VecType localChild = invBend * childOrigin;
-					if (dist > bestDist)
+					VecType localChild = TransformPoint3(invBendCur, childOrigin);
+					if (dist > bestAnyDist)
 					{
-						bestDist = dist;
-						bestTip = localChild;
+						bestAnyDist = dist;
+						bestAnyTip = localChild;
 					}
-					sumTip = vec3_add(sumTip, localChild);
-					validChildren++;
+					QString cname = childObj->model_part_name.Str().QStr().toLower();
+					if (cname.isEmpty())
+						cname = childObj->display_name.Str().QStr().toLower();
+					bool isTwistHelper = cname.contains("twist") || cname.contains("roll") || cname.contains("helper");
+					if (!isTwistHelper && dist > bestPrimaryDist)
+					{
+						bestPrimaryDist = dist;
+						bestPrimaryTip = localChild;
+					}
 				}
 			}
-			if (validChildren == 1)
-				return bestTip;
-			if (validChildren > 1)
-			{
-				VecType avgTip = vec3_mul(sumTip, 1.0 / (double)validChildren);
-				if (vec3_length(avgTip) > 1e-3)
-					return avgTip;
-				return bestTip;
-			}
+			if (bestPrimaryDist > 1e-3)
+				return bestPrimaryTip;
+			if (bestAnyDist > 1e-3)
+				return bestAnyTip;
 		}
 
 		// 2. ExternalRig precomputed bone localTip
@@ -710,8 +749,7 @@ namespace CppProject
 		VecType upperWorld = vec3_sub(bendOrigin, parentOrigin);
 		if (vec3_length(upperWorld) > 1e-3 && std::abs(MatDet3x3(bendPre)) > 1e-8)
 		{
-			VecType tipWorld = vec3_add(bendOrigin, upperWorld);
-			VecType localTip = invBend * tipWorld;
+			VecType localTip = TransformDir3(invBend, upperWorld);
 			if (vec3_length(localTip) > 1e-3)
 				return localTip;
 		}
@@ -764,35 +802,39 @@ namespace CppProject
 		return vec3_normalize(vec3_cross(axisDir, side));
 	}
 
-	BoolType ext_rig_solve_custom_bend_ik(ScopeAny self, IntType parentTl, IntType bendTl)
+	static BoolType SolveCustomBendIkImpl(ScopeAny self, IntType parentTl, IntType bendTl, IntType targetSourceTl)
 	{
 		(void)self;
-		if (parentTl <= 0 || bendTl <= 0 || !instance_exists(parentTl) || !instance_exists(bendTl))
+		if (parentTl <= 0 || bendTl <= 0 || targetSourceTl <= 0 ||
+		    !instance_exists(parentTl) || !instance_exists(bendTl) || !instance_exists(targetSourceTl))
 			return false;
 
 		obj_timeline* parentObj = ObjType(obj_timeline, parentTl);
 		obj_timeline* bendObj = ObjType(obj_timeline, bendTl);
-		if (!parentObj || !bendObj)
+		obj_timeline* srcObj = ObjType(obj_timeline, targetSourceTl);
+		if (!parentObj || !bendObj || !srcObj)
 			return false;
 
-		VarType targetVar = parentObj->value.Value(e_value_IK_TARGET);
-		RealType blend = std::clamp((double)parentObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
+		VarType targetVar = srcObj->value.Value(e_value_IK_TARGET);
+		RealType blend = std::clamp((double)srcObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
 		if (targetVar == null_ || !instance_exists(targetVar) || blend <= 1e-4)
 		{
-			if (g_extRigIkChainBones.contains(parentTl))
+			if (g_extRigIkChainBones.contains(targetSourceTl))
 			{
-				const QVector<IntType> prevBones = g_extRigIkChainBones.take(parentTl);
+				const QVector<IntType> prevBones = g_extRigIkChainBones.take(targetSourceTl);
 				for (IntType bt : prevBones)
 				{
-					if (g_extRigIkDeltas.remove(bt) > 0 && bt > 0 && instance_exists(bt))
+					if (!IsBoneOwnedByOtherIkChain(bt, targetSourceTl) && g_extRigIkDeltas.remove(bt) > 0 && bt > 0 && instance_exists(bt))
 						ObjType(obj_timeline, bt)->update_matrix = true;
 				}
 			}
-			else if (g_extRigIkDeltas.remove(parentTl) > 0)
+			else if (!IsBoneOwnedByOtherIkChain(targetSourceTl, targetSourceTl) && g_extRigIkDeltas.remove(targetSourceTl) > 0)
 			{
-				parentObj->update_matrix = true;
+				srcObj->update_matrix = true;
 			}
-			if (g_extRigIkDeltas.remove(bendTl) > 0)
+			if (!IsBoneOwnedByOtherIkChain(parentTl, targetSourceTl) && g_extRigIkDeltas.remove(parentTl) > 0)
+				parentObj->update_matrix = true;
+			if (!IsBoneOwnedByOtherIkChain(bendTl, targetSourceTl) && g_extRigIkDeltas.remove(bendTl) > 0)
 				bendObj->update_matrix = true;
 			return true;
 		}
@@ -810,7 +852,7 @@ namespace CppProject
 				break;
 			}
 			VarType pVar = ObjType(obj_timeline, cur)->parent;
-			if (pVar == null_ || !instance_exists(pVar))
+			if (pVar == null_ || !instance_exists(pVar) || (global::_app && pVar == global::_app->id))
 				break;
 			cur = (IntType)pVar;
 		}
@@ -856,31 +898,31 @@ namespace CppProject
 
 		// Clear deltas on previously controlled bones no longer in [parentTl, bendTl]
 		const QVector<IntType> bones = { parentTl, bendTl };
-		if (g_extRigIkChainBones.contains(parentTl))
+		if (g_extRigIkChainBones.contains(targetSourceTl))
 		{
-			const QVector<IntType> oldBones = g_extRigIkChainBones.value(parentTl);
+			const QVector<IntType> oldBones = g_extRigIkChainBones.value(targetSourceTl);
 			for (IntType obt : oldBones)
 			{
-				if (!bones.contains(obt) && g_extRigIkDeltas.remove(obt) > 0 && obt > 0 && instance_exists(obt))
+				if (!bones.contains(obt) && !IsBoneOwnedByOtherIkChain(obt, targetSourceTl) && g_extRigIkDeltas.remove(obt) > 0 && obt > 0 && instance_exists(obt))
 					ObjType(obj_timeline, obt)->update_matrix = true;
 			}
 		}
-		g_extRigIkChainBones[parentTl] = bones;
+		g_extRigIkChainBones[targetSourceTl] = bones;
 
 		const VecType effLocalTip = ComputeBendBoneLocalTip(parentTl, bendTl, M_pre0, M_pre1);
 		VecType J[3];
 		J[0] = VecType(M_pre0.m[12], M_pre0.m[13], M_pre0.m[14]);
 		J[1] = VecType(M_pre1.m[12], M_pre1.m[13], M_pre1.m[14]);
-		J[2] = M_pre1 * effLocalTip;
+		J[2] = TransformPoint3(M_pre1, effLocalTip);
 
 		VecType localNext[2];
-		localNext[0] = (std::abs(MatDet3x3(M_pre0)) > 1e-8) ? (M_pre0.GetInversed() * J[1]) : VecType(0.0, 0.0, 0.0);
+		localNext[0] = (std::abs(MatDet3x3(M_pre0)) > 1e-8) ? TransformPoint3(M_pre0.GetInversed(), J[1]) : VecType(0.0, 0.0, 0.0);
 		localNext[1] = effLocalTip;
 
 		const double L1 = vec3_length(vec3_sub(J[1], J[0]));
 		const double L2 = vec3_length(vec3_sub(J[2], J[1]));
 
-		// Target, Pole Target, and Angle Offset (read from parentTl)
+		// Target, Pole Target, and Angle Offset (read from targetSourceTl)
 		obj_timeline* targetObj = ObjType(obj_timeline, (IntType)targetVar);
 		VecType targetPos = J[2];
 		if (targetObj)
@@ -891,7 +933,7 @@ namespace CppProject
 				targetPos = VecType(targetObj->matrix_render.matrix.m[12], targetObj->matrix_render.matrix.m[13], targetObj->matrix_render.matrix.m[14]);
 		}
 
-		VarType poleVar = parentObj->value.Value(e_value_IK_TARGET_ANGLE);
+		VarType poleVar = srcObj->value.Value(e_value_IK_TARGET_ANGLE);
 		bool hasPole = (poleVar != null_ && instance_exists(poleVar));
 		VecType polePos(0.0, 0.0, 0.0);
 		if (hasPole)
@@ -907,9 +949,27 @@ namespace CppProject
 			else
 				hasPole = false;
 		}
-		const double angleOffsetRad = (double)parentObj->value.Value(e_value_IK_ANGLE_OFFSET).ToReal() * kDegToRad;
+		const double angleOffsetRad = (double)srcObj->value.Value(e_value_IK_ANGLE_OFFSET).ToReal() * kDegToRad;
+
+		extern void tl_ext_get_custom_bend_limits(IntType parentTl, VecType& outAxis, VecType& outMin, VecType& outMax, VecType& outInvert);
+		VecType bendAxis, bendMin, bendMax, bendInvert;
+		tl_ext_get_custom_bend_limits(parentTl, bendAxis, bendMin, bendMax, bendInvert);
+
+		double maxAllowedBendDeg = 0.0;
+		int enabledAxisCount = 0;
+		int singleAxis = -1;
+		for (int a = 0; a < 3; a++)
+		{
+			if (!bendAxis.Real(a))
+				continue;
+			enabledAxisCount++;
+			singleAxis = a;
+			maxAllowedBendDeg = std::max(maxAllowedBendDeg, std::max(std::abs((double)bendMin.Real(a)), std::abs((double)bendMax.Real(a))));
+		}
+		maxAllowedBendDeg = std::clamp(maxAllowedBendDeg, 0.0, 180.0);
 
 		VecType P[3] = { J[0], J[1], J[2] };
+		VecType bendDir(0.0, 1.0, 0.0);
 		if (L1 > 1e-4 && L2 > 1e-4)
 		{
 			VecType A = J[0];
@@ -919,14 +979,43 @@ namespace CppProject
 				? vec3_mul(toT, 1.0 / dist)
 				: (vec3_length(vec3_sub(J[2], A)) > 1e-4 ? vec3_normalize(vec3_sub(J[2], A)) : VecType(0.0, 0.0, -1.0));
 
-			double minReach = std::abs(L1 - L2) + 1e-4;
+			double geomMinReach = std::abs(L1 - L2) + 1e-4;
+			double limitMinReach = std::sqrt(std::max(0.0, L1 * L1 + L2 * L2 + 2.0 * L1 * L2 * std::cos(maxAllowedBendDeg * kDegToRad)));
+			double minReach = std::max(geomMinReach, limitMinReach);
 			double maxReach = std::max(minReach + 1e-4, L1 + L2 - 1e-4);
 			double d = std::clamp(dist, minReach, maxReach);
 
 			double cosA = std::clamp((L1 * L1 + d * d - L2 * L2) / (2.0 * L1 * d), -1.0, 1.0);
 			double sinA = std::sqrt(std::max(0.0, 1.0 - cosA * cosA));
 
-			VecType bendDir = ChooseDefaultBendDir(M_pre0, A, J[1], J[2], axisDir, hasPole, polePos);
+			bendDir = ChooseDefaultBendDir(M_pre0, A, J[1], J[2], axisDir, hasPole, polePos);
+			if (!hasPole && enabledAxisCount == 1 && singleAxis >= 0 && maxAllowedBendDeg > 1e-3)
+			{
+				// Orient the bend plane to match the allowed single-axis hinge direction
+				double sampleDeg = 0.0;
+				double lo = bendMin.Real(singleAxis);
+				double hi = bendMax.Real(singleAxis);
+				if (std::abs(hi) >= std::abs(lo) && hi > 1e-3)
+					sampleDeg = std::min(hi, 30.0);
+				else if (lo < -1e-3)
+					sampleDeg = std::max(lo, -30.0);
+				if (bendInvert.Real(singleAxis))
+					sampleDeg = -sampleDeg;
+				if (std::abs(sampleDeg) > 1e-3)
+				{
+					double rx = (singleAxis == 0) ? sampleDeg : 0.0;
+					double ry = (singleAxis == 1) ? sampleDeg : 0.0;
+					double rz = (singleAxis == 2) ? sampleDeg : 0.0;
+					Matrix sampleLocal = matrix_build(0.0, 0.0, 0.0, rx, ry, rz, 1.0, 1.0, 1.0).matrix;
+					VecType sampleTipW = TransformPoint3(M_pre1, TransformDir3(sampleLocal, localNext[1]));
+					VecType origTipW = J[2];
+					// Elbow shifts opposite to tip swing to keep tip aimed along axisDir
+					VecType swingDir = vec3_sub(origTipW, sampleTipW);
+					VecType proj = vec3_sub(swingDir, vec3_mul(axisDir, vec3_dot(swingDir, axisDir)));
+					if (vec3_length(proj) > 1e-5)
+						bendDir = vec3_normalize(proj);
+				}
+			}
 			if (std::abs(angleOffsetRad) > 1e-5)
 				bendDir = vec3_normalize(RotateVecRodrigues(bendDir, axisDir, angleOffsetRad));
 
@@ -945,6 +1034,52 @@ namespace CppProject
 			P[2] = vec3_add(J[1], vec3_mul(dir, L2));
 		}
 
+		// For single-axis hinge constraints (e.g. knee/elbow with only X, Y, or Z enabled),
+		// determine the exact local hinge axis in Mine-imator's rotation convention so parentTl
+		// twists to align bendTl's hinge normal with the IK triangle plane, and bendTl rotates
+		// purely around that single axis within [hingeLo, hingeHi].
+		bool useSingleAxisHinge = (enabledAxisCount == 1 && singleAxis >= 0 && L1 > 1e-4 && L2 > 1e-4 && vec3_length(localNext[1]) > 1e-5);
+		VecType effHingeLocal(1.0, 0.0, 0.0);
+		VecType triNormal(0.0, 0.0, 1.0);
+		double hingeLo = -180.0;
+		double hingeHi = 180.0;
+		if (useSingleAxisHinge)
+		{
+			VecType u0 = vec3_normalize(localNext[1]);
+			double rx1 = (singleAxis == 0) ? 1.0 : 0.0;
+			double ry1 = (singleAxis == 1) ? 1.0 : 0.0;
+			double rz1 = (singleAxis == 2) ? 1.0 : 0.0;
+			Matrix rot1 = matrix_build(0.0, 0.0, 0.0, rx1, ry1, rz1, 1.0, 1.0, 1.0).matrix;
+			VecType uPlus = vec3_normalize(TransformDir3(rot1, u0));
+			VecType hCross = vec3_cross(u0, uPlus);
+			if (vec3_length(hCross) > 1e-5)
+			{
+				effHingeLocal = vec3_normalize(hCross);
+				hingeLo = bendMin.Real(singleAxis);
+				hingeHi = bendMax.Real(singleAxis);
+				if (bendInvert.Real(singleAxis))
+				{
+					double tLo = -hingeHi;
+					double tHi = -hingeLo;
+					hingeLo = tLo;
+					hingeHi = tHi;
+				}
+				VecType triUpper = vec3_normalize(vec3_sub(P[1], P[0]));
+				VecType triLower = vec3_normalize(vec3_sub(P[2], P[1]));
+				VecType tCross = vec3_cross(triUpper, triLower);
+				if (vec3_length(tCross) < 1e-5)
+					tCross = vec3_cross(triUpper, bendDir);
+				if (vec3_length(tCross) > 1e-5)
+					triNormal = vec3_normalize(tCross);
+				else
+					useSingleAxisHinge = false;
+			}
+			else
+			{
+				useSingleAxisHinge = false;
+			}
+		}
+
 		// Compute local pre-multiply deltas for [parentTl, bendTl]
 		BoolType anyChanged = false;
 		Matrix solvedParentWorld = M_pre0;
@@ -956,8 +1091,7 @@ namespace CppProject
 			if (segLen[i] > 1e-4 && std::abs(MatDet3x3(W_cur)) > 1e-8)
 			{
 				VecType curOrigin(W_cur.m[12], W_cur.m[13], W_cur.m[14]);
-				VecType curNext = W_cur * localNext[i];
-				VecType curDir = vec3_sub(curNext, curOrigin);
+				VecType curDir = TransformDir3(W_cur, localNext[i]);
 				VecType goalDir = vec3_sub(P[i + 1], curOrigin);
 				double lc = vec3_length(curDir);
 				double lg = vec3_length(goalDir);
@@ -965,12 +1099,112 @@ namespace CppProject
 				{
 					VecType curU = vec3_mul(curDir, 1.0 / lc);
 					VecType goalU = vec3_mul(goalDir, 1.0 / lg);
-					IkQuat q = QuatFromTo(curU, goalU);
-					if (blend < 0.9999)
-						q = QuatSlerp(IkQuat{ 0.0, 0.0, 0.0, 1.0 }, q, blend);
-					Matrix R_world = MatrixFromQuat(q);
 					Matrix W_lin = MatLinearOnly(W_cur);
-					Delta = MatLinearOnly(W_lin * R_world * W_lin.GetInversed());
+
+					if (i == 0)
+					{
+						IkQuat q = QuatFromTo(curU, goalU);
+						if (useSingleAxisHinge)
+						{
+							Matrix dSwing = MatLinearOnly(W_lin * MatrixFromQuat(q) * W_lin.GetInversed());
+							Matrix W_bend_swing = relBendValid ? (relBendFromParent * (dSwing * W_cur)) : M_pre1;
+							VecType curHingeW = TransformDir3(W_bend_swing, effHingeLocal);
+							if (vec3_length(curHingeW) > 1e-5)
+							{
+								curHingeW = vec3_normalize(curHingeW);
+								VecType desiredHingeW = triNormal;
+								if (hingeHi > 1e-3 && hingeLo >= -1e-3)
+									desiredHingeW = triNormal;
+								else if (hingeLo < -1e-3 && hingeHi <= 1e-3)
+									desiredHingeW = vec3_mul(triNormal, -1.0);
+								else if (vec3_dot(curHingeW, triNormal) < 0.0)
+									desiredHingeW = vec3_mul(triNormal, -1.0);
+
+								VecType hCurP = vec3_sub(curHingeW, vec3_mul(goalU, vec3_dot(curHingeW, goalU)));
+								VecType hDesP = vec3_sub(desiredHingeW, vec3_mul(goalU, vec3_dot(desiredHingeW, goalU)));
+								if (vec3_length(hCurP) > 1e-5 && vec3_length(hDesP) > 1e-5)
+								{
+									hCurP = vec3_normalize(hCurP);
+									hDesP = vec3_normalize(hDesP);
+									double twistAng = std::atan2(
+										vec3_dot(vec3_cross(hCurP, hDesP), goalU),
+										std::clamp(vec3_dot(hCurP, hDesP), -1.0, 1.0)
+									);
+									q = QuatMul(QuatFromAxisAngle(goalU, twistAng), q);
+								}
+							}
+						}
+						if (blend < 0.9999)
+							q = QuatSlerp(IkQuat{ 0.0, 0.0, 0.0, 1.0 }, q, blend);
+						Matrix R_world = MatrixFromQuat(q);
+						Delta = MatLinearOnly(W_lin * R_world * W_lin.GetInversed());
+					}
+					else if (useSingleAxisHinge)
+					{
+						VecType hingeW = TransformDir3(W_cur, effHingeLocal);
+						if (vec3_length(hingeW) > 1e-5)
+						{
+							hingeW = vec3_normalize(hingeW);
+							VecType cP = vec3_sub(curU, vec3_mul(hingeW, vec3_dot(curU, hingeW)));
+							VecType gP = vec3_sub(goalU, vec3_mul(hingeW, vec3_dot(goalU, hingeW)));
+							if (vec3_length(cP) > 1e-5 && vec3_length(gP) > 1e-5)
+							{
+								cP = vec3_normalize(cP);
+								gP = vec3_normalize(gP);
+								double angDeg = std::atan2(
+									vec3_dot(vec3_cross(cP, gP), hingeW),
+									std::clamp(vec3_dot(cP, gP), -1.0, 1.0)
+								) * (180.0 / 3.14159265358979323846);
+								angDeg = std::clamp(angDeg, hingeLo, hingeHi) * blend;
+								double rx = (singleAxis == 0) ? angDeg : 0.0;
+								double ry = (singleAxis == 1) ? angDeg : 0.0;
+								double rz = (singleAxis == 2) ? angDeg : 0.0;
+								Delta = matrix_build(0.0, 0.0, 0.0, rx, ry, rz, 1.0, 1.0, 1.0).matrix;
+							}
+						}
+					}
+					else
+					{
+						IkQuat q = QuatFromTo(curU, goalU);
+						if (blend < 0.9999)
+							q = QuatSlerp(IkQuat{ 0.0, 0.0, 0.0, 1.0 }, q, blend);
+						Matrix R_world = MatrixFromQuat(q);
+						Delta = MatLinearOnly(W_lin * R_world * W_lin.GetInversed());
+
+						// Enforce custom bend axis & angle constraints on the bend bone (i == 1)
+						bool hasCustomConstraint = (enabledAxisCount < 3 || maxAllowedBendDeg < 179.9);
+						for (int a = 0; a < 3; a++)
+						{
+							if (std::abs((double)bendMin.Real(a) - (-180.0)) > 0.1 || std::abs((double)bendMax.Real(a) - 180.0) > 0.1)
+								hasCustomConstraint = true;
+						}
+						if (hasCustomConstraint)
+						{
+							VecType eul = ExtRigMatrixToMineImatorEuler(Delta);
+							double c[3] = { eul.x, eul.y, eul.z };
+							for (int a = 0; a < 3; a++)
+							{
+								if (!bendAxis.Real(a))
+								{
+									c[a] = 0.0;
+								}
+								else
+								{
+									double lo = bendMin.Real(a);
+									double hi = bendMax.Real(a);
+									if (bendInvert.Real(a))
+									{
+										double tLo = -hi;
+										double tHi = -lo;
+										lo = tLo;
+										hi = tHi;
+									}
+									c[a] = std::clamp(c[a], lo, hi);
+								}
+							}
+							Delta = matrix_build(0.0, 0.0, 0.0, c[0], c[1], c[2], 1.0, 1.0, 1.0).matrix;
+						}
+					}
 				}
 			}
 
@@ -993,10 +1227,16 @@ namespace CppProject
 		return true;
 	}
 
+	BoolType ext_rig_solve_custom_bend_ik(ScopeAny self, IntType parentTl, IntType bendTl)
+	{
+		return SolveCustomBendIkImpl(self, parentTl, bendTl, parentTl);
+	}
+
 	void ext_rig_solve_bone_ik(ScopeAny self, IntType effectorTl)
 	{
 		(void)self;
 		extern IntType tl_ext_get_custom_bend_bone(IntType parentTl);
+		extern IntType tl_ext_get_custom_bend_parent(IntType boneTl);
 		IntType customBendTl = tl_ext_get_custom_bend_bone(effectorTl);
 		if (customBendTl != null_)
 		{
@@ -1012,6 +1252,21 @@ namespace CppProject
 
 		VarType targetVar = effObj->value.Value(e_value_IK_TARGET);
 		RealType blend = std::clamp((double)effObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
+		if (targetVar != null_ && instance_exists(targetVar) && blend > 1e-4)
+		{
+			// If this bone is designated as a parent's Custom Bend Bone and the parent has no IK target,
+			// solve the 2-bone constrained custom bend IK driven by this bone's IK target.
+			IntType bendParentTl = tl_ext_get_custom_bend_parent(effectorTl);
+			if (bendParentTl != null_ && instance_exists(bendParentTl))
+			{
+				obj_timeline* bpObj = ObjType(obj_timeline, bendParentTl);
+				if (bpObj && (bpObj->value.Value(e_value_IK_TARGET) == null_ || !instance_exists(bpObj->value.Value(e_value_IK_TARGET))))
+				{
+					SolveCustomBendIkImpl(self, bendParentTl, effectorTl, effectorTl);
+					return;
+				}
+			}
+		}
 		if (targetVar == null_ || !instance_exists(targetVar) || blend <= 1e-4)
 		{
 			if (g_extRigIkChainBones.contains(effectorTl))
@@ -1019,11 +1274,11 @@ namespace CppProject
 				const QVector<IntType> prevBones = g_extRigIkChainBones.take(effectorTl);
 				for (IntType bt : prevBones)
 				{
-					if (g_extRigIkDeltas.remove(bt) > 0 && bt > 0 && instance_exists(bt))
+					if (!IsBoneOwnedByOtherIkChain(bt, effectorTl) && g_extRigIkDeltas.remove(bt) > 0 && bt > 0 && instance_exists(bt))
 						ObjType(obj_timeline, bt)->update_matrix = true;
 				}
 			}
-			else if (g_extRigIkDeltas.remove(effectorTl) > 0)
+			else if (!IsBoneOwnedByOtherIkChain(effectorTl, effectorTl) && g_extRigIkDeltas.remove(effectorTl) > 0)
 			{
 				effObj->update_matrix = true;
 			}
@@ -1072,7 +1327,7 @@ namespace CppProject
 			const QVector<IntType> oldBones = g_extRigIkChainBones.value(effectorTl);
 			for (IntType obt : oldBones)
 			{
-				if (!bones.contains(obt) && g_extRigIkDeltas.remove(obt) > 0 && obt > 0 && instance_exists(obt))
+				if (!bones.contains(obt) && !IsBoneOwnedByOtherIkChain(obt, effectorTl) && g_extRigIkDeltas.remove(obt) > 0 && obt > 0 && instance_exists(obt))
 					ObjType(obj_timeline, obt)->update_matrix = true;
 			}
 		}
@@ -1113,7 +1368,7 @@ namespace CppProject
 		QVector<VecType> J(K + 1);
 		for (int i = 0; i < K; i++)
 			J[i] = VecType(M_pre[i].m[12], M_pre[i].m[13], M_pre[i].m[14]);
-		J[K] = M_pre[K - 1] * effLocalTip;
+		J[K] = TransformPoint3(M_pre[K - 1], effLocalTip);
 
 		QVector<VecType> localNext(K);
 		QVector<double> segLen(K, 0.0);
@@ -1122,7 +1377,7 @@ namespace CppProject
 			if (i < K - 1)
 			{
 				localNext[i] = (std::abs(MatDet3x3(M_pre[i])) > 1e-8)
-					? (M_pre[i].GetInversed() * J[i + 1])
+					? TransformPoint3(M_pre[i].GetInversed(), J[i + 1])
 					: VecType(0.0, 0.0, 0.0);
 			}
 			else
@@ -1285,8 +1540,7 @@ namespace CppProject
 			if (segLen[i] > 1e-4 && std::abs(MatDet3x3(W_cur)) > 1e-8)
 			{
 				VecType curOrigin(W_cur.m[12], W_cur.m[13], W_cur.m[14]);
-				VecType curNext = W_cur * localNext[i];
-				VecType curDir = vec3_sub(curNext, curOrigin);
+				VecType curDir = TransformDir3(W_cur, localNext[i]);
 				VecType goalDir = vec3_sub(P[i + 1], curOrigin);
 				double lc = vec3_length(curDir);
 				double lg = vec3_length(goalDir);
@@ -1443,7 +1697,7 @@ namespace CppProject
 				bObj->show_tool_position = true;
 				bObj->inherit_rot_point = true;
 				// Re-parent only if parent wasn't explicitly customized to something outside this rig
-				if (bObj->parent == null_ || bObj->parent == rootTlId || ObjType(obj_timeline, (IntType)bObj->parent)->part_of == rootTlId)
+				if (bObj->parent == null_ || bObj->parent == rootTlId || ((global::_app == nullptr || bObj->parent != global::_app->id) && instance_exists(bObj->parent) && ObjType(obj_timeline, (IntType)bObj->parent)->part_of == rootTlId))
 				{
 					if ((IntType)bObj->parent != parentTl)
 					{

@@ -10,6 +10,7 @@
 #include "Asset/Shader.hpp"
 #include "Render/RendererBackend.hpp"
 #include "Render/VulkanContext.hpp"
+#include "Render/Tier1Lighting.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -20,7 +21,7 @@ namespace CppProject
 	extern VarType g_render_surface_ssao_temp;
 	extern VarType g_render_surface_ssr;
 	extern VarType g_render_surface_vol;
-	extern VarType g_render_surface_bloom_mip[5];
+	extern VarType g_render_surface_bloom_mip[7];
 	extern VarType g_render_surface_bloom_temp;
 
 	VarType g_render_surface_sun_near_buffer = null_;
@@ -523,9 +524,20 @@ namespace CppProject
 		draw_clear_alpha(c_black, 0.0);
 		render_world_background(self);
 		render_world_start();
+		if (g_tier1_render.atmo_sky_enable)
+		{
+			Tier1RenderAtmoSky(self);
+			render_world_start();
+		}
 		render_world_sky(self);
 		render_world(self, e_render_mode_COLOR_FOG);
 		render_world_done();
+		if (g_tier1_render.ibl_enable || g_tier1_render.ssgi_enable)
+		{
+			surface_reset_target();
+			Tier1CaptureSceneAlbedo(resultsurf);
+			surface_set_target((IntType)(resultsurf));
+		}
 		render_set_projection_ortho(IntType(0), IntType(0), global::render_width, global::render_height, IntType(0));
 		gpu_set_blendmode_ext_sepalpha(bm_zero, bm_src_color, bm_zero, bm_one);
 		if (global::render_ssao > 0 && surface_exists((IntType)(ssaosurf)))
@@ -913,6 +925,11 @@ namespace CppProject
 				g_render_sun_near_frustum_scale = near_span / near_dist;
 				g_render_sun_near_texel_size = 1.0 / max({ 1.0, (RealType)nearbuf_w });
 				g_render_sun_near_active = surface_exists((IntType)(g_render_surface_sun_near_buffer));
+				if (g_render_sun_near_active)
+				{
+					RealType nearCenter = (near_dist - near_znear) / max({ 1.0, near_zfar - near_znear });
+					Tier1UpdateSunEvsm(g_render_surface_sun_near_buffer, true, near_key, nearCenter, 4.5);
+				}
 			}
 			else
 			{
@@ -1004,6 +1021,10 @@ namespace CppProject
 			g_render_sun_light_from = global::render_light_from;
 			g_render_sun_light_near = (RealType)global::render_light_near;
 			g_render_sun_light_far = (RealType)global::render_light_far;
+			{
+				RealType farCenter = (sun_dist - g_render_sun_light_near) / max({ 1.0, g_render_sun_light_far - g_render_sun_light_near });
+				Tier1UpdateSunEvsm(global::render_surface_sun_buffer, false, sun_key, farCenter, 3.0);
+			}
 		}
 		else
 		{

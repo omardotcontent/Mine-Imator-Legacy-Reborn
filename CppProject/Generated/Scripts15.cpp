@@ -112,6 +112,8 @@ namespace CppProject
 	void action_tl_play_break(ScopeAny self)
 	{
 		sReal(timeline_playing) = false;
+		extern void audio_scrub_stop();
+		audio_scrub_stop();
 		audio_stop_all();
 		withAll (obj_keyframe, self->id)
 			self->sound_play_index = null_;
@@ -162,6 +164,8 @@ namespace CppProject
 	
 	void action_tl_play_start()
 	{
+		extern void audio_scrub_stop();
+		audio_scrub_stop();
 		audio_stop_all();
 		withAll (obj_timeline, noone)
 		{

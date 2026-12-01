@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Render/SkyClouds.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -265,6 +266,12 @@ namespace CppProject
 			new_shader(/*"shader_high_fx_motion"*/ STR(4403));
 			new_shader(/*"shader_high_weather"*/ STR(4404));
 			new_shader(StringType("shader_sky_clouds"));
+			new_shader(StringType("shader_high_atmo_sky"));
+			new_shader(StringType("shader_high_ibl"));
+			new_shader(StringType("shader_high_ssgi"));
+			new_shader(StringType("shader_high_evsm_blur"));
+			new_shader(StringType("shader_high_refraction"));
+			new_shader(StringType("shader_high_ssgi_apply"));
 			global::shader_texture_surface = false;
 			global::shader_texture_filter_linear = false;
 			global::shader_texture_filter_mipmap = false;
@@ -629,6 +636,9 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
 			new_shader_uniform(self, StringType("uPbrMatOverride"));
+			new_shader_uniform(self, /*"uCelEnable"*/ STR(2875));
+			new_shader_uniform(self, /*"uCelSteps"*/ STR(3287));
+			new_shader_uniform(self, /*"uCelSmooth"*/ STR(3288));
 		}
 		
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_high_light_spot), noone)
@@ -867,6 +877,7 @@ namespace CppProject
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_high_bloom_threshold), noone)
 		{
 			new_shader_uniform(self, /*"uThreshold"*/ STR(2854));
+			new_shader_uniform(self, /*"uScreenSize"*/ STR(3099));
 		}
 		
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_add), noone)
@@ -948,6 +959,7 @@ namespace CppProject
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_high_godrays), noone)
 		{
 			new_shader_sampler(self, /*"uOcclusionMask"*/ STR(3158));
+			new_shader_uniform(self, /*"uScreenSize"*/ STR(3099));
 			new_shader_uniform(self, /*"uSunScreenPos"*/ STR(3159));
 			new_shader_uniform(self, /*"uSunColor"*/ STR(3161));
 			new_shader_uniform(self, /*"uSamples"*/ STR(3101));
@@ -991,6 +1003,7 @@ namespace CppProject
 			new_shader_uniform(self, /*"uFar"*/ STR(3119));
 			new_shader_uniform(self, /*"uProjMatrix"*/ STR(3126));
 			new_shader_uniform(self, /*"uProjMatrixInv"*/ STR(3127));
+			new_shader_uniform(self, StringType("uViewMatrixInv"));
 			new_shader_uniform(self, /*"uSteps"*/ STR(3129));
 			new_shader_uniform(self, /*"uMaxDist"*/ STR(3230));
 			new_shader_uniform(self, /*"uThickness"*/ STR(3131));
@@ -999,6 +1012,11 @@ namespace CppProject
 			new_shader_uniform(self, /*"uWaterOnly"*/ STR(3232));
 			new_shader_uniform(self, /*"uSkyColor"*/ STR(3233));
 			new_shader_uniform(self, /*"uHorizonColor"*/ STR(3234));
+			new_shader_uniform(self, StringType("uGroundColor"));
+			new_shader_uniform(self, StringType("uSunDir"));
+			new_shader_uniform(self, StringType("uAtmoParams"));
+			new_shader_uniform(self, StringType("uUseAtmoSky"));
+			new_shader_uniform(self, StringType("uTonemapActive"));
 		}
 		
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_high_contact_shadows), noone)
@@ -1094,6 +1112,7 @@ namespace CppProject
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_high_fx_motion), noone)
 		{
 			new_shader_sampler(self, /*"uDepthBuffer"*/ STR(3123));
+			new_shader_uniform(self, /*"uScreenSize"*/ STR(3099));
 			new_shader_uniform(self, /*"uNear"*/ STR(3118));
 			new_shader_uniform(self, /*"uFar"*/ STR(3119));
 			new_shader_uniform(self, /*"uProjMatrixInv"*/ STR(3127));
@@ -1133,6 +1152,8 @@ namespace CppProject
 			})
 				new_shader_uniform(self, StringType(uniform));
 		}
+
+		Tier1InitShaders();
 		
 		return true;
 	}

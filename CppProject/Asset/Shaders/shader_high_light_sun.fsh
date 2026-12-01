@@ -17,9 +17,14 @@ uniform float uLightFar; // static
 
 uniform sampler2D uDepthBuffer; // static
 uniform sampler2D uDepthBufferNear; // static
+uniform sampler2D uEvsmBuffer; // static
+uniform sampler2D uEvsmBufferNear; // static
 uniform sampler2D uTransColorBuffer; // static
 uniform int uNearShadowEnable; // static
 uniform vec4 uNearLightParams; // static
+uniform int uEvsmEnable; // static
+uniform float uEvsmBleedReduction; // static
+uniform vec4 uEvsmSlabParams; // static
 
 uniform int uBlurQuality; // static
 uniform float uBlurSize; // static
@@ -239,6 +244,29 @@ float sampleNearTent3x3(vec2 uv, float texSize, float nearZ, float farZ, float c
 	return acc;
 }
 
+float evsmChebyshev(vec2 moments, float t, float minVar, float bleedRed)
+{
+	if (t <= moments.x)
+		return 1.0;
+	float variance = max(moments.y - moments.x * moments.x, minVar);
+	float d = t - moments.x;
+	float pMax = variance / (variance + d * d);
+	return clamp((pMax - bleedRed) / max(1.0 - bleedRed, 0.001), 0.0, 1.0);
+}
+
+float evalEvsmShadow(vec4 moments, float normDepth, float dCenter, float zoomScale, float bleedRed)
+{
+	float w = clamp((normDepth - dCenter) * zoomScale, -1.0, 1.0);
+	float pos = exp(5.0 * w);
+	float neg = -exp(-5.0 * w);
+	float posVar = 0.000015 * pos * pos;
+	float negVar = 0.000015 * neg * neg;
+	float posLit = evsmChebyshev(moments.xy, pos, posVar, bleedRed);
+	float negLit = evsmChebyshev(moments.zw, neg, negVar, bleedRed);
+	float lit = min(posLit, negLit);
+	return clamp(1.0 - lit, 0.0, 1.0);
+}
+
 float evalSunFarShadow(vec4 screenCoord, vec4 lightNormalDir, float sinTheta, float tanTheta, float blurSize, vec2 screenPx)
 {
 	float rawW = max(0.1, screenCoord.w);
@@ -254,6 +282,13 @@ float evalSunFarShadow(vec4 screenCoord, vec4 lightNormalDir, float sinTheta, fl
 	
 	float fragDepth = min(biasedCoord.z, uLightFar);
 	float baseBias = (worldTexel * 0.35 + 0.08) * biasScale;
+	if (uEvsmEnable > 0)
+	{
+		float evsmBias = baseBias + (worldTexel * 0.45 * tanTheta) * biasScale;
+		float normD = clamp((fragDepth - evsmBias - uLightNear) / max(uLightFar - uLightNear, 0.001), 0.0, 1.0);
+		vec4 mom = texture2D(/* lod0 */uEvsmBuffer, fragCoord);
+		return evalEvsmShadow(mom, normD, uEvsmSlabParams.x, uEvsmSlabParams.y, clamp(uEvsmBleedReduction, 0.0, 0.85));
+	}
 	float softEdge = max(worldTexel * 0.25, 0.04);
 	
 	if (uBlurQuality <= 1 || blurSize <= 0.001)
@@ -327,6 +362,13 @@ float evalSunNearShadow(vec4 screenCoord, vec4 lightNormalDir, vec2 fragCoord, f
 	float biasScale = max(0.05, uShadowBias);
 	float fragDepth = min(biasedCoord.z, farZ);
 	float baseBias = (worldTexel * 0.30 + 0.05) * biasScale;
+	if (uEvsmEnable > 0)
+	{
+		float evsmBias = baseBias + (worldTexel * 0.40 * tanTheta) * biasScale;
+		float normD = clamp((fragDepth - evsmBias - nearZ) / max(farZ - nearZ, 0.001), 0.0, 1.0);
+		vec4 mom = texture2D(/* lod0 */uEvsmBufferNear, fragCoord);
+		return evalEvsmShadow(mom, normD, uEvsmSlabParams.z, uEvsmSlabParams.w, clamp(uEvsmBleedReduction, 0.0, 0.85));
+	}
 	float softEdge = max(worldTexel * 0.30, 0.03);
 	
 	if (uBlurQuality <= 1 || blurSize <= 0.001)
@@ -427,18 +469,15 @@ float getCloudShadowFactor(vec3 wp)
 	// Exact tile UV matching background_sky_update.gml: xo = k*size, yo = k*size - offset
 	vec2 baseUV = vec2(cloudPos.x / uCloudTileSize, (cloudPos.y + uCloudOffset) / uCloudTileSize);
 	
-	// Soft penumbra filter radius controlled by uCloudShadowsScale (default 1.0 = natural soft cloud edge)
-	float blur = 0.0045 * clamp(uCloudShadowsScale, 0.1, 4.0);
-	float acc = 0.0;
-	acc += texture2D(uCloudTexture, baseUV).a * 0.24;
-	acc += texture2D(uCloudTexture, baseUV + vec2( blur,  0.0)).a * 0.11;
-	acc += texture2D(uCloudTexture, baseUV + vec2(-blur,  0.0)).a * 0.11;
-	acc += texture2D(uCloudTexture, baseUV + vec2( 0.0,  blur)).a * 0.11;
-	acc += texture2D(uCloudTexture, baseUV + vec2( 0.0, -blur)).a * 0.11;
-	acc += texture2D(uCloudTexture, baseUV + vec2( blur * 0.7,  blur * 0.7)).a * 0.08;
-	acc += texture2D(uCloudTexture, baseUV + vec2(-blur * 0.7,  blur * 0.7)).a * 0.08;
-	acc += texture2D(uCloudTexture, baseUV + vec2( blur * 0.7, -blur * 0.7)).a * 0.08;
-	acc += texture2D(uCloudTexture, baseUV + vec2(-blur * 0.7, -blur * 0.7)).a * 0.08;
+	// Altitude-scaled soft penumbra via 9-tap Vogel disk (higher clouds cast naturally softer shadows)
+	float altScale = clamp(tHit / 900.0, 0.45, 2.6);
+	float blur = 0.0042 * clamp(uCloudShadowsScale, 0.1, 4.0) * altScale;
+	float acc = texture2D(uCloudTexture, baseUV).a * 0.20;
+	for (int c = 0; c < 8; c++)
+	{
+		vec2 cOff = vogelOffset(c, 8, 0.5) * blur;
+		acc += texture2D(/* lod0 */uCloudTexture, baseUV + cOff).a * 0.10;
+	}
 	
 	// Fade out smoothly when sun is very low on horizon
 	return clamp(acc, 0.0, 1.0) * uCloudShadowsStrength * sunFade;
@@ -622,17 +661,18 @@ float getPomSelfShadow(vec2 uv, vec3 lightDir, vec3 geomN, vec3 geomT, float has
 	float currLayerDepth = 1.0 - h0;
 	if (currLayerDepth <= 0.01)
 		return 0.0;
-	vec2 lightTS = vec2(dot(lightDir, T), dot(lightDir, Bv)) / (ndotl + 0.45);
+	vec2 lightTS = vec2(dot(lightDir, T), dot(lightDir, Bv)) / (ndotl + 0.40);
 	vec2 rayOffset = lightTS * (uPbrPomDepth / gridAbs);
-	const int shadowSteps = 6;
-	float stepDepth = currLayerDepth / float(shadowSteps);
-	vec2 uvStep = rayOffset * stepDepth;
+	vec2 pomPx = ((vClipPos.xy / max(abs(vClipPos.w), 0.0001)) * 0.5 + 0.5) * max(uScreenSize, vec2(1.0, 1.0));
+	float jit = ignNoise(pomPx);
+	float stepDepth = currLayerDepth / 10.0;
+	vec2 uvStep = rayOffset * (1.0 / 10.0);
 	float occlusion = 0.0;
-	float marchDepth = currLayerDepth;
-	for (int s = 1; s <= 6; s++)
+	for (int s = 0; s < 10; s++)
 	{
-		marchDepth -= stepDepth;
-		vec2 sampleUV = clampTileUV(uv + uvStep * float(s), tileMin, tileMax, gridAbs, clampToTile);
+		float fracS = (float(s) + 0.35 + 0.65 * jit) / 10.0;
+		float marchDepth = currLayerDepth * (1.0 - fracS);
+		vec2 sampleUV = clampTileUV(uv + rayOffset * fracS, tileMin, tileMax, gridAbs, clampToTile);
 		float sAlpha = texture2D(/* lod0 */uTexture, sampleUV).a;
 		float sh = texture2D(/* lod0 */uTextureNormal, sampleUV).a;
 		if (sAlpha < 0.5 || sh < 0.0019)
@@ -640,14 +680,19 @@ float getPomSelfShadow(vec2 uv, vec3 lightDir, vec3 geomN, vec3 geomT, float has
 		float sDepth = 1.0 - sh;
 		float diff = marchDepth - sDepth;
 		if (diff > 0.0)
-			occlusion = max(occlusion, clamp(diff * 3.5, 0.0, 0.85));
+		{
+			// Soft relief penumbra scaled by distance along light ray
+			float softPen = clamp((diff / max(fracS, 0.16)) * 2.4, 0.0, 0.90);
+			occlusion = max(occlusion, softPen);
+		}
 	}
 	return occlusion;
 }
 
-vec3 getMappedNormal(vec2 uv, float wetMask)
+vec3 getMappedNormal(vec2 uv, float wetMask, vec3 viewDir)
 {
-	vec3 N = normalize(vNormal);
+	vec3 geomN = normalize(vNormal);
+	vec3 N = geomN;
 	vec3 T = (vHasTangent > 0.5) ? normalize(vTangent - dot(vTangent, N) * N) : normalize(cross(abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), N));
 	vec3 B = cross(T, N);
 	
@@ -676,6 +721,11 @@ vec3 getMappedNormal(vec2 uv, float wetMask)
 		vec2 rip = getRainRippleOffset(vWorldPos.xy, uRippleTime) * (0.45 * wetMask);
 		N = normalize(N + T * rip.x + B * rip.y);
 	}
+	
+	// Grazing-angle horizon protection: prevent deep normal maps from turning back-facing toward camera
+	float ndotv = dot(N, viewDir);
+	if (ndotv < 0.04 && dot(geomN, viewDir) > 0.02)
+		N = normalize(mix(N, geomN, clamp((0.04 - ndotv) * 6.0, 0.0, 0.85)));
 	
 	return N;
 }
@@ -777,14 +827,17 @@ float evalPbrSpecular(vec3 N, vec3 V, vec3 L, float roughness, float metallic, f
 	vec3 H = normalize(L + V);
 	float ndoth = max(dot(N, H), 0.0);
 	float vdoth = max(dot(V, H), 0.0);
-	float a = clamp(roughness * roughness, 0.0004, 1.0);
+	// Specular AA roughness floor + Multiscatter GGX energy compensation (Turquin/Kulla-Conty)
+	float rSafe = clamp(roughness, 0.04, 1.0);
+	float a = clamp(rSafe * rSafe, 0.0016, 1.0);
 	float a2 = a * a;
 	float dDenom = ndoth * ndoth * (a2 - 1.0) + 1.0;
 	float D = a2 / max(PI * dDenom * dDenom, 0.0001);
-	float k = ((roughness + 1.0) * (roughness + 1.0)) * 0.125;
+	float k = ((rSafe + 1.0) * (rSafe + 1.0)) * 0.125;
 	float G = (ndotv / (ndotv * (1.0 - k) + k)) * (ndotl / (ndotl * (1.0 - k) + k));
 	float fres = f0 + (1.0 - f0) * pow(clamp(1.0 - vdoth, 0.0, 1.0), 5.0);
-	float brdf = (D * G * fres) / max(4.0 * ndotl * ndotv, 0.001);
+	float multiScatter = 1.0 + f0 * (rSafe * 0.55);
+	float brdf = ((D * G * fres) / max(4.0 * ndotl * ndotv, 0.001)) * multiScatter;
 	return clamp(brdf * ndotl, 0.0, 8.0);
 }
 
@@ -804,14 +857,18 @@ void main()
 		float upMask = smoothstep(0.60, 0.85, normalize(vNormal).z);
 		float wetMask = (uWetness > 0.001) ? (puddleMask(vWorldPos.xy) * upMask * uWetness) : 0.0;
 		
-		vec3 N = getMappedNormal(uv, wetMask);
+		vec3 N = getMappedNormal(uv, wetMask, V);
 		float roughness, metallic, f0, matEmissive, matSss, porosity, matAo;
 		vec3 metalTint;
 		getPbrMaterial(uv, roughness, metallic, f0, metalTint, matEmissive, matSss, porosity, matAo);
 		
-		// Wetness makes puddles glossy & low-roughness
+		// Wetness makes puddles glossy & naturally darkens porous diffuse blocks (stone/wood/dirt)
+		float wetDarken = 1.0;
 		if (wetMask > 0.001)
+		{
 			roughness = mix(roughness, 0.06, clamp(wetMask * mix(0.45, 1.0, porosity), 0.0, 1.0));
+			wetDarken = 1.0 - clamp(wetMask * porosity * (1.0 - metallic) * 0.36, 0.0, 0.38);
+		}
 		if (uIsWater > 0)
 		{
 			roughness = 0.08;
@@ -821,7 +878,7 @@ void main()
 		float bright = clamp(max(vBrightness, matEmissive), 0.0, 1.0);
 		float bleedTotal = clamp((vLightBleed + uBleedLight + matSss) * uLightBleedStrength, 0.0, 1.0);
 		float aoFactor = mix(pow(max(matAo, 0.001), 0.5), 1.0, bright);
-		float diffuseScale = mix(1.0, 0.28, metallic);
+		float diffuseScale = mix(1.0, 0.28, metallic) * wetDarken;
 		
 		vec3 L = normalize(uLightPosition - vPosition);
 		
@@ -868,13 +925,18 @@ void main()
 			if (!usedNear)
 				shadow = evalSunFarShadow(vScreenCoord, vLightNormalDir, sinTheta, tanTheta, blurSize, screenPx);
 			
-			// Stained Glass / Translucent Colored Shadows
+			// Soft-filtered Stained Glass / Translucent Colored Shadows
 			if (uColoredShadows > 0 && shadow < 0.99)
 			{
 				vec2 colUV = (vec2(vScreenCoord.x, -vScreenCoord.y) / max(0.0001, vScreenCoord.w) + 1.0) * 0.5;
 				if (colUV.x > 0.0 && colUV.y > 0.0 && colUV.x < 1.0 && colUV.y < 1.0)
 				{
-					vec3 tc = texture2D(/* lod0 */uTransColorBuffer, colUV).rgb;
+					float cRad = max(uShadowTexelSize * 1.5, min(uBlurSize * uShadowTexelSize * 2.2, 0.0045));
+					vec3 tc = texture2D(/* lod0 */uTransColorBuffer, colUV).rgb * 0.36;
+					tc += texture2D(/* lod0 */uTransColorBuffer, clamp(colUV + vec2( cRad,  0.0), vec2(0.001), vec2(0.999))).rgb * 0.16;
+					tc += texture2D(/* lod0 */uTransColorBuffer, clamp(colUV + vec2(-cRad,  0.0), vec2(0.001), vec2(0.999))).rgb * 0.16;
+					tc += texture2D(/* lod0 */uTransColorBuffer, clamp(colUV + vec2( 0.0,  cRad), vec2(0.001), vec2(0.999))).rgb * 0.16;
+					tc += texture2D(/* lod0 */uTransColorBuffer, clamp(colUV + vec2( 0.0, -cRad), vec2(0.001), vec2(0.999))).rgb * 0.16;
 					transTint = mix(vec3(1.0), tc, clamp(uColoredShadowsStrength, 0.0, 2.0));
 				}
 			}
@@ -889,6 +951,9 @@ void main()
 			volumeOpacity = volumeShadowOpacity(vWorldPos, uSunDir, 1e8);
 		float combinedGeom = 1.0 - (1.0 - geomShadow) * (1.0 - volumeOpacity);
 		float shadowAmt = clamp(max(combinedGeom * uShadowDarkness, cloudSh), 0.0, 1.0);
+		// Crisp stylized anime shadow transition when Cel-Shading is active
+		if (uCelEnable > 0)
+			shadowAmt = smoothstep(0.5 - uCelSmooth * 0.35, 0.5 + uCelSmooth * 0.35, shadowAmt);
 		float volumeShadow = volumeOpacity * clamp(uShadowDarkness, 0.0, 1.0);
 		
 		// Subsurface tint for light-bleeding objects
@@ -896,13 +961,18 @@ void main()
 		if (uBleedLight > 0.0 && ndotl < 0.25)
 			sunTint = mix(sunTint, sunTint * uSubsurfaceColor.rgb, clamp(uBleedLight, 0.0, 1.0));
 		
+		// Shadow fill tint (adds rich cool anime shadow hue shift when cel-shading is on & tint is neutral)
+		vec3 effShadowTint = uShadowTint.rgb;
+		if (uCelEnable > 0 && dot(effShadowTint, vec3(1.0)) < 0.05)
+			effShadowTint = vec3(0.06, 0.08, 0.15) * clamp(uDiffuseBoost, 0.3, 1.5);
+		
 		// Calculate primary sun light
 		if (uIsWater == 1)
 			light = sunTint * dif * (1.0 - cloudSh * 0.6) * (1.0 - volumeShadow);
 		else
-			light = sunTint * dif * aoFactor * diffuseScale * (1.0 - shadowAmt) + uShadowTint.rgb * shadowAmt * aoFactor;
+			light = sunTint * dif * aoFactor * diffuseScale * (1.0 - shadowAmt) + effShadowTint * shadowAmt * aoFactor;
 		
-		// GGX Microfacet + Schlick Fresnel Specular
+		// GGX Microfacet + Schlick Fresnel Specular (with crisp Anime Cel-Specular mode)
 		bool doSpec = (uSpecularEnable > 0) || (wetMask > 0.05) || (uIsWater > 0 && uWaterRipples > 0);
 		if (doSpec && shadowAmt < 0.99 && ndotl > 0.0)
 		{
@@ -913,22 +983,41 @@ void main()
 			if (uIsWater > 0 && uWaterRipples > 0)
 				specStr = max(specStr, 0.90);
 			float specBrdf = evalPbrSpecular(N, V, L, effRough, metallic, f0);
+			if (uCelEnable > 0 && uIsWater < 1)
+			{
+				float celEdge = max(0.04, uCelSmooth * 0.25);
+				specBrdf = smoothstep(0.32 - celEdge, 0.32 + celEdge, specBrdf) * 1.15;
+			}
 			light += sunTint * metalTint * specBrdf * specStr * (1.0 - shadowAmt) * uDiffuseBoost;
 		}
 		
-		// Hemisphere Sky/Ground Ambient lift
+		// 3-Zone Physical Hemisphere Sky/Horizon/Ground Ambient Bounce (respects metallic energy conservation)
 		if (uHemiEnable > 0)
 		{
-			float hemiFactor = clamp(N.z * 0.5 + 0.5, 0.0, 1.0);
-			vec3 hemi = mix(uHemiGroundColor.rgb, uHemiSkyColor.rgb, hemiFactor) * uHemiStrength * aoFactor;
+			float upFactor = clamp(N.z * 0.5 + 0.5, 0.0, 1.0);
+			float horizonBand = 1.0 - abs(N.z);
+			float sunWrap = pow(clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+			vec3 baseHemi = mix(uHemiGroundColor.rgb, uHemiSkyColor.rgb, upFactor);
+			vec3 warmHorizon = mix(uHemiSkyColor.rgb, uLightColor.rgb * 0.65 + uHemiSkyColor.rgb * 0.35, sunWrap * 0.55);
+			vec3 hemi = mix(baseHemi, warmHorizon, horizonBand * 0.35) * uHemiStrength * aoFactor * diffuseScale;
 			light += hemi;
 		}
 		
-		// Rim / Fresnel Backlight
+		// Physically-Motivated Directional Sun-Wrapped Rim / Backlight Fresnel
 		if (uRimEnable > 0)
 		{
-			float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), uRimPower) * uRimStrength * aoFactor;
-			light += uRimColor.rgb * rim * (1.0 - shadowAmt * 0.65);
+			float fresRim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), uRimPower);
+			// Stronger rim on sun-backlit / grazing contours while keeping subtle silhouette separation
+			float viewBack = smoothstep(-0.35, 0.85, dot(V, -L) * 0.5 + 0.5);
+			float lightWrap = smoothstep(-0.35, 0.65, dot(N, L) + 0.30);
+			float dirMask = mix(0.30, 1.45, viewBack * lightWrap);
+			if (uCelEnable > 0)
+			{
+				float rEdge = max(0.04, uCelSmooth * 0.22);
+				fresRim = smoothstep(0.45 - rEdge, 0.45 + rEdge, fresRim);
+			}
+			float rim = fresRim * dirMask * uRimStrength * aoFactor;
+			light += uRimColor.rgb * rim * (1.0 - shadowAmt * 0.72);
 		}
 		
 		light = mix(light, vec3(1.0), bright);

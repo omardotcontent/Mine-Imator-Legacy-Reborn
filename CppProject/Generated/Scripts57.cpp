@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Render/SkyClouds.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -146,6 +147,7 @@ namespace CppProject
 	void shader_high_bloom_threshold_set()
 	{
 		render_set_uniform(/*"uThreshold"*/ STR(2854), idVar(global::render_camera, value).Value(e_value_CAM_BLOOM_THRESHOLD));
+		render_set_uniform_vec2(/*"uScreenSize"*/ STR(3099), global::render_width, global::render_height);
 	}
 	
 	void shader_high_contact_shadows_set(ScopeAny self)
@@ -244,6 +246,7 @@ namespace CppProject
 	
 	void shader_high_fx_motion_set(ScopeAny self)
 	{
+		render_set_uniform_vec2(/*"uScreenSize"*/ STR(3099), global::render_width, global::render_height);
 		if (surface_exists((IntType)(global::render_surface_gbuf_depth)))
 		{
 			texture_set_stage(DsMap(sInt(sampler_map)).Value(/*"uDepthBuffer"*/ STR(3123)), surface_get_texture((IntType)(global::render_surface_gbuf_depth)));
@@ -283,6 +286,7 @@ namespace CppProject
 		texture_set_stage(DsMap(sInt(sampler_map)).Value(/*"uOcclusionMask"*/ STR(3158)), surface_get_texture((IntType)(occsurf)));
 		gpu_set_texfilter_ext(DsMap(sInt(sampler_map)).Value(/*"uOcclusionMask"*/ STR(3158)), true);
 		gpu_set_texrepeat_ext(DsMap(sInt(sampler_map)).Value(/*"uOcclusionMask"*/ STR(3158)), false);
+		render_set_uniform_vec2(/*"uScreenSize"*/ STR(3099), global::render_width, global::render_height);
 		render_set_uniform_vec2(/*"uSunScreenPos"*/ STR(3159), sunu, sunv);
 		render_set_uniform(/*"uSunVisibility"*/ STR(3160), visibility);
 		if (global::render_camera != null_ && global::render_effects > 0 && idVar(global::render_camera, value).Value(e_value_CAM_GODRAYS) > 0)
@@ -1097,6 +1101,7 @@ namespace CppProject
 			gpu_set_texfilter_ext((IntType)nearSampler, false);
 			gpu_set_texrepeat_ext((IntType)nearSampler, false);
 		}
+		Tier1BindSunEvsmUniforms(self);
 	}
 	
 	void shader_high_outline_set(ScopeAny self)

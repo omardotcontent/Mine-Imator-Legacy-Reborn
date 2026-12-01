@@ -34,7 +34,15 @@ vec3 tonemapACES(vec3 x)
 
 vec3 tonemapReinhard(vec3 x)
 {
-	return x / (vec3(1.0) + x);
+	float lum = dot(x, vec3(0.2126, 0.7152, 0.0722));
+	if (lum <= 0.0001)
+		return vec3(0.0);
+	float lumOut = lum / (1.0 + lum);
+	vec3 scaled = x * (lumOut / lum);
+	float maxC = max(scaled.r, max(scaled.g, scaled.b));
+	if (maxC > 1.0)
+		scaled = mix(scaled / maxC, vec3(lumOut), clamp((maxC - 1.0) * 0.5, 0.0, 0.65));
+	return clamp(scaled, 0.0, 1.0);
 }
 
 vec3 tonemapAgX(vec3 col)
@@ -111,13 +119,18 @@ void main()
 	vec3 col = sampleBase(vTexCoord);
 	col = applyCAS(vTexCoord, col);
 	
-	// White balance (Temperature warm/cool + Tint green/magenta)
+	// Luminance-preserving White Balance (Temperature warm/cool + Tint green/magenta)
 	if (abs(uTemperature) > 0.001 || abs(uTint) > 0.001)
 	{
-		col.r *= (1.0 + uTemperature * 0.22 + uTint * 0.10);
-		col.g *= (1.0 - uTint * 0.14);
-		col.b *= (1.0 - uTemperature * 0.22 + uTint * 0.10);
-		col = max(col, vec3(0.0));
+		float origLum = dot(max(col, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+		vec3 wb = vec3(
+			max(0.15, 1.0 + uTemperature * 0.22 + uTint * 0.10),
+			max(0.15, 1.0 - uTint * 0.14),
+			max(0.15, 1.0 - uTemperature * 0.22 + uTint * 0.10)
+		);
+		vec3 balanced = max(col * wb, vec3(0.0));
+		float newLum = dot(balanced, vec3(0.2126, 0.7152, 0.0722));
+		col = (newLum > 0.0001) ? (balanced * (origLum / newLum)) : balanced;
 	}
 	
 	// Exposure
@@ -178,19 +191,29 @@ void main()
 		col = clamp(mix(vec3(luma), col, 1.0 + vibAmt), 0.0, 1.0);
 	}
 	
-	// Global Film Grain
+	// Midtone-weighted Gaussian Film Grain (keeps pure blacks & bright highlights clean)
 	if (uGlobalGrain > 0.001)
 	{
-		float n = grainHash(vTexCoord * uScreenSize + vec2(fract(uTime * 0.13) * 100.0, fract(uTime * 0.27) * 100.0)) - 0.5;
-		col = clamp(col + vec3(n * uGlobalGrain * 0.16), 0.0, 1.0);
+		vec2 gSeed = vTexCoord * max(uScreenSize, vec2(1.0, 1.0)) + vec2(fract(uTime * 0.13) * 173.0, fract(uTime * 0.27) * 291.0);
+		float h1 = grainHash(gSeed);
+		float h2 = grainHash(gSeed + vec2(37.1, 91.7));
+		float gauss = (h1 + h2) - 1.0;
+		float grainLum = clamp(dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+		float midMask = 0.22 + 0.78 * (4.0 * grainLum * (1.0 - grainLum));
+		col = clamp(col + vec3(gauss * uGlobalGrain * 0.14 * midMask), 0.0, 1.0);
 	}
 	
-	// Global Vignette
+	// Aspect-correct optical cos^4 Vignette
 	if (uGlobalVignette > 0.001)
 	{
-		float d = distance(vTexCoord, vec2(0.5, 0.5)) * 1.4142;
-		float vig = smoothstep(uGlobalVignetteRadius * 0.5, max(uGlobalVignetteRadius, 0.05) + 0.55, d);
-		col = mix(col, uGlobalVignetteColor.rgb, clamp(vig * uGlobalVignette, 0.0, 1.0));
+		float aspect = uScreenSize.x / max(1.0, uScreenSize.y);
+		vec2 vp = (vTexCoord - vec2(0.5, 0.5)) * vec2(aspect, 1.0);
+		float maxR = length(vec2(0.5 * aspect, 0.5));
+		float d = length(vp) / max(maxR, 0.001);
+		float vigEdge = smoothstep(uGlobalVignetteRadius * 0.45, max(uGlobalVignetteRadius, 0.05) + 0.60, d);
+		float cosAng = cos(clamp(vigEdge * 1.15, 0.0, 1.35));
+		float opticalVig = 1.0 - pow(cosAng, 4.0);
+		col = mix(col, uGlobalVignetteColor.rgb, clamp(opticalVig * uGlobalVignette, 0.0, 1.0));
 	}
 	
 	gl_FragColor = vec4(col, clamp(base.a, 0.0, 1.0));

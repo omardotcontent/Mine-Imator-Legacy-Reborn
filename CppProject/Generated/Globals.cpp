@@ -494,6 +494,8 @@ namespace CppProject
 		g_render_sun_shadow_cache_hash = 0.0;
 		g_render_point_shadow_cache_hash = 0.0;
 		g_render_spot_shadow_cache_hash = 0.0;
+		extern void Tier1InvalidateEvsmCache();
+		Tier1InvalidateEvsmCache();
 	}
 	RealType g_project_render_ssr_ratio = 1.0;
 	RealType g_project_render_volumetric_lights_ratio = 1.0;

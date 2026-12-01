@@ -193,6 +193,7 @@ namespace CppProject
 		if (!WaylandSupport::LockPointer(AppWin))
 			return false;
 		AppWin->mouseLocked = true;
+		AppWin->mouseLockWinPos = QPoint((int)std::llround(AppWin->mousePos.x() / App->scale), (int)std::llround(AppWin->mousePos.y() / App->scale));
 		AppWin->waylandPointerLocked = true;
 		AppWin->waylandVirtualWrap = true;
 		AppWin->waylandVirtualX = (double)AppWin->mousePos.x();

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -276,6 +277,7 @@ namespace CppProject
 			g_project_render_pbr_emissive_strength = clamp(value_get_real(DsMap(map).Value(StringType("pbr_emissive_strength")), g_project_render_pbr_emissive_strength), 0.0, 4.0);
 			g_project_render_pbr_ao_strength = clamp(value_get_real(DsMap(map).Value(StringType("pbr_ao_strength")), g_project_render_pbr_ao_strength), 0.0, 1.0);
 		}
+		Tier1LoadSettingsJson(map);
 		return 0.0;
 	}
 	

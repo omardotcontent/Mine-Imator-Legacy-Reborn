@@ -9,6 +9,7 @@
 #include "Scripts.hpp"
 #include "Render/SkyClouds.hpp"
 #include "Render/Displacement.hpp"
+#include "Render/Tier1Lighting.hpp"
 #include <cmath>
 
 namespace CppProject
@@ -101,6 +102,9 @@ namespace CppProject
 		if (global::render_contact_shadows && sceneeffects)
 			finalsurf = render_high_contact_shadows(self, finalsurf);
 		render_update_effects();
+		if (Tier1HasRefractionOrCaustics() && sceneeffects)
+			finalsurf = Tier1RenderRefraction(self, finalsurf);
+		render_update_effects();
 		if (global::render_ssr && sceneeffects)
 			finalsurf = render_high_ssr(finalsurf);
 		render_update_effects();
@@ -173,7 +177,7 @@ namespace CppProject
 	void render_refresh_effects(BoolType sceneeffects, BoolType posteffects)
 	{
 		ds_list_clear(global::render_effects_list);
-		ds_list_add({ global::render_effects_list, global::render_contact_shadows && sceneeffects, global::render_ssr && sceneeffects, global::render_volumetric_lights && sceneeffects, global::render_outline && sceneeffects, global::render_godrays && sceneeffects, global::render_lensflare && sceneeffects, global::render_camera_dof && sceneeffects, global::render_camera_bloom && posteffects, global::render_global_bloom && posteffects, global::render_glow && sceneeffects, global::render_glow_falloff && sceneeffects, global::render_camera_lens_dirt && (sceneeffects || posteffects), global::render_camera_ca && posteffects, global::render_camera_distort && posteffects, global::render_camera_color_correction && posteffects, global::render_tonemap_pass && posteffects, global::render_aa && posteffects, global::render_camera_grain && posteffects, global::render_camera_vignette && posteffects, global::render_retro && posteffects, global::render_motion_fx && posteffects, global::render_weather_fx && posteffects, global::render_overlay && posteffects });
+		ds_list_add({ global::render_effects_list, global::render_contact_shadows && sceneeffects, Tier1HasRefractionOrCaustics() && sceneeffects, global::render_ssr && sceneeffects, global::render_volumetric_lights && sceneeffects, global::render_outline && sceneeffects, global::render_godrays && sceneeffects, global::render_lensflare && sceneeffects, global::render_camera_dof && sceneeffects, global::render_camera_bloom && posteffects, global::render_global_bloom && posteffects, global::render_glow && sceneeffects, global::render_glow_falloff && sceneeffects, global::render_camera_lens_dirt && (sceneeffects || posteffects), global::render_camera_ca && posteffects, global::render_camera_distort && posteffects, global::render_camera_color_correction && posteffects, global::render_tonemap_pass && posteffects, global::render_aa && posteffects, global::render_camera_grain && posteffects, global::render_camera_vignette && posteffects, global::render_retro && posteffects, global::render_motion_fx && posteffects, global::render_weather_fx && posteffects, global::render_overlay && posteffects });
 		global::render_effects_progress = -IntType(1);
 		global::render_post_index = IntType(0);
 		global::render_effects_done = false;

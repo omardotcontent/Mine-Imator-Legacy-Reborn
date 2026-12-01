@@ -184,7 +184,7 @@ namespace CppProject
 		if (sVar(type) != e_tl_type_PARTICLE_SPAWNER && sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_TRANSFORM_SCA] = true;
 		extern BoolType tl_ext_has_custom_bend_bone(IntType parentTl);
-		if ((sVar(type) == e_tl_type_BODYPART && sVar(model_part) != null_ && idInt(sVar(model_part), bend_part) != null_) || tl_ext_has_custom_bend_bone(self->id))
+		if ((sVar(type) == e_tl_type_BODYPART && sVar(model_part) != null_ && instance_exists(sVar(model_part)) && idInt(sVar(model_part), bend_part) != null_) || tl_ext_has_custom_bend_bone(self->id))
 			sArr(value_type)[e_value_type_TRANSFORM_BEND] = true;
 		if (sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_MATERIAL_COLOR] = true;
@@ -420,6 +420,20 @@ namespace CppProject
 			case e_value_BEND_ANGLE_Y:
 			case e_value_BEND_ANGLE_Z:
 			{
+				if (global::tl_edit != null_ && instance_exists(global::tl_edit))
+				{
+					extern BoolType tl_ext_has_custom_bend_bone(IntType parentTl);
+					extern void tl_ext_get_custom_bend_limits(IntType parentTl, VecType& outAxis, VecType& outMin, VecType& outMax, VecType& outInvert);
+					if (tl_ext_has_custom_bend_bone(global::tl_edit))
+					{
+						VecType bAxis, bMin, bMax, bInv;
+						tl_ext_get_custom_bend_limits(global::tl_edit, bAxis, bMin, bMax, bInv);
+						IntType ax = (IntType)vid - e_value_BEND_ANGLE_X;
+						if (!bAxis.Real(ax))
+							return IntType(0);
+						return clamp(val, bMin.Real(ax), bMax.Real(ax));
+					}
+				}
 				return clamp(val, -IntType(180), IntType(180));
 			}
 			case e_value_CAM_FOV:

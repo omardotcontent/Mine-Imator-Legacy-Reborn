@@ -354,7 +354,8 @@ namespace CppProject
 	
 	obj_resource::~obj_resource()
 	{
-		res_event_destroy(ScopeAny(this->id));
+		try { res_event_destroy(ScopeAny(this->id)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_resource: " + ex); }
 	}
 	
 	obj_scrollbar::obj_scrollbar()
@@ -399,7 +400,8 @@ namespace CppProject
 	
 	obj_template::~obj_template()
 	{
-		temp_event_destroy(ScopeAny(this->id));
+		try { temp_event_destroy(ScopeAny(this->id)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_template: " + ex); }
 	}
 	
 	obj_textbox::obj_textbox()
@@ -423,7 +425,8 @@ namespace CppProject
 	
 	obj_timeline::~obj_timeline()
 	{
-		tl_event_destroy(ScopeAny(this->id));
+		try { tl_event_destroy(ScopeAny(this->id)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_timeline: " + ex); }
 	}
 	
 	obj_toast::obj_toast()

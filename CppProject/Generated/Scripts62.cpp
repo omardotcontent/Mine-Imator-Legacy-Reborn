@@ -390,6 +390,12 @@ namespace CppProject
 		tab_control_switch(self);
 		draw_switch(self, /*"settingstimelineframesnap"*/ STR(3911), sVar(dx), sVar(dy), sVar(setting_timeline_frame_snap), ID_action_setting_timeline_frame_snap, /*"settingstimelineframesnaptip"*/ STR(3912));
 		tab_next(self);
+		{
+			extern BoolType g_setting_timeline_audio_scrub;
+			tab_control_switch(self);
+			draw_switch(self, StringType("settingstimelineaudioscrub"), sVar(dx), sVar(dy), g_setting_timeline_audio_scrub, IntType(3081), StringType("settingstimelineaudioscrubtip"));
+			tab_next(self);
+		}
 		sVar(dy) += label_height + IntType(6);
 		draw_label(self, { text_get({ /*"settingstools"*/ STR(3913) }), sVar(dx), sVar(dy), fa_left, fa_bottom, global::c_text_tertiary, global::a_text_tertiary, sInt(font_label) });
 		sVar(dy) += IntType(8);

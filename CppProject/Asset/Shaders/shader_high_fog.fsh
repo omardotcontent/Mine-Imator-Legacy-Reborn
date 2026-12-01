@@ -9,7 +9,7 @@ uniform float uFogDistance; // static
 uniform float uFogSize; // static
 uniform float uFogHeight; // static
 
-// Atmospheric Mie scatter & Height Mist
+// Atmospheric Mie scatter & Analytical Exponential Height Mist
 uniform vec3 uSunDir; // static
 uniform int uHeightFogEnable; // static
 uniform float uHeightFogHeight; // static
@@ -29,8 +29,9 @@ float getFog()
 	if (uFogShow > 0)
 	{
 		float fogDepth = distance(vPosition, uCameraPosition);
-		
-		fog = clamp(1.0 - (uFogDistance - fogDepth) / max(1.0, uFogSize), 0.0, 1.0);
+		float dLin = clamp(1.0 - (uFogDistance - fogDepth) / max(1.0, uFogSize), 0.0, 1.0);
+		// Smooth physical S-curve aerial perspective falloff
+		fog = dLin * dLin * (3.0 - 2.0 * dLin);
 		fog *= clamp(1.0 - (vPosition.z - uFogHeight) / max(1.0, uFogSize), 0.0, 1.0);
 	}
 	else
@@ -41,12 +42,48 @@ float getFog()
 
 float getHeightMist()
 {
-	if (uHeightFogEnable < 1)
+	if (uHeightFogEnable < 1 || uHeightFogDensity <= 0.0001)
 		return 0.0;
+	// Exact analytical 3D ray integral through exponential height mist layer
 	float dist = distance(vPosition, uCameraPosition);
-	float hFactor = exp(-max(0.0, vPosition.z - uHeightFogHeight) / 140.0);
-	float dFactor = 1.0 - exp(-dist * (uHeightFogDensity * 0.0018));
-	return clamp(hFactor * dFactor, 0.0, 1.0);
+	if (dist <= 0.01)
+		return 0.0;
+	float b = 1.0 / 120.0;
+	float h0 = uCameraPosition.z - uHeightFogHeight;
+	float h1 = vPosition.z - uHeightFogHeight;
+	float dh = h1 - h0;
+	float avgDens = 0.0;
+	if (h0 <= 0.0 && h1 <= 0.0)
+	{
+		avgDens = 1.0;
+	}
+	else if (h0 >= 0.0 && h1 >= 0.0)
+	{
+		float bdh = b * dh;
+		if (abs(bdh) > 0.001)
+			avgDens = (exp(-b * h0) - exp(-b * h1)) / bdh;
+		else
+			avgDens = exp(-b * 0.5 * (h0 + h1));
+	}
+	else
+	{
+		float tCross = clamp(-h0 / dh, 0.0, 1.0);
+		float belowFrac = (h0 < 0.0) ? tCross : (1.0 - tCross);
+		float aboveFrac = 1.0 - belowFrac;
+		float hTop = max(h0, h1);
+		float bhTop = max(b * hTop, 0.0001);
+		float aboveAvg = (1.0 - exp(-bhTop)) / bhTop;
+		avgDens = belowFrac + aboveFrac * aboveAvg;
+	}
+	float opticalDepth = dist * clamp(avgDens, 0.0, 1.0) * (uHeightFogDensity * 0.0022);
+	return clamp(1.0 - exp(-opticalDepth), 0.0, 1.0);
+}
+
+float evalMiePhase(float cosTheta, float g)
+{
+	float g2 = g * g;
+	float den = max(0.004, 1.0 + g2 - 2.0 * g * cosTheta);
+	return (1.0 - g2) / (4.0 * 3.14159265 * pow(den, 1.5));
 }
 
 float hash(vec2 c)
@@ -67,7 +104,13 @@ void main()
 		float distFog = getFog();
 		float heightMist = getHeightMist();
 		vec3 viewDir = normalize(vPosition - uCameraPosition);
-		float sunScatter = pow(max(0.0, dot(viewDir, normalize(uSunDir))), 6.0);
+		vec3 sDir = normalize(uSunDir);
+		// Dual-lobe Henyey-Greenstein Mie forward scatter (suppressed when sun is below horizon)
+		float sunVis = smoothstep(-0.14, 0.14, sDir.z);
+		float cosT = clamp(dot(viewDir, sDir), -1.0, 1.0);
+		float mieTight = clamp(evalMiePhase(cosT, 0.72) * 0.45, 0.0, 1.0);
+		float mieBroad = clamp(evalMiePhase(cosT, 0.32) * 1.15, 0.0, 1.0);
+		float sunScatter = clamp((mieTight * 0.70 + mieBroad * 0.45) * sunVis, 0.0, 1.0);
 		gl_FragColor = vec4(distFog, heightMist, sunScatter, 1.0);
 	}
 	else

@@ -320,14 +320,16 @@ float evalPbrSpecular(vec3 N, vec3 V, vec3 L, float roughness, float metallic, f
 	vec3 H = normalize(L + V);
 	float ndoth = max(dot(N, H), 0.0);
 	float vdoth = max(dot(V, H), 0.0);
-	float a = clamp(roughness * roughness, 0.0004, 1.0);
+	float rSafe = clamp(roughness, 0.04, 1.0);
+	float a = clamp(rSafe * rSafe, 0.0016, 1.0);
 	float a2 = a * a;
 	float dDenom = ndoth * ndoth * (a2 - 1.0) + 1.0;
 	float D = a2 / max(PI * dDenom * dDenom, 0.0001);
-	float k = ((roughness + 1.0) * (roughness + 1.0)) * 0.125;
+	float k = ((rSafe + 1.0) * (rSafe + 1.0)) * 0.125;
 	float G = (ndotv / (ndotv * (1.0 - k) + k)) * (ndotl / (ndotl * (1.0 - k) + k));
 	float fres = f0 + (1.0 - f0) * pow(clamp(1.0 - vdoth, 0.0, 1.0), 5.0);
-	float brdf = (D * G * fres) / max(4.0 * ndotl * ndotv, 0.001);
+	float multiScatter = 1.0 + f0 * (rSafe * 0.55);
+	float brdf = ((D * G * fres) / max(4.0 * ndotl * ndotv, 0.001)) * multiScatter;
 	return clamp(brdf * ndotl, 0.0, 8.0);
 }
 
@@ -548,6 +550,8 @@ void main()
 			volumeOpacity = volumeShadowOpacity(vPosition, L, distance(vPosition, uLightPosition));
 		float combinedShadow = 1.0 - (1.0 - baseShadow) * (1.0 - volumeOpacity);
 		float shadowAmt = clamp(combinedShadow * uShadowDarkness, 0.0, 1.0);
+		if (uCelEnable > 0)
+			shadowAmt = smoothstep(0.5 - uCelSmooth * 0.35, 0.5 + uCelSmooth * 0.35, shadowAmt);
 		float volumeShadow = volumeOpacity * clamp(uShadowDarkness, 0.0, 1.0);
 		vec3 lightTint = uLightColor.rgb;
 		if (uBleedLight > 0.0 && ndotl < 0.25)
@@ -562,6 +566,11 @@ void main()
 		{
 			float effRough = (uUseNormalMap > 0 && uMaterialFormat > 0 || uPbrMatOverride.x >= 0.0) ? roughness : clamp(1.0 - clamp(uSpecularShininess / 64.0, 0.0, 0.92), 0.06, 0.95);
 			float specBrdf = evalPbrSpecular(N, V, L, effRough, metallic, f0);
+			if (uCelEnable > 0)
+			{
+				float celEdge = max(0.04, uCelSmooth * 0.25);
+				specBrdf = smoothstep(0.32 - celEdge, 0.32 + celEdge, specBrdf) * 1.15;
+			}
 			light += uLightColor.rgb * metalTint * uLightStrength * specBrdf * uSpecularStrength * att * (1.0 - shadowAmt);
 		}
 		

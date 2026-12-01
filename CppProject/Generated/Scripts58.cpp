@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Render/Displacement.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -89,6 +90,7 @@ namespace CppProject
 		render_set_uniform(/*"uPower"*/ STR(3098), global::_app->project_render_ssao_power);
 		render_set_uniform(/*"uBias"*/ STR(3139), global::_app->project_render_ssao_bias);
 		render_set_uniform_color(/*"uColor"*/ STR(3105), global::_app->project_render_ssao_color, IntType(1));
+		Tier1BindSsaoGtaoUniforms(self);
 	}
 	
 	void shader_high_ssr_set(ScopeAny self)
@@ -108,6 +110,7 @@ namespace CppProject
 		render_set_uniform(/*"uFar"*/ STR(3119), global::render_gbuf_far);
 		render_set_uniform(/*"uProjMatrix"*/ STR(3126), global::render_gbuf_proj_matrix);
 		render_set_uniform(/*"uProjMatrixInv"*/ STR(3127), matrix_inverse(global::render_gbuf_proj_matrix));
+		render_set_uniform(StringType("uViewMatrixInv"), matrix_inverse(global::render_gbuf_view_matrix));
 		if (global::render_camera != null_ && global::render_effects > 0 && idVar(global::render_camera, value).Value(e_value_CAM_SSR) > 0)
 		{
 			render_set_uniform_int(/*"uSteps"*/ STR(3129), idVar(global::render_camera, value).Value(e_value_CAM_SSR_STEPS));
@@ -129,6 +132,11 @@ namespace CppProject
 		
 		render_set_uniform_color(/*"uSkyColor"*/ STR(3233), global::_app->background_sky_color_final, IntType(1));
 		render_set_uniform_color(/*"uHorizonColor"*/ STR(3234), global::_app->background_fog_color_final, IntType(1));
+		{
+			VecType& sun = global::_app->background_sun_direction;
+			render_set_uniform_vec3(StringType("uSunDir"), sun.Real(X_), sun.Real(Y_), sun.Real(Z_));
+		}
+		Tier1BindSsrAtmoUniforms(self);
 	}
 	
 	void shader_high_tonemap_set()

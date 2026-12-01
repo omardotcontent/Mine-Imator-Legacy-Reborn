@@ -32,9 +32,30 @@ vec4 getColor(vec2 coord, float blur)
 	vec4 baseColor = texture2D(/* lod0 */gm_BaseTexture, coord);
 	vec3 lumCo = vec3(0.299, 0.587, 0.114);
 	float lum = dot(baseColor.rgb, lumCo);
-	float thresh = max((lum - uThreshold) * uGain, 0.0);
-	baseColor.rgb = baseColor.rgb + mix(vec3(0.0), baseColor.rgb, vec3(thresh * blur));
+	// Soft-compressed HDR bokeh highlight boost prevents clipped emissive squares
+	float rawBoost = max((lum - uThreshold) * uGain, 0.0);
+	float softBoost = (rawBoost / (1.0 + rawBoost * 0.35)) * blur;
+	baseColor.rgb = baseColor.rgb * (1.0 + softBoost);
 	return baseColor;
+}
+
+float sampleFringeChan(vec2 uv, vec2 spread, float fallbackVal, int ch)
+{
+	vec2 uv0 = clamp(uv, vec2(0.0), vec2(1.0));
+	vec2 uv1 = clamp(uv + spread, vec2(0.0), vec2(1.0));
+	vec2 uv2 = clamp(uv - spread, vec2(0.0), vec2(1.0));
+	float w0 = smoothstep(0.02, 0.25, getBlur(uv0)) * 2.0;
+	float w1 = smoothstep(0.02, 0.25, getBlur(uv1));
+	float w2 = smoothstep(0.02, 0.25, getBlur(uv2));
+	float wSum = w0 + w1 + w2;
+	if (wSum < 0.001)
+		return fallbackVal;
+	vec3 c0 = texture2D(/* lod0 */gm_BaseTexture, uv0).rgb;
+	vec3 c1 = texture2D(/* lod0 */gm_BaseTexture, uv1).rgb;
+	vec3 c2 = texture2D(/* lod0 */gm_BaseTexture, uv2).rgb;
+	vec3 avg = (c0 * w0 + c1 * w1 + c2 * w2) / wSum;
+	float val = (ch == 0) ? avg.r : ((ch == 1) ? avg.g : avg.b);
+	return mix(fallbackVal, val, clamp(wSum * 0.25, 0.0, 1.0));
 }
 
 void main()
@@ -86,7 +107,7 @@ void main()
 		float avgBlur = (weightStrength > 0.0001) ? (blur / weightStrength) : myBlur;
 		vec4 gathered = (colorDiv > 0.0001) ? (colorAdd / colorDiv) : centerTex;
 		
-		// Single decoupled chromatic fringe pass outside the 128-tap disk gather
+		// Blur-gated soft chromatic fringe pass (prevents sharp foreground bleed & double-image ghosting)
 		if (uFringe > 0 && myBlur > 0.001)
 		{
 			float fringeScale = clamp(avgBlur + myBlur, 0.0, 1.0) * 0.5;
@@ -94,10 +115,11 @@ void main()
 			vec2 rOff = vec2(cos(uFringeAngle.x), sin(uFringeAngle.x)) * (uFringeStrength.x * fringeSize);
 			vec2 gOff = vec2(cos(uFringeAngle.y), sin(uFringeAngle.y)) * (uFringeStrength.y * fringeSize);
 			vec2 bOff = vec2(cos(uFringeAngle.z), sin(uFringeAngle.z)) * (uFringeStrength.z * fringeSize);
-			float rFr = texture2D(/* lod0 */gm_BaseTexture, clamp(vTexCoord + rOff, vec2(0.0), vec2(1.0))).r;
-			float gFr = texture2D(/* lod0 */gm_BaseTexture, clamp(vTexCoord + gOff, vec2(0.0), vec2(1.0))).g;
-			float bFr = texture2D(/* lod0 */gm_BaseTexture, clamp(vTexCoord + bOff, vec2(0.0), vec2(1.0))).b;
-			gathered.rgb = mix(gathered.rgb, vec3(rFr, gFr, bFr), 0.35 * clamp(fringeScale, 0.0, 1.0));
+			vec2 softSpread = texelSize * (blurAmount * 0.28);
+			float rFr = sampleFringeChan(vTexCoord + rOff, vec2(softSpread.x, -softSpread.y), gathered.r, 0);
+			float gFr = sampleFringeChan(vTexCoord + gOff, vec2(softSpread.x,  softSpread.y), gathered.g, 1);
+			float bFr = sampleFringeChan(vTexCoord + bOff, vec2(-softSpread.x, softSpread.y), gathered.b, 2);
+			gathered.rgb = mix(gathered.rgb, vec3(rFr, gFr, bFr), 0.38 * clamp(fringeScale, 0.0, 1.0));
 		}
 		
 		gl_FragColor = vec4(gathered.rgb, centerTex.a);
