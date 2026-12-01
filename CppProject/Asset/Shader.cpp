@@ -85,6 +85,13 @@ namespace CppProject
 		Load();
 	}
 
+	Shader::Shader(VulkanPrepTag, QString name, VertexFormat format, BoolType useBatching) : Asset(ID_Shader)
+	{
+		this->name = name;
+		this->vertexFormat = format;
+		this->useBatching = useBatching;
+	}
+
 	void Shader::Init()
 	{
 		if (VK_ACTIVE)
@@ -121,7 +128,7 @@ namespace CppProject
 	#endif
 	}
 
-	void Shader::Load(BoolType useCache)
+	bool Shader::ReadShaderSources(QString& outVsCode, QString& outFsCode)
 	{
 		vsName = "/Shaders/" + name + ".vsh";
 		fsName = "/Shaders/" + name + ".fsh";
@@ -134,6 +141,64 @@ namespace CppProject
 		fsName = ":" + fsName;
 	#endif
 
+		// Vertex shader
+		QFile vsFile(vsName);
+		if (!vsFile.open(QFile::ReadOnly | QFile::Text))
+		{
+			WARNING("Shader: " + vsName + " not found");
+			return false;
+		}
+
+		// Fragment shader
+		QFile fsFile(fsName);
+		if (!fsFile.open(QFile::ReadOnly | QFile::Text))
+		{
+			WARNING("Shader: " + fsName + " not found");
+			return false;
+		}
+
+		// Read code
+		outVsCode = QTextStream(&vsFile).readAll();
+		outFsCode = QTextStream(&fsFile).readAll();
+
+		// Expand shared fragment code before the D3D, OpenGL, and Vulkan uniform parsers run.
+		fragmentIncludes.clear();
+		static const QRegularExpression includePattern(R"shader((?m)^#include "([a-zA-Z0-9_]+\.glsl)"[ \t]*$)shader");
+		IntType includeOffset = 0;
+		while (true)
+		{
+			const QRegularExpressionMatch match = includePattern.match(outFsCode, includeOffset);
+			if (!match.hasMatch())
+				break;
+			QString includePath = fsName.left(fsName.lastIndexOf('/') + 1) + match.captured(1);
+			QFile includeFile(includePath);
+			if (!includeFile.open(QFile::ReadOnly | QFile::Text))
+			{
+				WARNING("Shader include: " + includePath + " not found");
+				return false;
+			}
+			fragmentIncludes.append(includePath);
+			QString code = QTextStream(&includeFile).readAll();
+			outFsCode.replace(match.capturedStart(), match.capturedLength(), code);
+			includeOffset = match.capturedStart() + code.size();
+		}
+
+		// Find vertex format
+		if (vertexFormat == UNKNOWN)
+		{
+			if (outVsCode.contains("in_Normal"))
+			{
+				useBatching = true;
+				vertexFormat = VERTEX_BUFFER;
+			}
+			else
+				vertexFormat = PRIMITIVE;
+		}
+		return true;
+	}
+
+	void Shader::Load(BoolType useCache)
+	{
 		// Reset shader
 		if (vkVertModule)
 		{
@@ -162,59 +227,9 @@ namespace CppProject
 			matrixState[m] = MatrixState();
 		numOutputs = 0;
 
-		// Vertex shader
-		QFile vsFile(vsName);
-		if (!vsFile.open(QFile::ReadOnly | QFile::Text))
-		{
-			WARNING("Shader: " + vsName + " not found");
+		QString vsCode, fsCode;
+		if (!ReadShaderSources(vsCode, fsCode))
 			return;
-		}
-
-		// Fragment shader
-		QFile fsFile(fsName);
-		if (!fsFile.open(QFile::ReadOnly | QFile::Text))
-		{
-			WARNING("Shader: " + fsName + " not found");
-			return;
-		}
-
-		// Read code
-		QString vsCode = QTextStream(&vsFile).readAll();
-		QString fsCode = QTextStream(&fsFile).readAll();
-
-		// Expand shared fragment code before the D3D and OpenGL uniform parsers run.
-		fragmentIncludes.clear();
-		static const QRegularExpression includePattern(R"shader((?m)^#include "([a-zA-Z0-9_]+\.glsl)"[ \t]*$)shader");
-		IntType includeOffset = 0;
-		while (true)
-		{
-			const QRegularExpressionMatch match = includePattern.match(fsCode, includeOffset);
-			if (!match.hasMatch())
-				break;
-			QString includePath = fsName.left(fsName.lastIndexOf('/') + 1) + match.captured(1);
-			QFile includeFile(includePath);
-			if (!includeFile.open(QFile::ReadOnly | QFile::Text))
-			{
-				WARNING("Shader include: " + includePath + " not found");
-				return;
-			}
-			fragmentIncludes.append(includePath);
-			QString code = QTextStream(&includeFile).readAll();
-			fsCode.replace(match.capturedStart(), match.capturedLength(), code);
-			includeOffset = match.capturedStart() + code.size();
-		}
-
-		// Find vertex format
-		if (vertexFormat == UNKNOWN)
-		{
-			if (vsCode.contains("in_Normal"))
-			{
-				useBatching = true;
-				vertexFormat = VERTEX_BUFFER;
-			}
-			else
-				vertexFormat = PRIMITIVE;
-		}
 
 		// Parse GLES code to HLSL/GLSL depending on API used
 		LoadCode(vsCode, fsCode, useCache);

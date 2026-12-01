@@ -35,9 +35,20 @@ namespace CppProject
 
 		// Loads the vertex & fragment shader from filesystem or memory.
 		void Load(BoolType useCache = true);
+		bool ReadShaderSources(QString& outVsCode, QString& outFsCode);
 		void LoadCode(QString vsCode, QString fsCode, BoolType useCache);
 		void LoadCodeVulkan(QString vsCode, QString fsCode, BoolType useCache);
+		bool CompileVulkanSpv(QString vsCode, QString fsCode, BoolType useCache, bool preparePackaged, QByteArray* outVsSpv, QByteArray* outFsSpv);
 		void LoadCodeCommon(QString& code);
+
+		// Precompiles all engine shaders to packaged Vulkan SPIR-V cache (Data/ShaderCache/Vulkan/).
+		static bool PrepareAllVulkanShaderCache();
+
+	private:
+		struct VulkanPrepTag {};
+		Shader(VulkanPrepTag, QString name, VertexFormat format, BoolType useBatching);
+
+	public:
 
 		// Returns whether the shader is successfully loaded.
 		BoolType IsLoaded() const;

@@ -88,6 +88,7 @@ namespace CppProject
 		QBasicTimer stepTimer;
 		bool checkStartup = false;
 		bool prepareShaderCache = false;
+		bool prepareVulkanShaderCache = false;
 		int startupCheckResult = -1;
 		QString pendingCliProject;
 		BoolType blocked = false;

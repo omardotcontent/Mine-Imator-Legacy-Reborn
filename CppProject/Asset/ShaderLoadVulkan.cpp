@@ -80,6 +80,7 @@ namespace CppProject
 				QStringList candidates;
 			#if OS_WINDOWS
 				candidates << (appDir + "/Data/shaderc_shared.dll")
+					<< (appDir + "/shaderc_shared.dll")
 					<< "Data/shaderc_shared.dll"
 					<< "shaderc_shared.dll"
 					<< "shaderc.dll";
@@ -195,43 +196,72 @@ namespace CppProject
 			return s_loader;
 		}
 
-		QByteArray CompileStageSpv(const QString& shaderName, const QString& glslSource, bool isVertex, BoolType useCache)
+		bool IsValidSpv(const QByteArray& bytes)
+		{
+			return bytes.size() >= 16 &&
+				(uchar)bytes[0] == 0x03 && (uchar)bytes[1] == 0x02 &&
+				(uchar)bytes[2] == 0x23 && (uchar)bytes[3] == 0x07;
+		}
+
+		QByteArray TryReadSpvCache(const QString& path)
+		{
+			QFile file(path);
+			if (!file.exists() || !file.open(QFile::ReadOnly))
+				return {};
+			QByteArray cached = file.readAll();
+			return IsValidSpv(cached) ? cached : QByteArray();
+		}
+
+		QByteArray CompileStageSpv(const QString& shaderName, const QString& glslSource, bool isVertex, BoolType useCache, bool preparePackaged)
 		{
 			QString stageTag = shaderName + (isVertex ? ".vert" : ".frag");
-			QString cacheDir = user_directory_get() + "ShaderCache/Vulkan/";
-			QString cachePath;
+			QString packagedDir = QCoreApplication::applicationDirPath() + "/Data/ShaderCache/Vulkan/";
+			QString userDir = user_directory_get() + "ShaderCache/Vulkan/";
 
-			if (useCache)
+			QByteArray hashInput = QByteArray("vk_spv_v1\n") + stageTag.toUtf8() + QByteArray("\n") + glslSource.toUtf8();
+			QString hex = QString::fromLatin1(QCryptographicHash::hash(hashInput, QCryptographicHash::Sha256).toHex());
+			QString fileName = hex + ".spv";
+
+			if (preparePackaged)
 			{
-				QByteArray hashInput = QByteArray("vk_spv_v1\n") + stageTag.toUtf8() + QByteArray("\n") + glslSource.toUtf8();
-				QString hex = QString::fromLatin1(QCryptographicHash::hash(hashInput, QCryptographicHash::Sha256).toHex());
-				cachePath = cacheDir + hex + ".spv";
+				QByteArray cached = TryReadSpvCache(packagedDir + fileName);
+				if (!cached.isEmpty())
+					return cached;
+			}
+			else if (useCache)
+			{
+				// Prefer precompiled packaged SPIR-V (works with zero shaderc runtime cost)
+				QByteArray cached = TryReadSpvCache(packagedDir + fileName);
+				if (!cached.isEmpty())
+					return cached;
 
-				QFile cacheFile(cachePath);
-				if (cacheFile.exists() && cacheFile.open(QFile::ReadOnly))
+				if (!App->checkStartup)
 				{
-					QByteArray cached = cacheFile.readAll();
-					if (cached.size() >= 16)
+					cached = TryReadSpvCache(userDir + fileName);
+					if (!cached.isEmpty())
 						return cached;
 				}
 			}
 
+			DEBUG("Compiling Vulkan shader: " + shaderName + " (" + (isVertex ? "vert" : "frag") + ")");
 			QString errMsg;
 			QByteArray spv = GetShaderc().Compile(stageTag, glslSource, isVertex, &errMsg);
-			if (spv.isEmpty())
+			if (!IsValidSpv(spv))
 			{
 				WARNING("Loading " + shaderName + " Vulkan " + (isVertex ? "vertex" : "fragment") + " shader failed\n" + errMsg);
 				return {};
 			}
 
-			if (useCache && !cachePath.isEmpty())
+			if (preparePackaged || (useCache && !App->checkStartup))
 			{
-				QDir().mkpath(cacheDir);
-				QSaveFile out(cachePath);
-				if (out.open(QFile::WriteOnly))
+				const QString& targetDir = preparePackaged ? packagedDir : userDir;
+				QDir().mkpath(targetDir);
+				QSaveFile out(targetDir + fileName);
+				const bool saved = out.open(QFile::WriteOnly) && out.write(spv) == spv.size() && out.commit();
+				if (!saved && preparePackaged)
 				{
-					out.write(spv);
-					out.commit();
+					WARNING("Could not write packaged Vulkan shader cache: " + targetDir + fileName);
+					return {};
 				}
 			}
 
@@ -239,19 +269,8 @@ namespace CppProject
 		}
 	}
 
-	void Shader::LoadCodeVulkan(QString vsCode, QString fsCode, BoolType useCache)
+	bool Shader::CompileVulkanSpv(QString vsCode, QString fsCode, BoolType useCache, bool preparePackaged, QByteArray* outVsSpv, QByteArray* outFsSpv)
 	{
-		if (vkVertModule)
-		{
-			VulkanContext::DestroyShaderModule(vkVertModule);
-			vkVertModule = nullptr;
-		}
-		if (vkFragModule)
-		{
-			VulkanContext::DestroyShaderModule(vkFragModule);
-			vkFragModule = nullptr;
-		}
-
 		vsCode.replace("\r", "");
 		fsCode.replace("\r", "");
 
@@ -567,9 +586,31 @@ namespace CppProject
 		QString finalFs = preamble + fsCode;
 
 		// Compile GLSL -> SPIR-V (with SHA-256 disk cache)
-		QByteArray vsSpv = CompileStageSpv(name, finalVs, true, useCache);
-		QByteArray fsSpv = CompileStageSpv(name, finalFs, false, useCache);
+		QByteArray vsSpv = CompileStageSpv(name, finalVs, true, useCache, preparePackaged);
+		QByteArray fsSpv = CompileStageSpv(name, finalFs, false, useCache, preparePackaged);
 		if (vsSpv.isEmpty() || fsSpv.isEmpty())
+			return false;
+
+		if (outVsSpv) *outVsSpv = vsSpv;
+		if (outFsSpv) *outFsSpv = fsSpv;
+		return true;
+	}
+
+	void Shader::LoadCodeVulkan(QString vsCode, QString fsCode, BoolType useCache)
+	{
+		if (vkVertModule)
+		{
+			VulkanContext::DestroyShaderModule(vkVertModule);
+			vkVertModule = nullptr;
+		}
+		if (vkFragModule)
+		{
+			VulkanContext::DestroyShaderModule(vkFragModule);
+			vkFragModule = nullptr;
+		}
+
+		QByteArray vsSpv, fsSpv;
+		if (!CompileVulkanSpv(vsCode, fsCode, useCache, false, &vsSpv, &fsSpv))
 			return;
 
 		void* vsMod = VulkanContext::CreateShaderModule(vsSpv.constData(), (size_t)vsSpv.size());
@@ -589,5 +630,109 @@ namespace CppProject
 		staticBufferData = new char[staticBufferSize]();
 		if (useBatching && batchBufferSize > 0)
 			batchBufferData = new char[batchBufferSize]();
+	}
+
+	bool Shader::PrepareAllVulkanShaderCache()
+	{
+		struct ScopedVulkanBackend
+		{
+			IntType prev;
+			ScopedVulkanBackend() : prev(renderer_backend_get_active()) { renderer_backend_set_active(e_gfx_VULKAN); }
+			~ScopedVulkanBackend() { renderer_backend_set_active(prev); }
+		} scopedVk;
+
+		QString packagedDir = QCoreApplication::applicationDirPath() + "/Data/ShaderCache/Vulkan";
+		if (!QDir().mkpath(packagedDir))
+		{
+			WARNING("Could not create packaged Vulkan shader cache directory: " + packagedDir);
+			return false;
+		}
+
+		struct ShaderSpec
+		{
+			QString name;
+			VertexFormat format;
+			BoolType batching;
+		};
+		QVector<ShaderSpec> specs;
+		QSet<QString> seen;
+
+		auto addSpec = [&](const QString& sName, VertexFormat fmt, BoolType batch)
+		{
+			QString key = sName + "|" + NumStr((IntType)fmt) + "|" + (batch ? "1" : "0");
+			if (seen.contains(key))
+				return;
+			seen.insert(key);
+			specs.append({ sName, fmt, batch });
+		};
+
+		if (!allShaders.isEmpty())
+		{
+			for (const Shader* sh : allShaders)
+				if (sh)
+					addSpec(sh->name, sh->vertexFormat, sh->useBatching);
+		}
+		else
+		{
+			// Headless enumeration of all bundled shaders
+			QString shaderDir =
+			#if DEBUG_MODE
+				QString(ASSETS_DIR "/Shaders");
+			#else
+				QString(":/Shaders");
+			#endif
+			QDir dir(shaderDir);
+			const QStringList vshFiles = dir.entryList(QStringList() << "*.vsh", QDir::Files, QDir::Name);
+			for (const QString& file : vshFiles)
+			{
+				QString base = file.left(file.size() - 4);
+				if (base == "primitive" || base == "world_checker")
+					addSpec(base, PRIMITIVE, false);
+				else if (base == "world_preview")
+					addSpec(base, WORLD, false);
+				else if (base == "world_box" || base == "world_box_resize" || base == "world_player")
+					addSpec(base, VERTEX_BUFFER, true);
+				else
+					addSpec(base, UNKNOWN, false);
+			}
+		}
+
+		// Always ensure World Importer preview shaders are cached too (created lazily on demand)
+		addSpec("primitive", PRIMITIVE, false);
+		addSpec("world_checker", PRIMITIVE, false);
+		addSpec("world_preview", WORLD, false);
+		addSpec("world_box", VERTEX_BUFFER, true);
+		addSpec("world_box_resize", VERTEX_BUFFER, true);
+		addSpec("world_player", VERTEX_BUFFER, true);
+
+		if (specs.isEmpty())
+		{
+			WARNING("No shaders found for Vulkan SPIR-V cache preparation");
+			return false;
+		}
+
+		IntType okCount = 0;
+		IntType failCount = 0;
+		for (const ShaderSpec& spec : specs)
+		{
+			Shader tmp(VulkanPrepTag{}, spec.name, spec.format, spec.batching);
+			QString vsCode, fsCode;
+			if (!tmp.ReadShaderSources(vsCode, fsCode))
+			{
+				WARNING("Vulkan shader cache prep: failed reading sources for " + spec.name);
+				failCount++;
+				continue;
+			}
+			if (!tmp.CompileVulkanSpv(vsCode, fsCode, true, true, nullptr, nullptr))
+			{
+				WARNING("Vulkan shader cache prep failed: " + spec.name);
+				failCount++;
+				continue;
+			}
+			okCount++;
+		}
+
+		DEBUG("Prepared Vulkan SPIR-V shader cache: " + NumStr(okCount) + "/" + NumStr(specs.size()) + " shaders");
+		return failCount == 0 && okCount > 0;
 	}
 }

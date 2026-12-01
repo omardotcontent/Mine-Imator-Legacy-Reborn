@@ -72,6 +72,7 @@ namespace CppProject
 			QApplication::setApplicationDisplayName(APP_DISPLAY_NAME);
 			QApplication::setDesktopFileName("mine-imator-legacy-reborn");
 			checkStartup = QCoreApplication::arguments().contains("--check-startup");
+			prepareVulkanShaderCache = QCoreApplication::arguments().contains("--prepare-vulkan-shader-cache");
 			for (int ai = 1; ai < QCoreApplication::arguments().size(); ai++)
 			{
 				const QString arg = QCoreApplication::arguments().at(ai);
@@ -206,6 +207,15 @@ namespace CppProject
 			for (int k = Qt::Key_0; k <= Qt::Key_9; k++)
 				keyMap[k] = k;
 
+			if (prepareVulkanShaderCache)
+			{
+				const bool ok = Shader::PrepareAllVulkanShaderCache();
+				if (ok)
+					DEBUG("Packaged Vulkan shader cache prepared");
+				startupCheckResult = ok ? 0 : 1;
+				return;
+			}
+
 		#if API_D3D11
 			// Initialize Direct3D graphics
 			if (prepareShaderCache && !QDir().mkpath(QCoreApplication::applicationDirPath() + "/Data/ShaderCache"))
@@ -229,6 +239,12 @@ namespace CppProject
 				}
 				if (prepareShaderCache)
 				{
+					if (!Shader::PrepareAllVulkanShaderCache())
+					{
+						WARNING("Vulkan SPIR-V shader cache preparation failed");
+						startupCheckResult = 1;
+						return;
+					}
 					DEBUG("Packaged shader cache prepared");
 					startupCheckResult = 0;
 					return;
@@ -282,7 +298,7 @@ namespace CppProject
 		catch (const QString& ex)
 		{
 			graphicsLoading.reset();
-			if (checkStartup || prepareShaderCache)
+			if (checkStartup || prepareShaderCache || prepareVulkanShaderCache)
 			{
 				startupCheckResult = 1;
 				return;

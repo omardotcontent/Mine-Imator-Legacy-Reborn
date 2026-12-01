@@ -335,6 +335,23 @@ jobs:
           $ffmpegRoot = (Get-ChildItem -Path $ffmpegDir -Directory | Select-Object -First 1).FullName
           echo "FFMPEG_DIR=$ffmpegRoot" >> $env:GITHUB_ENV
 
+      - name: Install Vulkan SDK (shaderc)
+        shell: pwsh
+        run: |
+          $vkInstaller = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
+          $vkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          curl.exe -L -f --retry 3 --retry-delay 5 -o $vkInstaller "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Vulkan SDK download failed' }
+          $proc = Start-Process -FilePath $vkInstaller `
+            -ArgumentList @('--root', $vkRoot, '--accept-licenses', '--default-answer', '--confirm-command', 'install') `
+            -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Vulkan SDK silent install failed with exit code $($proc.ExitCode)" }
+          $shadercDll = Join-Path $vkRoot 'Bin\shaderc_shared.dll'
+          if (-not (Test-Path -LiteralPath $shadercDll)) {
+            throw "shaderc_shared.dll not found under $vkRoot\Bin"
+          }
+          echo "VULKAN_SDK_ROOT=$vkRoot" >> $env:GITHUB_ENV
+
       - name: Configure CMake
         shell: pwsh
         run: |
@@ -363,8 +380,9 @@ jobs:
           }
           Copy-Item -Recurse 'GmProject/datafiles/Data' "$dist/Data"
           Copy-Item -Recurse 'GmProject/datafiles/Particles' "$dist/Particles"
+          Copy-Item "$env:VULKAN_SDK_ROOT/Bin/shaderc_shared.dll" "$dist/Data/shaderc_shared.dll"
 
-      - name: Prepare Windows shader cache
+      - name: Prepare Windows shader cache (D3D11 + Vulkan SPIR-V)
         shell: pwsh
         run: |
           $dist = (Resolve-Path 'dist/Mine-imator-Legacy-Reborn').Path
@@ -376,9 +394,14 @@ jobs:
             if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 }
             throw 'Windows shader preparation timed out'
           }
-          if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $log) -or -not (Select-String -Quiet -LiteralPath $log 'Packaged shader cache prepared')) {
-            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 }
+          if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $log) -or -not (Select-String -Quiet -LiteralPath $log 'Packaged shader cache prepared') -or -not (Select-String -Quiet -LiteralPath $log 'Prepared Vulkan SPIR-V shader cache:')) {
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 }
             throw "Windows shader preparation failed with exit code $($process.ExitCode)"
+          }
+          $vkSpvCount = (Get-ChildItem -Path (Join-Path $dist 'Data/ShaderCache/Vulkan') -Filter '*.spv' -ErrorAction SilentlyContinue).Count
+          Write-Host "Prepared $vkSpvCount precompiled Vulkan SPIR-V shader stages."
+          if ($vkSpvCount -lt 100) {
+            throw "Expected >= 100 precompiled Vulkan .spv files, found $vkSpvCount"
           }
           Remove-Item -LiteralPath $log
 
@@ -405,7 +428,23 @@ jobs:
           }
           if (Select-String -Quiet -LiteralPath $log 'Compiling Direct3D shader:') {
             Select-String -LiteralPath $log 'Compiling Direct3D shader:'
-            throw 'The packaged app compiled shaders during startup'
+            throw 'The packaged app compiled Direct3D shaders during startup'
+          }
+          # Verify packaged Vulkan SPIR-V cache hits with 0 shader compilations
+          $vkProc = Start-Process (Join-Path $dist 'Mine-imator-Legacy-Reborn.exe') `
+            -ArgumentList '--prepare-vulkan-shader-cache' -WorkingDirectory $dist -WindowStyle Hidden -PassThru
+          if (-not $vkProc.WaitForExit(120000)) {
+            Stop-Process -Id $vkProc.Id
+            if (Test-Path $log) { Get-Content $log -Tail 50 }
+            throw 'Windows Vulkan cache check timed out'
+          }
+          if ($vkProc.ExitCode -ne 0 -or -not (Select-String -Quiet -LiteralPath $log 'Packaged Vulkan shader cache prepared')) {
+            if (Test-Path $log) { Get-Content $log -Tail 50 }
+            throw "Windows Vulkan cache check failed with exit code $($vkProc.ExitCode)"
+          }
+          if (Select-String -Quiet -LiteralPath $log 'Compiling Vulkan shader:') {
+            Select-String -LiteralPath $log 'Compiling Vulkan shader:'
+            throw 'The packaged app recompiled Vulkan shaders instead of using Data/ShaderCache/Vulkan'
           }
 
       - name: Create Portable ZIP
