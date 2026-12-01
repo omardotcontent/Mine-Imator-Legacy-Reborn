@@ -45,9 +45,16 @@ namespace CppProject
 				continue;
 			}
 
-			QString fileName = dst + sb.name;
+			QString relName = QDir::cleanPath(QString::fromUtf8(sb.name));
+			if (relName.isEmpty() || relName == "." || relName.startsWith("..") || QDir::isAbsolutePath(relName))
+			{
+				WARNING("Skipping unsafe zip entry: " + QString::fromUtf8(sb.name));
+				numFiles--;
+				continue;
+			}
+			QString fileName = QDir(dst).filePath(relName);
 			QFileInfo info(fileName);
-			if (fileName.endsWith("/")) // Skip directories
+			if (QString::fromUtf8(sb.name).endsWith("/")) // Skip directories
 			{
 				numFiles--;
 				continue;
@@ -60,22 +67,28 @@ namespace CppProject
 
 			// Open destination file for writing
 			struct zip_file* zf = zip_fopen_index(za, i, 0);
+			if (!zf)
+			{
+				WARNING("Could not open zip entry " + QString(sb.name));
+				continue;
+			}
 			QFile file(fileName);
 			AddPerms(file);
 
-			if (!zf || !file.open(QFile::WriteOnly))
+			if (!file.open(QFile::WriteOnly))
 			{
 				WARNING("Could not extract file " + QString(sb.name) + ": " + file.errorString());
+				zip_fclose(zf);
 				continue;
 			}
 
-			int sum = 0;
+			int64_t sum = 0;
 			bool readErr = false;
-			while (sum != sb.size)
+			while (sum < (int64_t)sb.size)
 			{
 				char buf[1024];
 				int readNum = zip_fread(zf, buf, sizeof(buf));
-				if (readNum < 0)
+				if (readNum <= 0)
 				{
 					WARNING("Could not extract file " + StringType(sb.name));
 					readErr = true;
@@ -155,7 +168,7 @@ namespace CppProject
 		{
 			AddPerms(dstFile);
 			if (!dstFile.remove(dst))
-				WARNING("Could not delete file " + dst.QStr() + ": " + srcFile.errorString());
+				WARNING("Could not delete file " + dst.QStr() + ": " + dstFile.errorString());
 		}
 
 		AddPerms(srcFile);

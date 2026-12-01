@@ -996,20 +996,45 @@ namespace CppProject
 	
 	RealType tab_frame_editor_bend(ScopeAny self)
 	{
-		if (idVar(global::tl_edit, model_part) == null_ || idInt(idVar(global::tl_edit, model_part), bend_part) == null_ || !idArr(global::tl_edit, value_type).Value(e_value_type_TRANSFORM_BEND))
+		extern BoolType tl_ext_supports_custom_bend_selector(IntType tlId);
+		extern IntType tl_ext_get_custom_bend_bone(IntType parentTl);
+		extern void tab_frame_editor_custom_bend_selector(ScopeAny self);
+		const BoolType hasNativeBend = (idVar(global::tl_edit, model_part) != null_ && idInt(idVar(global::tl_edit, model_part), bend_part) != null_ && idArr(global::tl_edit, value_type).Value(e_value_type_TRANSFORM_BEND));
+		const BoolType canCustomBend = (!hasNativeBend && (tl_ext_supports_custom_bend_selector(global::tl_edit) || tl_ext_get_custom_bend_bone(global::tl_edit) != null_));
+		const BoolType hasCustomBend = (canCustomBend && tl_ext_get_custom_bend_bone(global::tl_edit) != null_);
+		if (!hasNativeBend && !canCustomBend)
 			return IntType(0);
-		sInt(context_menu_group_temp) = e_context_group_BEND;
-		tab_frame_editor_buttons(self);
-		draw_label(self, { text_get({ /*"frameeditorbend"*/ STR(3349) }), sVar(dx), sVar(dy) + IntType(12), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
-		sVar(dy) += IntType(26);
+		if (canCustomBend)
+		{
+			if (!hasCustomBend)
+			{
+				tab_frame_editor_custom_bend_selector(self);
+				return IntType(0);
+			}
+			sInt(context_menu_group_temp) = e_context_group_BEND;
+			tab_frame_editor_buttons(self);
+			draw_label(self, { text_get({ /*"frameeditorbend"*/ STR(3349) }), sVar(dx), sVar(dy) + IntType(12), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
+			sVar(dy) += IntType(26);
+			tab_frame_editor_custom_bend_selector(self);
+		}
+		else
+		{
+			sInt(context_menu_group_temp) = e_context_group_BEND;
+			tab_frame_editor_buttons(self);
+			draw_label(self, { text_get({ /*"frameeditorbend"*/ STR(3349) }), sVar(dx), sVar(dy) + IntType(12), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
+			sVar(dy) += IntType(26);
+		}
 		RealType snapval = ((sReal(dragger_snap) > 0) ? sReal(setting_snap_size_rotation) : 0.1);
-		VecType def = idVec(idVar(global::tl_edit, model_part), bend_default_angle);
+		VecType def = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_default_angle) : vec3(IntType(0));
+		VecType bendAxis = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_axis) : vec3(IntType(1));
+		VecType bendMin = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_direction_min) : vec3(-IntType(180));
+		VecType bendMax = hasNativeBend ? idVec(idVar(global::tl_edit, model_part), bend_direction_max) : vec3(IntType(180));
 		ArrType axis, axisname, wheelx, color;
 		VarType axislen;
 		IntType wheel;
 		axislen = IntType(0);
 		for (IntType i = X_; i <= Z_; i++)
-			axislen += (idVec(idVar(global::tl_edit, model_part), bend_axis).Real(i));
+			axislen += (bendAxis.Real(i));
 		if (!(sReal(setting_z_is_up) > 0))
 			axis = ArrType::From({ X_, Z_, Y_ });
 		else
@@ -1034,10 +1059,10 @@ namespace CppProject
 				for (IntType i = IntType(0); i < IntType(3); i++)
 				{
 					global::axis_edit = axis.Value(i);
-					if (!idVec(idVar(global::tl_edit, model_part), bend_axis).Real(global::axis_edit))
+					if (!bendAxis.Real(global::axis_edit))
 						continue;
 					tab_control_meter(self);
-					draw_meter(self, /*"frameeditorbend"*/ STR(3349) + axisname.Value(i), sVar(dx), sVar(dy), sVar(dw), idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X + global::axis_edit), idVec(idVar(global::tl_edit, model_part), bend_direction_min).Real(global::axis_edit), idVec(idVar(global::tl_edit, model_part), bend_direction_max).Real(global::axis_edit), def.Real(X_ + global::axis_edit), snapval, ObjType(obj_category, idInt(sVar(tab), transform))->tbx_bend.Value(i), ID_action_tl_frame_bend_angle);
+					draw_meter(self, /*"frameeditorbend"*/ STR(3349) + axisname.Value(i), sVar(dx), sVar(dy), sVar(dw), idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X + global::axis_edit), bendMin.Real(global::axis_edit), bendMax.Real(global::axis_edit), def.Real(X_ + global::axis_edit), snapval, ObjType(obj_category, idInt(sVar(tab), transform))->tbx_bend.Value(i), ID_action_tl_frame_bend_angle);
 					tab_next(self);
 				}
 			}
@@ -1049,9 +1074,9 @@ namespace CppProject
 					for (IntType i = IntType(0); i < IntType(3); i++)
 					{
 						global::axis_edit = axis.Value(i);
-						if (!idVec(idVar(global::tl_edit, model_part), bend_axis).Real(global::axis_edit))
+						if (!bendAxis.Real(global::axis_edit))
 							continue;
-						draw_wheel(self, /*"frameeditorbendwheel"*/ STR(3350) + axisname.Value(i), wheelx.Value(wheel), sVar(dy) + IntType(24), color.Value(global::axis_edit), idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X + global::axis_edit), idVec(idVar(global::tl_edit, model_part), bend_direction_min).Real(global::axis_edit), idVec(idVar(global::tl_edit, model_part), bend_direction_max).Real(global::axis_edit), def.Real(X_ + global::axis_edit), snapval, ObjType(obj_category, idInt(sVar(tab), transform))->tbx_bend.Value(i), ID_action_tl_frame_bend_angle);
+						draw_wheel(self, /*"frameeditorbendwheel"*/ STR(3350) + axisname.Value(i), wheelx.Value(wheel), sVar(dy) + IntType(24), color.Value(global::axis_edit), idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X + global::axis_edit), bendMin.Real(global::axis_edit), bendMax.Real(global::axis_edit), def.Real(X_ + global::axis_edit), snapval, ObjType(obj_category, idInt(sVar(tab), transform))->tbx_bend.Value(i), ID_action_tl_frame_bend_angle);
 						wheel++;
 					}
 					tab_next(self);
@@ -1059,9 +1084,9 @@ namespace CppProject
 				for (IntType i = IntType(0); i < IntType(3); i++)
 				{
 					global::axis_edit = axis.Value(i);
-					if (!idVec(idVar(global::tl_edit, model_part), bend_axis).Real(global::axis_edit))
+					if (!bendAxis.Real(global::axis_edit))
 						continue;
-					textfield_group_add(self, { /*"frameeditorbend"*/ STR(3349) + axisname.Value(i), idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X + global::axis_edit), def.Real(X_ + global::axis_edit), ID_action_tl_frame_bend_angle, global::axis_edit, ObjType(obj_category, idInt(sVar(tab), transform))->tbx_bend.Value(global::axis_edit), null_, 0.1, idVec(idVar(global::tl_edit, model_part), bend_direction_min).Real(global::axis_edit), idVec(idVar(global::tl_edit, model_part), bend_direction_max).Real(global::axis_edit) });
+					textfield_group_add(self, { /*"frameeditorbend"*/ STR(3349) + axisname.Value(i), idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X + global::axis_edit), def.Real(X_ + global::axis_edit), ID_action_tl_frame_bend_angle, global::axis_edit, ObjType(obj_category, idInt(sVar(tab), transform))->tbx_bend.Value(global::axis_edit), null_, 0.1, bendMin.Real(global::axis_edit), bendMax.Real(global::axis_edit) });
 				}
 				tab_control_textfield_group(self);
 				draw_textfield_group(self, /*"frameeditorbend"*/ STR(3349), (axislen == IntType(1)) ? VarType(floor(sVar(dx) + (RealType)sVar(dw) / 2.0 - dragger_width / 2.0)) : sVar(dx), sVar(dy), (axislen == IntType(1)) ? VarType(dragger_width) : sVar(dw), 0.1, IntType(0), IntType(0), snapval, false, true, IntType(2));

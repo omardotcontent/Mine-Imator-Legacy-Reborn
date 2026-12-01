@@ -18,8 +18,17 @@ uniform float uCloudFogScatter; // static
 uniform vec4 uCloudFogScatterColor; // static
 uniform int uCloudSteps; // static
 uniform int uCloudLightSteps; // static
+uniform vec4 uCloudVolLight; // static (sunIntensity, silverLining, silverSpread, ambient)
+uniform vec4 uCloudVolLight2; // static (undersideDarkness, nightBrightness, maxDistMult, horizonFade)
 
 #include "sky_cloud_medium.glsl"
+
+float skyCloudHgPhase(float cosTheta, float g)
+{
+	float g2 = g * g;
+	float denom = max(0.001, 1.0 + g2 - 2.0 * g * cosTheta);
+	return (1.0 - g2) / (4.0 * 3.14159265 * pow(denom, 1.5));
+}
 
 void main()
 {
@@ -44,15 +53,22 @@ void main()
 	if (!skyCloudRayInterval(origin, direction, limit, start, end))
 		discard;
 
-	float stepLength = (end - start) / float(uCloudSteps);
+	float maxSpan = max(3200.0, uCloudThickness * 40.0) * max(0.25, uCloudVolLight2.z);
+	end = min(end, start + maxSpan);
+
+	float stepLength = (end - start) / float(max(1, uCloudSteps));
 	float transmission = 1.0;
 	vec3 scattered = vec3(0.0);
 	float daylight = smoothstep(0.05, 0.22, uCloudSunDir.z);
-	float silverLining = pow(max(0.0, dot(direction, uCloudSunDir)), 6.0);
+	float cosSun = dot(direction, uCloudSunDir);
+	float hgG = mix(0.86, 0.25, clamp(uCloudVolLight.z, 0.05, 1.0));
+	float hgLobe = clamp(skyCloudHgPhase(cosSun, hgG) * 1.4, 0.0, 6.0);
+	float silver = hgLobe * max(0.0, uCloudVolLight.y);
 	vec2 pixel = floor(vTexCoord * uScreenSize);
 	float jitter = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 	jitter = mix(0.5, jitter, smoothstep(3.0, 18.0, stepLength));
-	for (int i = 0; i < 48; ++i)
+	float horizonStart = clamp(uCloudVolLight2.w, 0.20, 0.98);
+	for (int i = 0; i < 96; i++)
 	{
 		if (i >= uCloudSteps || transmission < 0.015)
 			break;
@@ -65,13 +81,19 @@ void main()
 
 		float localAlpha = 1.0 - exp(-density * stepLength);
 		float sunlight = 0.0;
-		if (daylight > 0.0)
+		if (daylight > 0.0 && uCloudVolLight.x > 0.0001)
 			sunlight = daylight * skyCloudSunTransmission(position, uCloudSunDir, uCloudLightSteps, 0.0);
-		float height = clamp((position.z - uCloudHeight) / uCloudThickness, 0.0, 1.0);
-		float localDetail = clamp(density * uCloudThickness / (4.2 * max(0.01, cloudTexel.a)), 0.0, 1.0);
-		vec3 cloudColor = uCloudColor.rgb * cloudTexel.rgb;
-		vec3 light = cloudColor * (0.54 + 0.24 * height + 0.16 * localDetail);
-		light += cloudColor * uCloudSunColor.rgb * sunlight * (0.43 + 0.22 * silverLining);
+		float height = clamp((position.z - uCloudHeight) / max(1.0, uCloudThickness), 0.0, 1.0);
+		float localDetail = clamp(density * max(1.0, uCloudThickness) / (4.2 * max(0.05, cloudTexel.a) * max(0.2, uCloudVolShape.y)), 0.0, 1.0);
+		float undersideMult = mix(1.0 - 0.58 * clamp(uCloudVolLight2.x, 0.0, 1.0), 1.0, smoothstep(0.0, 0.65, height));
+		float powder = mix(1.0, 1.0 - exp(-density * max(1.0, uCloudThickness) * 0.65), clamp(uCloudVolLight2.x, 0.0, 1.0) * 0.35);
+
+		vec3 baseCol = (uCloudVolShape.x >= 0.5) ? uCloudColor.rgb : (uCloudColor.rgb * cloudTexel.rgb);
+		vec3 ambCol = baseCol * (0.48 + 0.24 * height + 0.14 * localDetail) * max(0.0, uCloudVolLight.w) * undersideMult;
+		vec3 sunCol = baseCol * uCloudSunColor.rgb * sunlight * (0.45 + 0.42 * silver) * max(0.0, uCloudVolLight.x) * powder;
+		vec3 nightCol = baseCol * (0.28 + 0.16 * height) * (1.0 - daylight) * max(0.0, uCloudVolLight2.y);
+		vec3 light = ambCol + sunCol + nightCol;
+
 		if (uCloudFog > 0 || uCloudHeightFog > 0)
 		{
 			float distFog = (uCloudFog > 0) ? smoothstep(uCloudFogRange.x, uCloudFogRange.y, distance) : 0.0;
@@ -82,14 +104,18 @@ void main()
 				float dFactor = 1.0 - exp(-distance * (uCloudHeightFogParams.y * 0.0018));
 				heightMist = clamp(hFactor * dFactor, 0.0, 1.0);
 			}
-			vec3 distCol = mix(uCloudFogColor.rgb, uCloudFogScatterColor.rgb, clamp(silverLining * uCloudFogScatter, 0.0, 1.0));
-			vec3 mistCol = mix(uCloudHeightFogColor.rgb, uCloudFogScatterColor.rgb, clamp(silverLining * uCloudFogScatter * 0.65, 0.0, 1.0));
+			float fogHalo = clamp(pow(max(0.0, cosSun), 6.0) * uCloudFogScatter, 0.0, 1.0);
+			vec3 distCol = mix(uCloudFogColor.rgb, uCloudFogScatterColor.rgb, fogHalo);
+			vec3 mistCol = mix(uCloudHeightFogColor.rgb, uCloudFogScatterColor.rgb, fogHalo * 0.65);
 			float totalFog = clamp(1.0 - (1.0 - distFog) * (1.0 - heightMist), 0.0, 1.0);
 			vec3 fogCol = (totalFog > 0.0001) ? mix(distCol, mistCol, heightMist / max(0.0001, distFog + heightMist)) : distCol;
 			light = mix(light, fogCol, totalFog);
 			if (uCloudFog > 0)
 				localAlpha *= 1.0 - distFog;
 		}
+		float farFade = 1.0 - smoothstep(uDepthRange.y * horizonStart, uDepthRange.y * 0.99, distance);
+		float spanFade = 1.0 - smoothstep(maxSpan * horizonStart, maxSpan, distance - start);
+		localAlpha *= farFade * spanFade;
 		scattered += light * transmission * localAlpha;
 		transmission *= 1.0 - localAlpha;
 	}

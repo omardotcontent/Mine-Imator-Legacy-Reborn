@@ -9,6 +9,10 @@ uniform float uPbrNormalStrength; // static
 uniform int uPbrPomEnable; // static
 uniform float uPbrPomDepth; // static
 uniform int uPbrPomSamples; // static
+uniform int uPbrFaceMask; // static
+uniform vec4 uPbrObjX; // static
+uniform vec4 uPbrObjY; // static
+uniform vec4 uPbrObjZ; // static
 uniform float uPbrEmissiveStrength; // static
 uniform float uPbrAoStrength; // static
 uniform vec2 uPbrTileGrid;
@@ -53,6 +57,16 @@ uniform vec4 uMirrorVPY; // static
 uniform vec4 uMirrorVPW; // static
 uniform sampler2D uMirrorTexture; // static
 uniform vec4 uMirrorClipPlane; // static
+uniform vec4 uMirrorFaceMask; // static
+uniform vec4 uMirrorVP1X; // static
+uniform vec4 uMirrorVP1Y; // static
+uniform vec4 uMirrorVP1W; // static
+uniform vec4 uMirrorVP2X; // static
+uniform vec4 uMirrorVP2Y; // static
+uniform vec4 uMirrorVP2W; // static
+uniform vec4 uMirrorAxis0; // static
+uniform vec4 uMirrorAxis1; // static
+uniform vec4 uMirrorAxis2; // static
 
 varying vec3 vPosition;
 varying vec3 vWorldNormal;
@@ -74,10 +88,28 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 {
 	if (uUseNormalMap < 1 || uPbrPomEnable < 1 || hasT < 0.5 || uPbrPomDepth <= 0.0001)
 		return uv;
+	if (uPbrFaceMask != 63)
+	{
+		if (uPbrFaceMask <= 0)
+			return uv;
+		vec3 wn = normalize(geomN);
+		vec3 ln = vec3(dot(wn, uPbrObjX.xyz), dot(wn, uPbrObjY.xyz), dot(wn, uPbrObjZ.xyz));
+		vec3 aln = abs(ln);
+		int fbit = 0;
+		if (aln.z >= aln.x && aln.z >= aln.y)
+			fbit = (ln.z >= 0.0) ? 0 : 1;
+		else if (aln.y >= aln.x)
+			fbit = (ln.y < 0.0) ? 2 : 3;
+		else
+			fbit = (ln.x >= 0.0) ? 4 : 5;
+		float p2 = (fbit == 0) ? 1.0 : ((fbit == 1) ? 2.0 : ((fbit == 2) ? 4.0 : ((fbit == 3) ? 8.0 : ((fbit == 4) ? 16.0 : 32.0))));
+		if (mod(floor(float(uPbrFaceMask) / p2 + 0.001), 2.0) < 0.5)
+			return uv;
+	}
 	if (texture2D(/* lod0 */uTexture, uv).a < 0.5)
 		return uv;
 	float h0 = texture2D(/* lod0 */uTextureNormal, uv).a;
-	if (h0 < 0.005 || h0 >= 0.996)
+	if (h0 < 0.0019 || h0 >= 0.996)
 		return uv;
 	vec3 N = normalize(geomN);
 	vec3 T = normalize(geomT - dot(geomT, N) * N);
@@ -93,7 +125,10 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	float grazingFade = smoothstep(0.05, 0.35, ndotv);
 	vec2 viewTS = vec2(dot(viewDir, T), dot(viewDir, Bv)) / (ndotv + 0.45);
 	vec2 maxOffset = -viewTS * ((uPbrPomDepth * grazingFade) / gridAbs);
-	int numSteps = clamp(uPbrPomSamples, 4, 32);
+	int baseSteps = clamp(uPbrPomSamples, 4, 32);
+	float angleBoost = mix(2.5, 1.0, clamp(ndotv, 0.0, 1.0));
+	float depthBoost = mix(1.0, 2.0, clamp(uPbrPomDepth * 4.0, 0.0, 1.0));
+	int numSteps = int(clamp(ceil(float(baseSteps) * angleBoost * depthBoost), float(baseSteps), 64.0));
 	float layerStep = 1.0 / float(numSteps);
 	vec2 uvStep = maxOffset * layerStep;
 	float currLayerDepth = 0.0;
@@ -103,7 +138,7 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	float prevDepthVal = currDepthVal;
 	float prevLayerDepth = 0.0;
 	bool hit = false;
-	for (int i = 0; i < 32; i++)
+	for (int i = 0; i < 64; i++)
 	{
 		if (i >= numSteps || currLayerDepth >= currDepthVal)
 		{
@@ -113,7 +148,7 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 		vec2 candUV = clampTileUV(uv + uvStep * float(i + 1), tileMin, tileMax, gridAbs, clampToTile);
 		float candAlpha = texture2D(/* lod0 */uTexture, candUV).a;
 		float hs = texture2D(/* lod0 */uTextureNormal, candUV).a;
-		if (candAlpha < 0.5 || hs < 0.005)
+		if (candAlpha < 0.5 || hs < 0.0019)
 			break;
 		prevUV = currUV;
 		prevDepthVal = currDepthVal;
@@ -129,13 +164,13 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	}
 	if (hit && currLayerDepth > prevLayerDepth)
 	{
-		for (int b = 0; b < 5; b++)
+		for (int b = 0; b < 6; b++)
 		{
 			vec2 midUV = 0.5 * (prevUV + currUV);
 			float midLayer = 0.5 * (prevLayerDepth + currLayerDepth);
 			float midA = texture2D(/* lod0 */uTexture, midUV).a;
 			float midH = texture2D(/* lod0 */uTextureNormal, midUV).a;
-			float midDepth = (midA < 0.5 || midH < 0.005) ? 0.0 : (1.0 - midH);
+			float midDepth = (midA < 0.5 || midH < 0.0019) ? 0.0 : (1.0 - midH);
 			if (midLayer >= midDepth)
 			{
 				currUV = midUV;
@@ -149,11 +184,14 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 				prevDepthVal = midDepth;
 			}
 		}
-		float afterDiff = currDepthVal - currLayerDepth;
-		float beforeDiff = prevDepthVal - prevLayerDepth;
-		float denom = afterDiff - beforeDiff;
-		float weight = (abs(denom) > 0.00001) ? clamp(afterDiff / denom, 0.0, 1.0) : 0.0;
-		currUV = mix(currUV, prevUV, weight);
+		if (abs(prevDepthVal - currDepthVal) <= 0.025)
+		{
+			float afterDiff = currDepthVal - currLayerDepth;
+			float beforeDiff = prevDepthVal - prevLayerDepth;
+			float denom = afterDiff - beforeDiff;
+			float weight = (abs(denom) > 0.00001) ? clamp(afterDiff / denom, 0.0, 1.0) : 0.0;
+			currUV = mix(currUV, prevUV, weight);
+		}
 	}
 	if (texture2D(/* lod0 */uTexture, currUV).a < 0.5)
 		return uv;
@@ -316,13 +354,69 @@ void main()
 	vec4 baseColor = vColor * texture2D(uTexture, tex); // Get base
 	if (uIsPlanarMirror > 0 && baseColor.a > 0.01)
 	{
-		vec4 wp4 = vec4(vPosition, 1.0);
-		float mw = max(0.0001, dot(uMirrorVPW, wp4));
-		vec2 muv = vec2(dot(uMirrorVPX, wp4), dot(uMirrorVPY, wp4)) / mw * 0.5 + 0.5;
-		muv.y = 1.0 - muv.y;
-		muv = clamp(muv, 0.001, 0.999);
-		vec4 reflCol = texture2D(uMirrorTexture, muv);
-		baseColor.rgb = mix(baseColor.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+		if (uIsPlanarMirror == 2)
+		{
+			vec3 mN = normalize(vWorldNormal);
+			vec3 mR = reflect(-V, mN);
+			vec3 aR = abs(mR);
+			float tileCol = 0.0, tileRow = 0.0, u = 0.5, v = 0.5;
+			if (aR.x >= aR.y && aR.x >= aR.z)
+			{
+				if (mR.x >= 0.0) { tileCol = 0.0; tileRow = 0.0; float d = max(aR.x, 0.0001); u = 0.5 + 0.5 * (mR.y / d); v = 0.5 - 0.5 * (mR.z / d); }
+				else             { tileCol = 1.0; tileRow = 0.0; float d = max(aR.x, 0.0001); u = 0.5 + 0.5 * (-mR.y / d); v = 0.5 - 0.5 * (mR.z / d); }
+			}
+			else if (aR.y >= aR.x && aR.y >= aR.z)
+			{
+				if (mR.y >= 0.0) { tileCol = 2.0; tileRow = 0.0; float d = max(aR.y, 0.0001); u = 0.5 + 0.5 * (-mR.x / d); v = 0.5 - 0.5 * (mR.z / d); }
+				else             { tileCol = 0.0; tileRow = 1.0; float d = max(aR.y, 0.0001); u = 0.5 + 0.5 * (mR.x / d);  v = 0.5 - 0.5 * (mR.z / d); }
+			}
+			else
+			{
+				if (mR.z >= 0.0) { tileCol = 1.0; tileRow = 1.0; float d = max(aR.z, 0.0001); u = 0.5 + 0.5 * (-mR.x / d); v = 0.5 - 0.5 * (-mR.y / d); }
+				else             { tileCol = 2.0; tileRow = 1.0; float d = max(aR.z, 0.0001); u = 0.5 + 0.5 * (-mR.x / d); v = 0.5 - 0.5 * (mR.y / d); }
+			}
+			u = clamp(u, 0.004, 0.996);
+			v = clamp(v, 0.004, 0.996);
+			vec4 reflCol = texture2D(uMirrorTexture, vec2((tileCol + u) / 3.0, (tileRow + v) / 2.0));
+			baseColor.rgb = mix(baseColor.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+		}
+		else if (uIsPlanarMirror == 3)
+		{
+			vec3 mN = normalize(vWorldNormal);
+			float d0 = (uMirrorAxis0.w > 0.5) ? dot(mN, uMirrorAxis0.xyz) : -2.0;
+			float d1 = (uMirrorAxis1.w > 0.5) ? dot(mN, uMirrorAxis1.xyz) : -2.0;
+			float d2 = (uMirrorAxis2.w > 0.5) ? dot(mN, uMirrorAxis2.xyz) : -2.0;
+			float bestD = d0;
+			float tileIdx = 0.0;
+			vec4 vpX = uMirrorVPX, vpY = uMirrorVPY, vpW = uMirrorVPW;
+			if (d1 > bestD) { bestD = d1; tileIdx = 1.0; vpX = uMirrorVP1X; vpY = uMirrorVP1Y; vpW = uMirrorVP1W; }
+			if (d2 > bestD) { bestD = d2; tileIdx = 2.0; vpX = uMirrorVP2X; vpY = uMirrorVP2Y; vpW = uMirrorVP2W; }
+			if (bestD > 0.25)
+			{
+				vec4 wp4 = vec4(vPosition, 1.0);
+				float mw = max(0.0001, dot(vpW, wp4));
+				vec2 muv = vec2(dot(vpX, wp4), dot(vpY, wp4)) / mw * 0.5 + 0.5;
+				muv.y = 1.0 - muv.y;
+				muv = clamp(muv, 0.002, 0.998);
+				muv.x = (tileIdx + muv.x) / 3.0;
+				vec4 reflCol = texture2D(uMirrorTexture, muv);
+				baseColor.rgb = mix(baseColor.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+			}
+		}
+		else
+		{
+			vec3 mN = normalize(vWorldNormal);
+			if (uMirrorFaceMask.w < 0.5 || dot(mN, uMirrorFaceMask.xyz) > 0.5)
+			{
+				vec4 wp4 = vec4(vPosition, 1.0);
+				float mw = max(0.0001, dot(uMirrorVPW, wp4));
+				vec2 muv = vec2(dot(uMirrorVPX, wp4), dot(uMirrorVPY, wp4)) / mw * 0.5 + 0.5;
+				muv.y = 1.0 - muv.y;
+				muv = clamp(muv, 0.001, 0.999);
+				vec4 reflCol = texture2D(uMirrorTexture, muv);
+				baseColor.rgb = mix(baseColor.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+			}
+		}
 	}
 	
 	// Water ripples, LabPBR baked AO & porosity wetness / Rain Puddles surface shading
@@ -335,7 +429,7 @@ void main()
 		if (uUseNormalMap > 0 && uPbrPomEnable > 0 && uPbrPomDepth > 0.0001)
 		{
 			float pomH = texture2D(/* lod0 */uTextureNormal, tex).a;
-			if (pomH > 0.005)
+			if (pomH > 0.0019)
 			{
 				float cavity = mix(1.0, 0.68 + 0.32 * pomH, clamp(uPbrPomDepth * 6.0, 0.0, 1.0));
 				baseColor.rgb *= mix(cavity, 1.0, clamp(matEmissive, 0.0, 1.0));

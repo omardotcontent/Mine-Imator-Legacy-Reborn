@@ -10,6 +10,9 @@ namespace CppProject
 
 	ArrType& ArrType::operator=(const ArrType& other) // arr = otherArr
 	{
+		if (this == &other)
+			return *this;
+
 		if (!vec.Size() && !other.Size())
 			return *this;
 
@@ -33,7 +36,7 @@ namespace CppProject
 		IntType sz = Size();
 		if (index >= sz) // Resize vector and add reals
 		{
-			vec.Alloc(index);
+			vec.Alloc(index + 1);
 			for (IntType i = sz; i <= index; i++)
 				vec.Append(0.0);
 		}

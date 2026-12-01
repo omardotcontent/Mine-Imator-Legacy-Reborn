@@ -10,6 +10,8 @@
 
 namespace CppProject
 {
+	static bool g_exportMovieFailed = false;
+
 	void draw_label_value(ScopeAny self, VarType xx, VarType yy, VarType w, RealType h, VarType caption, VarType value, BoolType vertical)
 	{
 		IntType capwid;
@@ -326,10 +328,7 @@ namespace CppProject
 		VarType fn;
 		render_free();
 		if (sStr(exportmovie_format) != /*"png"*/ STR(61))
-		{
 			movie_done();
-			buffer_delete(sInt(exportmovie_buffer));
-		}
 		surface_free((IntType)(sVar(export_surface)));
 		sVar(export_surface) = null_;
 		sStr(window_state) = /*""*/ STR(0);
@@ -344,10 +343,14 @@ namespace CppProject
 			fn = sStr(export_filename);
 		
 		StringType export_folder = string_delete(fn, string_last_pos(/*"/"*/ STR(16), string_replace_all(fn, /*"\\"*/ STR(1167), /*"/"*/ STR(16))), (IntType)(string_length(fn) - string_last_pos(/*"/"*/ STR(16), string_replace_all(fn, /*"\\"*/ STR(1167), /*"/"*/ STR(16))) + IntType(1)));
-		toast_new(self, e_toast_POSITIVE, text_get({ /*"alertexportmovie"*/ STR(1255) }));
-		toast_add_action(self, /*"alertexportmovieview"*/ STR(1256), ID_popup_open_url, fn);
-		toast_add_action(self, /*"alertexportmoviefolder"*/ STR(1257), ID_popup_open_url, export_folder);
-		ObjType(obj_toast, sInt(toast_last))->dismiss_time = IntType(10);
+		if (!(g_exportMovieFailed))
+		{
+			toast_new(self, e_toast_POSITIVE, text_get({ /*"alertexportmovie"*/ STR(1255) }));
+			toast_add_action(self, /*"alertexportmovieview"*/ STR(1256), ID_popup_open_url, fn);
+			toast_add_action(self, /*"alertexportmoviefolder"*/ STR(1257), ID_popup_open_url, export_folder);
+			ObjType(obj_toast, sInt(toast_last))->dismiss_time = IntType(10);
+		}
+		g_exportMovieFailed = false;
 	}
 	
 	RealType export_update(ScopeAny self)
@@ -442,6 +445,7 @@ namespace CppProject
 				VarType err = movie_frame(temp_file);
 				if (err < IntType(0))
 				{
+					g_exportMovieFailed = true;
 					export_done_movie(self);
 					log({ /*"Error when adding frame, error code"*/ STR(1260), err });
 					error(/*"errorexportmovie"*/ STR(69));
@@ -529,7 +533,7 @@ namespace CppProject
 	
 	StringType file_dialog_open_asset(BoolType multiple)
 	{
-		StringType exts = asset_exts + StringType(";*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
+		StringType exts = asset_exts + StringType(";*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
 		if (multiple)
 			return file_dialog_open_multiple(text_get({ /*"filedialogopenasset"*/ STR(1265) }) + /*"|"*/ STR(981) + exts, /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenassetcaption"*/ STR(1266) }));
 		else
@@ -545,7 +549,7 @@ namespace CppProject
 	
 	StringType file_dialog_open_image()
 	{
-		return file_dialog_open(text_get({ /*"filedialogopenimage"*/ STR(1270) }) + StringType(" (*.png; *.jpg; *.dat; *.mp4; *.webm; *.gif; *.mov; *.avi)|*.png;*.jpg;*.jpeg;*.dat;*.mp4;*.webm;*.gif;*.mov;*.avi;*.mkv;"), /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenimagecaption"*/ STR(1272) }));
+		return file_dialog_open(text_get({ /*"filedialogopenimage"*/ STR(1270) }) + StringType(" (*.png; *.jpg; *.tga; *.dat; *.mp4; *.webm; *.gif; *.mov; *.avi; *.mkv; *.m4v)|*.png;*.jpg;*.jpeg;*.tga;*.dat;*.mp4;*.webm;*.gif;*.mov;*.avi;*.mkv;*.m4v"), /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenimagecaption"*/ STR(1272) }));
 	}
 	
 	StringType file_dialog_open_image_pack()
@@ -560,7 +564,7 @@ namespace CppProject
 	
 	StringType file_dialog_open_model()
 	{
-		return file_dialog_open(text_get({ /*"filedialogopenmodel"*/ STR(1279) }) + StringType(" (*.mimodel; *.json; *.obj; *.gltf; *.glb; *.bbmodel; *.zip)|*.mimodel;*.json;*.obj;*.gltf;*.glb;*.bbmodel;*.zip"), /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenmodelcaption"*/ STR(1281) }));
+		return file_dialog_open(text_get({ /*"filedialogopenmodel"*/ STR(1279) }) + StringType(" (*.mimodel; *.json; *.obj; *.gltf; *.glb; *.bbmodel; *.fbx; *.zip)|*.mimodel;*.json;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.zip"), /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenmodelcaption"*/ STR(1281) }));
 	}
 	
 	StringType file_dialog_open_pack()
@@ -570,17 +574,17 @@ namespace CppProject
 	
 	StringType file_dialog_open_particles()
 	{
-		return file_dialog_open(text_get({ /*"filedialogopenparticles"*/ STR(1285) }) + /*" (*.miparticles; *.zip; *.particles)|*miparticles;*.zip;*.particles;"*/ STR(1286), /*""*/ STR(0), particles_directory, text_get({ /*"filedialogopenparticlecaption"*/ STR(1287) }));
+		return file_dialog_open(text_get({ /*"filedialogopenparticles"*/ STR(1285) }) + StringType(" (*.miparticles; *.zip; *.particles)|*.miparticles;*.zip;*.particles;"), /*""*/ STR(0), particles_directory, text_get({ /*"filedialogopenparticlecaption"*/ STR(1287) }));
 	}
 	
 	VarType file_dialog_open_project(ScopeAny self)
 	{
-		return file_dialog_open(text_get({ /*"filedialogopenproject"*/ STR(1288) }) + /*" (*.miproject; *.zip; *.mproj; *.mani)|*miproject;*.zip;*.mproj;*.mani|"*/ STR(1289) + text_get({ /*"filedialogopenbackup"*/ STR(1290) }) + /*" (*.backup*; *.mbackup*)|*.backup*;*.mbackup*"*/ STR(1291), /*""*/ STR(0), sStr(setting_project_folder), text_get({ /*"filedialogopenprojectcaption"*/ STR(1292) }));
+		return file_dialog_open(text_get({ /*"filedialogopenproject"*/ STR(1288) }) + StringType(" (*.miproject; *.zip; *.mproj; *.mani)|*.miproject;*.zip;*.mproj;*.mani|") + text_get({ /*"filedialogopenbackup"*/ STR(1290) }) + /*" (*.backup*; *.mbackup*)|*.backup*;*.mbackup*"*/ STR(1291), /*""*/ STR(0), sStr(setting_project_folder), text_get({ /*"filedialogopenprojectcaption"*/ STR(1292) }));
 	}
 	
 	StringType file_dialog_open_render()
 	{
-		return file_dialog_open(text_get({ /*"filedialogopenrender"*/ STR(1293) }) + /*" (*.mirender)|*mirender"*/ STR(1294), /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenrendercaption"*/ STR(1295) }));
+		return file_dialog_open(text_get({ /*"filedialogopenrender"*/ STR(1293) }) + StringType(" (*.mirender)|*.mirender"), /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenrendercaption"*/ STR(1295) }));
 	}
 	
 	StringType file_dialog_open_scenery()
@@ -919,6 +923,12 @@ namespace CppProject
 							if (self->hobj == self.otherId)
 								instance_destroy(ScopeAny(self));
 						
+						extern void anim_layers_on_history_destroy(IntType histId);
+						extern void tl_ext_on_history_destroy(IntType histId);
+						extern void ext_rig_on_history_destroy(IntType histId);
+						anim_layers_on_history_destroy(self->id);
+						tl_ext_on_history_destroy(self->id);
+						ext_rig_on_history_destroy(self->id);
 						instance_destroy(ScopeAny(self));
 					}
 					
@@ -938,7 +948,15 @@ namespace CppProject
 		{
 			for (RealType d = maxhist - IntType(1); d < sReal(history_amount); d++)
 				withOne (obj_history, sArr(history).Value(d), self->id)
+				{
+					extern void anim_layers_on_history_destroy(IntType histId);
+					extern void tl_ext_on_history_destroy(IntType histId);
+					extern void ext_rig_on_history_destroy(IntType histId);
+					anim_layers_on_history_destroy(self->id);
+					tl_ext_on_history_destroy(self->id);
+					ext_rig_on_history_destroy(self->id);
 					instance_destroy(ScopeAny(self));
+				}
 			
 			sReal(history_amount) = maxhist - IntType(1);
 		}

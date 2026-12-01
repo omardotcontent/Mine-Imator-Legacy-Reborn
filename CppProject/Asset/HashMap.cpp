@@ -12,6 +12,7 @@ namespace CppProject
 	template <typename T> HashMap<T>::~HashMap()
 	{
 		deleteAndReset(hashIt);
+		Clear();
 	}
 
 	template <typename T> void HashMap<T>::Copy(Map* to) const

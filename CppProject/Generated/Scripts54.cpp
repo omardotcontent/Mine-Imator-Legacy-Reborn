@@ -10,6 +10,7 @@
 #include "Asset/MeshFiles.hpp"
 
 #include <QDir>
+#include <QSet>
 
 namespace CppProject
 {
@@ -103,6 +104,7 @@ namespace CppProject
 			}
 		}
 		debug({ /*"Loading "*/ STR(2884) + DsList(global::res_type_name_list).Value(sVar(type)), fn });
+		BoolType wasLegacySheet = (sVar(type) == e_res_type_LEGACY_BLOCK_SHEET);
 		switch ((IntType)sVar(type))
 		{
 			case e_res_type_PACK:
@@ -183,10 +185,12 @@ namespace CppProject
 			
 			case e_res_type_PARTICLE_SHEET:
 			{
-				if (sArr(particles_texture).Value(IntType(0)))
-					texture_free(sArr(particles_texture).Value(IntType(0)));
-				if (sArr(particles_texture).Value(IntType(1)))
-					texture_free(sArr(particles_texture).Value(IntType(1)));
+				VarType tex0 = sArr(particles_texture).Value(IntType(0));
+				VarType tex1 = sArr(particles_texture).Value(IntType(1));
+				if (tex0)
+					texture_free(tex0);
+				if (tex1 && tex1 != tex0)
+					texture_free(tex1);
 				sArr(particles_texture)[IntType(0)] = texture_create_square(fn);
 				sArr(particles_texture)[IntType(1)] = sArr(particles_texture).Value(IntType(0));
 				break;
@@ -206,7 +210,7 @@ namespace CppProject
 						break;
 					}
 					else
-						sVar(texture) = new_minecraft_map(fn);
+						sVar(texture) = map;
 					
 				}
 				else
@@ -269,15 +273,21 @@ namespace CppProject
 					ds_map_destroy(sInt(model_block_map));
 					sInt(model_block_map) = null_;
 				}
+				QSet<IntType> freedModelTex;
 				if (sInt(model_texture_map) != null_)
 				{
 					VarType key = ds_map_find_first(sInt(model_texture_map));
 					while (!is_undefined(key))
 					{
-							const VarType tex = DsMap(sInt(model_texture_map)).Value(key);
-							if (sInt(model_texture) == tex.ToInt())
-								sInt(model_texture) = null_;
-							texture_free(tex);
+						const VarType tex = DsMap(sInt(model_texture_map)).Value(key);
+						IntType texId = tex.ToInt();
+						if (sInt(model_texture) == texId)
+							sInt(model_texture) = null_;
+						if (texId > 0 && !freedModelTex.contains(texId))
+						{
+							freedModelTex.insert(texId);
+							texture_free(texId);
+						}
 						key = ds_map_find_next(sInt(model_texture_map), key);
 					}
 					
@@ -289,7 +299,12 @@ namespace CppProject
 					VarType key = ds_map_find_first(sInt(model_texture_material_map));
 					while (!is_undefined(key))
 					{
-						texture_free(DsMap(sInt(model_texture_material_map)).Value(key));
+						IntType texId = DsMap(sInt(model_texture_material_map)).Value(key).ToInt();
+						if (texId > 0 && !freedModelTex.contains(texId))
+						{
+							freedModelTex.insert(texId);
+							texture_free(texId);
+						}
 						key = ds_map_find_next(sInt(model_texture_material_map), key);
 					}
 					
@@ -301,7 +316,12 @@ namespace CppProject
 					VarType key = ds_map_find_first(sInt(model_tex_normal_map));
 					while (!is_undefined(key))
 					{
-						texture_free(DsMap(sInt(model_tex_normal_map)).Value(key));
+						IntType texId = DsMap(sInt(model_tex_normal_map)).Value(key).ToInt();
+						if (texId > 0 && !freedModelTex.contains(texId))
+						{
+							freedModelTex.insert(texId);
+							texture_free(texId);
+						}
 						key = ds_map_find_next(sInt(model_tex_normal_map), key);
 					}
 					
@@ -409,7 +429,7 @@ namespace CppProject
 			
 		}
 		
-		if (!externalMesh && global::load_folder != global::save_folder && sVar(type) != e_res_type_LEGACY_BLOCK_SHEET)
+		if (!externalMesh && global::load_folder != global::save_folder && !wasLegacySheet)
 			res_save(self);
 		res_update_display_name(Scope<obj_resource>(self));
 	}
@@ -693,7 +713,10 @@ namespace CppProject
 				{
 					if (self->id != global::mc_res)
 					{
-						draw_texture_part({ ObjType(obj_resource, global::mc_res)->block_sheet_texture, dx, dy, (mod(t, global::minecraft_block_sheet_size.Value(IntType(0)))) * block_size_, ((IntType)(t / global::minecraft_block_sheet_size.Value(IntType(0)))) * block_size_, block_size_, block_size_, (RealType)blocksize / block_size_, (RealType)blocksize / block_size_ });
+						RealType mcBlockSize = (RealType)texture_width(ObjType(obj_resource, global::mc_res)->block_sheet_texture) / (RealType)global::minecraft_block_sheet_size.Value(IntType(0));
+						if (mcBlockSize <= 0.0)
+							mcBlockSize = block_size_;
+						draw_texture_part({ ObjType(obj_resource, global::mc_res)->block_sheet_texture, dx, dy, (mod(t, global::minecraft_block_sheet_size.Value(IntType(0)))) * mcBlockSize, ((IntType)(t / global::minecraft_block_sheet_size.Value(IntType(0)))) * mcBlockSize, mcBlockSize, mcBlockSize, (RealType)blocksize / mcBlockSize, (RealType)blocksize / mcBlockSize });
 					}
 					else
 						draw_missing(dx, dy, blocksize, blocksize);
@@ -760,7 +783,7 @@ namespace CppProject
 			gpu_set_blendmode_ext(bm_one, bm_inv_src_alpha);
 			gpu_set_tex_filter(true);
 			draw_clear_alpha(c_black, 0.0);
-			draw_surface_ext(surf, IntType(0), IntType(0), 1.0 / block_size_, 1.0 / block_size_, 0.0, c_white, 1.0);
+			draw_surface_ext(surf, IntType(0), IntType(0), 1.0 / (RealType)blocksize, 1.0 / (RealType)blocksize, 0.0, c_white, 1.0);
 			gpu_set_tex_filter(false);
 			gpu_set_blendmode(bm_normal);
 		}
@@ -788,6 +811,19 @@ namespace CppProject
 		else
 			gpu_set_blendmode_ext(bm_one, bm_inv_src_alpha);
 		log({ /*"Block textures"*/ STR(2905), type, /*"animated frames"*/ STR(2915) });
+		RealType waterStillWid = block_size_;
+		RealType lavaStillWid = block_size_;
+		for (IntType ti = IntType(0); ti < ds_list_size(texanilist); ti++)
+		{
+			IntType ttex = DsList(texanilist).Value(ti);
+			if (ttex == null_)
+				continue;
+			StringType tname = DsList(ObjType(obj_minecraft_assets, global::mc_assets)->block_texture_ani_list).Value(ti);
+			if (string_contains(tname, StringType("water_still")))
+				waterStillWid = texture_width(ttex);
+			else if (string_contains(tname, StringType("lava_still")))
+				lavaStillWid = texture_width(ttex);
+		}
 		for (IntType t = IntType(0); t < ds_list_size(texanilist); t++)
 		{
 			IntType tex;
@@ -803,7 +839,10 @@ namespace CppProject
 			framefade = false;
 			frametime = IntType(1);
 			framelist = null_;
-			opaque = string_contains(DsList(ObjType(obj_minecraft_assets, global::mc_assets)->block_texture_ani_list).Value(t), /*" opaque"*/ STR(955));
+			StringType aniname = DsList(ObjType(obj_minecraft_assets, global::mc_assets)->block_texture_ani_list).Value(t);
+			BoolType isWaterFlow = string_contains(aniname, StringType("water_flow"));
+			BoolType isLavaFlow = string_contains(aniname, StringType("lava_flow"));
+			opaque = string_contains(aniname, /*" opaque"*/ STR(955));
 			fname = global::load_assets_dir + mc_textures_directory + DsList(ObjType(obj_minecraft_assets, global::mc_assets)->block_texture_ani_list).Value(t) + suffix + /*".png.mcmeta"*/ STR(2916);
 			if (file_exists_lib(fname))
 			{
@@ -871,19 +910,25 @@ namespace CppProject
 					}
 					image = mod(image, images);
 					nextimage = mod(nextimage, images);
+					RealType cropSize = (RealType)texwid;
+					if (isWaterFlow && (RealType)texwid >= waterStillWid * 2.0)
+						cropSize = (RealType)texwid * 0.5;
+					else if (isLavaFlow && (RealType)texwid >= lavaStillWid * 2.0)
+						cropSize = (RealType)texwid * 0.5;
+					RealType aniscale = (RealType)blocksize / cropSize;
 					if (!isAniPbr && opaque > 0)
 						draw_box(dx, dy, blocksize, blocksize, false, c_black, IntType(1));
-					draw_texture_part({ tex, dx, dy, IntType(0), floor(image) * texwid, blocksize, blocksize });
+					draw_texture_part({ tex, dx, dy, IntType(0), floor(image) * texwid, cropSize, cropSize, aniscale, aniscale });
 					if (!isAniPbr && opaque > 0)
 					{
 						gpu_set_blendmode_ext_sepalpha(bm_src_color, bm_one, bm_one, bm_one);
-						draw_texture_part({ tex, dx, dy, IntType(0), floor(image) * texwid, blocksize, blocksize, IntType(1), IntType(1), c_black, IntType(1) });
+						draw_texture_part({ tex, dx, dy, IntType(0), floor(image) * texwid, cropSize, cropSize, aniscale, aniscale, c_black, IntType(1) });
 						gpu_set_blendmode_ext(bm_one, bm_inv_src_alpha);
 					}
 					if (!isAniPbr && framefade > 0)
 					{
 						gpu_set_blendmode_ext_sepalpha(bm_src_alpha, bm_inv_src_alpha, bm_one, bm_inv_src_alpha);
-						draw_texture_part({ tex, dx, dy, IntType(0), nextimage * texwid, blocksize, blocksize, IntType(1), IntType(1), c_white, frac(image) });
+						draw_texture_part({ tex, dx, dy, IntType(0), nextimage * texwid, cropSize, cropSize, aniscale, aniscale, c_white, frac(image) });
 						gpu_set_blendmode_ext(bm_one, bm_inv_src_alpha);
 					}
 				}
@@ -893,7 +938,10 @@ namespace CppProject
 					{
 						if (self->id != global::mc_res)
 						{
-							draw_texture_part({ ObjType(obj_resource, global::mc_res)->block_sheet_ani_texture.Value(f), dx, dy, (mod(t, global::minecraft_block_animated_sheet_size.Value(IntType(0)))) * block_size_, ((IntType)(t / global::minecraft_block_animated_sheet_size.Value(IntType(0)))) * block_size_, block_size_, block_size_, (RealType)blocksize / block_size_, (RealType)blocksize / block_size_ });
+							RealType mcAniBlockSize = (RealType)texture_width(ObjType(obj_resource, global::mc_res)->block_sheet_ani_texture.Value(f)) / (RealType)global::minecraft_block_animated_sheet_size.Value(IntType(0));
+							if (mcAniBlockSize <= 0.0)
+								mcAniBlockSize = block_size_;
+							draw_texture_part({ ObjType(obj_resource, global::mc_res)->block_sheet_ani_texture.Value(f), dx, dy, (mod(t, global::minecraft_block_animated_sheet_size.Value(IntType(0)))) * mcAniBlockSize, ((IntType)(t / global::minecraft_block_animated_sheet_size.Value(IntType(0)))) * mcAniBlockSize, mcAniBlockSize, mcAniBlockSize, (RealType)blocksize / mcAniBlockSize, (RealType)blocksize / mcAniBlockSize });
 						}
 						else
 							draw_missing(dx, dy, blocksize, blocksize);
@@ -915,7 +963,7 @@ namespace CppProject
 			surface_set_target(previewanisurf);
 		{
 			draw_clear_alpha(c_black, 0.0);
-			draw_surface_ext(anisurf.Value(IntType(0)), IntType(0), IntType(0), 1.0 / block_size_, 1.0 / block_size_, 0.0, c_white, 1.0);
+			draw_surface_ext(anisurf.Value(IntType(0)), IntType(0), IntType(0), 1.0 / (RealType)blocksize, 1.0 / (RealType)blocksize, 0.0, c_white, 1.0);
 		}
 			surface_reset_target();
 			global::load_assets_block_preview_ani_buffer = buffer_create((IntType)(global::minecraft_block_animated_sheet_size.Value(IntType(0)) * global::minecraft_block_animated_sheet_size.Value(IntType(1)) * IntType(4)), buffer_fixed, IntType(4));

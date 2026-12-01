@@ -613,6 +613,20 @@ namespace CppProject
 			}
 			yy += IntType(24) + padding;
 		}
+		{
+			extern IntType g_setting_rot_space;
+			draw_divide(xx, yy, IntType(24));
+			yy += IntType(1) + padding;
+			IntType rs = (g_setting_rot_space == IntType(1)) ? IntType(1) : IntType(0);
+			IntType rsIcon = (rs == IntType(0)) ? icons_PIVOT : icons_WORLD;
+			StringType rsTip = (rs == IntType(0)) ? StringType("viewtoolrotspacelocaltip") : StringType("viewtoolrotspaceworldtip");
+			StringType rsBadge = (rs == IntType(0)) ? StringType("L") : StringType("W");
+			if (draw_button_icon(self, { StringType("viewtoolrotspace"), xx, yy, IntType(24), IntType(24), rs == IntType(1), rsIcon, null_, false, rsTip }))
+				g_setting_rot_space = (rs == IntType(0)) ? IntType(1) : IntType(0);
+			draw_set_font(sInt(font_caption));
+			draw_label(self, { rsBadge, xx + IntType(23), yy + IntType(24), fa_right, fa_bottom, (rs == IntType(1)) ? global::c_accent : global::c_text_secondary, ObjType(obj_view, view)->toolbar_alpha });
+			yy += IntType(24) + padding;
+		}
 		sBool(tip_force_right) = false;
 		ObjType(obj_view, view)->toolbar_height = yy - starty;
 		global::microani_prefix = /*""*/ STR(0);
@@ -663,10 +677,9 @@ namespace CppProject
 			else
 				if (idVar(cam, value).Value(e_value_CAM_ROTATE) > 0 && editcamobj)
 				{
-					action_tl_select_single(self, { cam });
 					if (idVar(cam, cam_goalzoom) < IntType(0))
 						idVar(cam, cam_goalzoom) = idVar(cam, value).Value(e_value_CAM_ROTATE_DISTANCE);
-					idVar(cam, cam_goalzoom) = max({ IntType(1), idVar(cam, cam_goalzoom) * (IntType(1) + 0.25 * sReal(setting_zoom_speed) * sReal(mouse_wheel)) });
+					idVar(cam, cam_goalzoom) = clamp(idVar(cam, cam_goalzoom) * (IntType(1) + 0.25 * sReal(setting_zoom_speed) * sReal(mouse_wheel)), IntType(1), global::cam_far);
 				}
 			
 		}
@@ -745,7 +758,7 @@ namespace CppProject
 				if (!sBool(mouse_left))
 				{
 					camera_work_set_focus();
-					sVar(window_busy) = /*""*/ STR(0);
+					sVar(window_busy) = (sInt(place_tl) != null_ ? /*"place"*/ STR(130) : /*""*/ STR(0));
 				}
 			}
 		}

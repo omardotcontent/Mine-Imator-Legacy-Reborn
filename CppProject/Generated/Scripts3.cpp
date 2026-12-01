@@ -450,6 +450,13 @@ namespace CppProject
 					}
 					
 				}
+				if (self->bench_sound_created)
+				{
+					VarType sndRes = save_id_find(self->bench_sound_save_id);
+					if (sndRes != null_ && instance_exists(sndRes) && idInt(sndRes, count) <= IntType(0))
+						withOne (Object, sndRes, self->id)
+							instance_destroy(self);
+				}
 			}
 			
 		}

@@ -39,8 +39,8 @@ namespace CppProject
 		if (!widgetRender)
 			return;
 		
-		RealType scale = QApplication::desktop()->devicePixelRatio();
-		GFX->glViewport(0, 0, width() * scale, height() * scale);
+		const RealType dpr = std::max(1.0, (RealType)this->devicePixelRatioF());
+		GFX->glViewport(0, 0, (GLsizei)std::llround(width() * dpr), (GLsizei)std::llround(height() * dpr));
 		GL_CHECK_ERROR();
 
 		GFX->surface = swapchain[1 - swapchainIndex];

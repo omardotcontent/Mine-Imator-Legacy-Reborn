@@ -37,6 +37,16 @@ uniform vec4 uMirrorVPY; // static
 uniform vec4 uMirrorVPW; // static
 uniform sampler2D uMirrorTexture; // static
 uniform vec4 uMirrorClipPlane; // static
+uniform vec4 uMirrorFaceMask; // static
+uniform vec4 uMirrorVP1X; // static
+uniform vec4 uMirrorVP1Y; // static
+uniform vec4 uMirrorVP1W; // static
+uniform vec4 uMirrorVP2X; // static
+uniform vec4 uMirrorVP2Y; // static
+uniform vec4 uMirrorVP2W; // static
+uniform vec4 uMirrorAxis0; // static
+uniform vec4 uMirrorAxis1; // static
+uniform vec4 uMirrorAxis2; // static
 
 varying vec3 vPosition;
 varying vec3 vNormal;
@@ -139,13 +149,70 @@ void main()
 	col.rgb *= diffuse;
 	if (uIsPlanarMirror > 0 && baseColor.a > 0.01)
 	{
-		vec4 wp4 = vec4(vPosition, 1.0);
-		float mw = max(0.0001, dot(uMirrorVPW, wp4));
-		vec2 muv = vec2(dot(uMirrorVPX, wp4), dot(uMirrorVPY, wp4)) / mw * 0.5 + 0.5;
-		muv.y = 1.0 - muv.y;
-		muv = clamp(muv, 0.001, 0.999);
-		vec4 reflCol = texture2D(uMirrorTexture, muv);
-		col.rgb = mix(col.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+		if (uIsPlanarMirror == 2)
+		{
+			vec3 mV = normalize(uCameraPosition - vPosition);
+			vec3 mN = normalize(vNormal);
+			vec3 mR = reflect(-mV, mN);
+			vec3 aR = abs(mR);
+			float tileCol = 0.0, tileRow = 0.0, u = 0.5, v = 0.5;
+			if (aR.x >= aR.y && aR.x >= aR.z)
+			{
+				if (mR.x >= 0.0) { tileCol = 0.0; tileRow = 0.0; float d = max(aR.x, 0.0001); u = 0.5 + 0.5 * (mR.y / d); v = 0.5 - 0.5 * (mR.z / d); }
+				else             { tileCol = 1.0; tileRow = 0.0; float d = max(aR.x, 0.0001); u = 0.5 + 0.5 * (-mR.y / d); v = 0.5 - 0.5 * (mR.z / d); }
+			}
+			else if (aR.y >= aR.x && aR.y >= aR.z)
+			{
+				if (mR.y >= 0.0) { tileCol = 2.0; tileRow = 0.0; float d = max(aR.y, 0.0001); u = 0.5 + 0.5 * (-mR.x / d); v = 0.5 - 0.5 * (mR.z / d); }
+				else             { tileCol = 0.0; tileRow = 1.0; float d = max(aR.y, 0.0001); u = 0.5 + 0.5 * (mR.x / d);  v = 0.5 - 0.5 * (mR.z / d); }
+			}
+			else
+			{
+				if (mR.z >= 0.0) { tileCol = 1.0; tileRow = 1.0; float d = max(aR.z, 0.0001); u = 0.5 + 0.5 * (-mR.x / d); v = 0.5 - 0.5 * (-mR.y / d); }
+				else             { tileCol = 2.0; tileRow = 1.0; float d = max(aR.z, 0.0001); u = 0.5 + 0.5 * (-mR.x / d); v = 0.5 - 0.5 * (mR.y / d); }
+			}
+			u = clamp(u, 0.004, 0.996);
+			v = clamp(v, 0.004, 0.996);
+			vec4 reflCol = texture2D(uMirrorTexture, vec2((tileCol + u) / 3.0, (tileRow + v) / 2.0));
+			col.rgb = mix(col.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+		}
+		else if (uIsPlanarMirror == 3)
+		{
+			vec3 mN = normalize(vNormal);
+			float d0 = (uMirrorAxis0.w > 0.5) ? dot(mN, uMirrorAxis0.xyz) : -2.0;
+			float d1 = (uMirrorAxis1.w > 0.5) ? dot(mN, uMirrorAxis1.xyz) : -2.0;
+			float d2 = (uMirrorAxis2.w > 0.5) ? dot(mN, uMirrorAxis2.xyz) : -2.0;
+			float bestD = d0;
+			float tileIdx = 0.0;
+			vec4 vpX = uMirrorVPX, vpY = uMirrorVPY, vpW = uMirrorVPW;
+			if (d1 > bestD) { bestD = d1; tileIdx = 1.0; vpX = uMirrorVP1X; vpY = uMirrorVP1Y; vpW = uMirrorVP1W; }
+			if (d2 > bestD) { bestD = d2; tileIdx = 2.0; vpX = uMirrorVP2X; vpY = uMirrorVP2Y; vpW = uMirrorVP2W; }
+			if (bestD > 0.25)
+			{
+				vec4 wp4 = vec4(vPosition, 1.0);
+				float mw = max(0.0001, dot(vpW, wp4));
+				vec2 muv = vec2(dot(vpX, wp4), dot(vpY, wp4)) / mw * 0.5 + 0.5;
+				muv.y = 1.0 - muv.y;
+				muv = clamp(muv, 0.002, 0.998);
+				muv.x = (tileIdx + muv.x) / 3.0;
+				vec4 reflCol = texture2D(uMirrorTexture, muv);
+				col.rgb = mix(col.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+			}
+		}
+		else
+		{
+			vec3 mN = normalize(vNormal);
+			if (uMirrorFaceMask.w < 0.5 || dot(mN, uMirrorFaceMask.xyz) > 0.5)
+			{
+				vec4 wp4 = vec4(vPosition, 1.0);
+				float mw = max(0.0001, dot(uMirrorVPW, wp4));
+				vec2 muv = vec2(dot(uMirrorVPX, wp4), dot(uMirrorVPY, wp4)) / mw * 0.5 + 0.5;
+				muv.y = 1.0 - muv.y;
+				muv = clamp(muv, 0.001, 0.999);
+				vec4 reflCol = texture2D(uMirrorTexture, muv);
+				col.rgb = mix(col.rgb, reflCol.rgb * vColor.rgb, clamp(uMirrorStrength, 0.0, 1.0));
+			}
+		}
 	}
 	
 	if (uGlintEnabled > 0 && baseColor.a > 0.0)

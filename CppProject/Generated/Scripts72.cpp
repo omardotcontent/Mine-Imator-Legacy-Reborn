@@ -97,7 +97,11 @@ namespace CppProject
 				newkf = tl_keyframe_add(self, pos + global::_app->copy_kf_pos.Value(k));
 			
 			for (IntType v = IntType(0); v < e_value_amount; v++)
+			{
+				if (v == e_value_SOUND_OBJ && ObjType(obj_keyframe, newkf)->value.Value(v) != null_ && instance_exists(ObjType(obj_keyframe, newkf)->value.Value(v)))
+					idInt(ObjType(obj_keyframe, newkf)->value.Value(v), count)--;
 				ObjType(obj_keyframe, newkf)->value[v] = tl_value_find_save_id(v, null_, sArr(copy_kf_value)[k][v]);
+			}
 			tl_keyframe_select(newkf);
 		}
 	}
@@ -460,6 +464,10 @@ namespace CppProject
 					tlcount++;
 				}
 				
+				extern IntType anim_layers_get_active_index();
+				extern VarType anim_layers_convert_keyframe_write(IntType tlId, RealType kfPos, VarType vid, VarType targetFinalVal);
+				extern VarType anim_layers_clamp_keyframe_write(VarType vid, VarType nval);
+				const BoolType editingUpperLayer = (anim_layers_get_active_index() > IntType(0));
 				for (IntType k = IntType(0); k < ObjType(obj_history, global::history_data)->kf_set_amount; k++)
 				{
 					withOne (obj_keyframe, DsList(idInt(save_id_find(ObjType(obj_history, global::history_data)->kf_set_tl_save_id.Value(k)), keyframe_list)).Value(ObjType(obj_history, global::history_data)->kf_set_index.Value(k)), self->id)
@@ -469,16 +477,27 @@ namespace CppProject
 						if (ObjType(obj_history, global::history_data)->scale_link_drag)
 							self->value[vid] = ObjType(obj_history, global::history_data)->kf_set_old_value[k][ObjType(obj_history, global::history_data)->par_set_n];
 						VarType nval;
-						if (tl_value_is_string(vid) || tl_value_is_texture(vid) || tl_value_is_obj(vid))
-							nval = val;
-						else
-							if (mul > 0)
+						if (editingUpperLayer)
+						{
+							if (tl_value_is_string(vid) || tl_value_is_texture(vid) || tl_value_is_obj(vid) || (!(mul > 0) && !(add > 0)))
+								nval = anim_layers_convert_keyframe_write(self->timeline, self->position, vid, val);
+							else if (mul > 0)
 								nval = self->value.Value(vid) * val;
 							else
-								nval = self->value.Value(vid) * add + val;
-						
-						
-						self->value[vid] = tl_value_clamp(vid, nval);
+								nval = self->value.Value(vid) + val;
+							self->value[vid] = anim_layers_clamp_keyframe_write(vid, nval);
+						}
+						else
+						{
+							if (tl_value_is_string(vid) || tl_value_is_texture(vid) || tl_value_is_obj(vid))
+								nval = val;
+							else
+								if (mul > 0)
+									nval = self->value.Value(vid) * val;
+								else
+									nval = self->value.Value(vid) * add + val;
+							self->value[vid] = tl_value_clamp(vid, nval);
+						}
 						ObjType(obj_history, global::history_data)->kf_set_new_value[k][ObjType(obj_history, global::history_data)->par_set_n] = tl_value_get_save_id(vid, self->value.Value(vid));
 					}
 					
@@ -508,6 +527,15 @@ namespace CppProject
 	
 	void tl_value_set_done()
 	{
+		extern BoolType anim_layers_has_active_stack();
+		if (anim_layers_has_active_stack())
+		{
+			withAll (obj_timeline, noone)
+			{
+				if (self->selected > 0)
+					tl_update_values(ScopeAny(self));
+			}
+		}
 		withOne (app, global::_app->id, noone)
 			tl_update_matrix(ScopeAny(self));
 		
@@ -515,6 +543,9 @@ namespace CppProject
 	
 	void tl_value_set_start(ScopeAny self, IntType script, BoolType combine)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked())
+			return;
 		withOne (app, global::_app->id, self->id)
 		{
 			action_tl_play_break(ScopeAny(self));
@@ -549,7 +580,29 @@ namespace CppProject
 		}
 		
 		history_pop(self);
-		if (combine && sReal(history_amount) > IntType(0) && ObjType(obj_history, sArr(history).Value(IntType(0)))->par_script == script && ObjType(obj_history, sArr(history).Value(IntType(0)))->save_axis_edit == global::axis_edit)
+		BoolType canCombine = (combine && sReal(history_amount) > IntType(0) && ObjType(obj_history, sArr(history).Value(IntType(0)))->par_script == script && ObjType(obj_history, sArr(history).Value(IntType(0)))->save_axis_edit == global::axis_edit);
+		if (canCombine)
+		{
+			IntType prevHist = sArr(history).Value(IntType(0));
+			IntType editCount = IntType(0);
+			withAll (obj_keyframe, self->id)
+			{
+				if (self->edit > 0)
+				{
+					if (editCount >= ObjType(obj_history, prevHist)->kf_set_amount ||
+						ObjType(obj_history, prevHist)->kf_set_tl_save_id.Value(editCount) != save_id_get(self->timeline) ||
+						ObjType(obj_history, prevHist)->kf_set_index.Value(editCount) != ds_list_find_index(idInt(self->timeline, keyframe_list), self->id))
+					{
+						canCombine = false;
+						break;
+					}
+					editCount++;
+				}
+			}
+			if (editCount != ObjType(obj_history, prevHist)->kf_set_amount)
+				canCombine = false;
+		}
+		if (canCombine)
 			global::history_data = sArr(history).Value(IntType(0));
 		else
 		{

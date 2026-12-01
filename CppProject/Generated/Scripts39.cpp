@@ -915,6 +915,11 @@ namespace CppProject
 				case e_nbt_TAG_BYTE_ARRAY:
 				{
 					RealType len = buffer_read_int_be();
+					if (len < 0)
+					{
+						ds_map_destroy(map);
+						return null_;
+					}
 					DsMap(map)[name] = buffer_tell(global::buffer_current);
 					DsMap(map)[name + /*"_NBT_length"*/ STR(2040)] = len;
 					buffer_skip(len);
@@ -957,6 +962,11 @@ namespace CppProject
 				case e_nbt_TAG_INT_ARRAY:
 				{
 					RealType len = buffer_read_int_be();
+					if (len < 0)
+					{
+						ds_map_destroy(map);
+						return null_;
+					}
 					DsMap(map)[name] = buffer_tell(global::buffer_current);
 					DsMap(map)[name + /*"_NBT_length"*/ STR(2040)] = len;
 					buffer_skip(len * IntType(4));
@@ -966,6 +976,11 @@ namespace CppProject
 				case e_nbt_TAG_LONG_ARRAY:
 				{
 					RealType len = buffer_read_int_be();
+					if (len < 0)
+					{
+						ds_map_destroy(map);
+						return null_;
+					}
 					DsMap(map)[name] = buffer_tell(global::buffer_current);
 					DsMap(map)[name + /*"_NBT_length"*/ STR(2040)] = len;
 					buffer_skip(len * IntType(8));
@@ -981,6 +996,8 @@ namespace CppProject
 	
 	IntType nbt_read_tag_list(IntType listtype, RealType listlen)
 	{
+		if (listlen < 0)
+			return null_;
 		IntType list = ds_list_create();
 		for (IntType _it = 0, _it_max = listlen; _it < _it_max; _it++)
 		{
@@ -1019,6 +1036,11 @@ namespace CppProject
 				case e_nbt_TAG_BYTE_ARRAY:
 				{
 					RealType len = buffer_read_int_be();
+					if (len < 0)
+					{
+						ds_list_destroy(list);
+						return null_;
+					}
 					buffer_skip(len);
 					break;
 				}
@@ -1066,12 +1088,22 @@ namespace CppProject
 				case e_nbt_TAG_INT_ARRAY:
 				{
 					RealType len = buffer_read_int_be();
+					if (len < 0)
+					{
+						ds_list_destroy(list);
+						return null_;
+					}
 					buffer_skip(len * IntType(4));
 					break;
 				}
 				case e_nbt_TAG_LONG_ARRAY:
 				{
 					RealType len = buffer_read_int_be();
+					if (len < 0)
+					{
+						ds_list_destroy(list);
+						return null_;
+					}
 					buffer_skip(len * IntType(8));
 					break;
 				}

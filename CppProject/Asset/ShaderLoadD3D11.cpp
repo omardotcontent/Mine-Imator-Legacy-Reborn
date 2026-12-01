@@ -2,14 +2,19 @@
 #include "Shader.hpp"
 #include "AppHandler.hpp"
 #include "Render/GraphicsApiHandler.hpp"
+#include "Render/RendererBackend.hpp"
 #include "Render/Vertex.hpp"
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QThread>
+#include <atomic>
+#include <functional>
+#include <vector>
 
 namespace CppProject
 {
@@ -26,6 +31,11 @@ namespace CppProject
 
 	void Shader::LoadCode(QString vsCode, QString fsCode, BoolType useCache)
 	{
+		if (VK_ACTIVE)
+		{
+			LoadCodeVulkan(vsCode, fsCode, useCache);
+			return;
+		}
         // Free resources
         releaseAndReset(d3dVertexShader);
         releaseAndReset(d3dPixelShader);
@@ -380,90 +390,153 @@ namespace CppProject
         const QString cacheLocation = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
         const QString localCache = cacheLocation.isEmpty() ? QString() : cacheLocation + "/Direct3D11";
         const bool useLocalCache = useCache && !prepareCache && !App->checkStartup && !localCache.isEmpty();
-        const bool haveEmbeddedPair = useCache && !prepareCache
+        bool haveEmbeddedPair = useCache && !prepareCache && fragmentIncludes.isEmpty()
+            && name != "shader_clip" && name != "world_checker"
             && QFile::exists(vsCacheName) && QFile::exists(fsCacheName);
-
-        auto loadStage = [&](const QString& code, const char* target, const QString& embeddedPath,
-                             QByteArray& bytecode, auto createShader)
+    #if DEBUG_MODE
+        if (haveEmbeddedPair)
         {
-            constexpr UINT flags = D3DCOMPILE_PACK_MATRIX_COLUMN_MAJOR | D3DCOMPILE_ENABLE_STRICTNESS
-                | D3DCOMPILE_OPTIMIZATION_LEVEL3;
-            const QByteArray source = code.toUtf8();
+            const QDateTime vsBuilt = QFileInfo(vsCacheName).lastModified();
+            const QDateTime fsBuilt = QFileInfo(fsCacheName).lastModified();
+            if (vsBuilt < QFileInfo(vsName).lastModified() || fsBuilt < QFileInfo(fsName).lastModified())
+                haveEmbeddedPair = false;
+        }
+    #endif
+
+        constexpr UINT compileFlags = D3DCOMPILE_PACK_MATRIX_COLUMN_MAJOR | D3DCOMPILE_ENABLE_STRICTNESS
+            | D3DCOMPILE_OPTIMIZATION_LEVEL3;
+
+        struct StageJob
+        {
+            const char* target;
+            QByteArray source;
+            QString cacheFile;
+            QString embeddedPath;
+            QByteArray* bytecode;
+            std::function<HRESULT(const QByteArray&)> createShader;
+            ID3DBlob* data = nullptr;
+            ID3DBlob* errors = nullptr;
+            HRESULT result = E_FAIL;
+            bool loadedFromCache = false;
+        };
+
+        auto tryCacheStage = [&](StageJob& job)
+        {
             QCryptographicHash hash(QCryptographicHash::Sha256);
-            hash.addData(target, int(strlen(target)));
-            hash.addData(QByteArray::number(flags) + '\n');
-            hash.addData(source);
-            const QString cacheFile = "/" + QString::fromLatin1(hash.result().toHex()) + ".cso";
+            hash.addData(job.target, int(strlen(job.target)));
+            hash.addData(QByteArray::number(compileFlags) + '\n');
+            hash.addData(job.source);
+            job.cacheFile = "/" + QString::fromLatin1(hash.result().toHex()) + ".cso";
 
             auto loadBytecode = [&](const QString& path)
             {
                 QFile file(path);
                 if (!file.open(QFile::ReadOnly))
                     return false;
-                bytecode = file.readAll();
-                return !bytecode.isEmpty() && SUCCEEDED(createShader(bytecode));
+                *job.bytecode = file.readAll();
+                return !job.bytecode->isEmpty() && SUCCEEDED(job.createShader(*job.bytecode));
             };
-            if (useCache && loadBytecode(packagedCache + cacheFile))
+            if (useCache && loadBytecode(packagedCache + job.cacheFile))
                 return true;
-            if (useLocalCache && loadBytecode(localCache + cacheFile))
+            if (useLocalCache && loadBytecode(localCache + job.cacheFile))
                 return true;
-            if (haveEmbeddedPair && loadBytecode(embeddedPath))
+            if (haveEmbeddedPair && loadBytecode(job.embeddedPath))
                 return true;
+            return false;
+        };
 
-            ID3DBlob* data = nullptr;
-            ID3DBlob* errors = nullptr;
-            HRESULT result = E_FAIL;
-            auto compile = [&] {
-                result = D3DCompile(source.constData(), source.size(), nullptr, nullptr, nullptr,
-                    "main", target, flags, 0, &data, &errors);
-            };
-            DEBUG("Compiling Direct3D shader: " + name + " (" + target + ")");
-            if (App->ShowGraphicsLoading())
+        auto compileStageSync = [compileFlags](StageJob& job)
+        {
+            job.result = D3DCompile(job.source.constData(), job.source.size(), nullptr, nullptr, nullptr,
+                "main", job.target, compileFlags, 0, &job.data, &job.errors);
+        };
+
+        StageJob stages[2] = {
+            { "vs_4_0", vsCode.toUtf8(), QString(), vsCacheName, &vsData,
+              [&](const QByteArray& bytes) { return D3DDevice->CreateVertexShader(bytes.constData(), bytes.size(), nullptr, &d3dVertexShader); } },
+            { "ps_4_0", fsCode.toUtf8(), QString(), fsCacheName, &fsData,
+              [&](const QByteArray& bytes) { return D3DDevice->CreatePixelShader(bytes.constData(), bytes.size(), nullptr, &d3dPixelShader); } }
+        };
+
+        QVector<StageJob*> uncached;
+        for (StageJob& job : stages)
+        {
+            job.loadedFromCache = tryCacheStage(job);
+            if (!job.loadedFromCache)
             {
-                // Compilation does not touch the device. Keep the loading window responsive.
+                DEBUG("Compiling Direct3D shader: " + name + " (" + job.target + ")");
+                uncached.append(&job);
+            }
+        }
+
+        if (!uncached.isEmpty())
+        {
+            const bool showUi = App->ShowGraphicsLoading(name);
+            if (showUi || uncached.size() > 1)
+            {
+                // Compilation does not touch the D3D device, so run VS/PS in parallel and pump loading UI.
                 QEventLoop loop;
-                const std::unique_ptr<QThread> worker(QThread::create(compile));
-                QObject::connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit, Qt::QueuedConnection);
-                worker->start();
-                loop.exec(QEventLoop::ExcludeUserInputEvents);
-                worker->wait();
+                std::vector<std::unique_ptr<QThread>> workers;
+                workers.reserve(uncached.size());
+                std::atomic<int> remaining(uncached.size());
+                for (StageJob* job : uncached)
+                {
+                    workers.emplace_back(QThread::create([job, &compileStageSync, &remaining]()
+                    {
+                        compileStageSync(*job);
+                        remaining.fetch_sub(1, std::memory_order_release);
+                    }));
+                    if (showUi)
+                    {
+                        QObject::connect(workers.back().get(), &QThread::finished, &loop, [&]()
+                        {
+                            if (remaining.load(std::memory_order_acquire) == 0)
+                                loop.quit();
+                        }, Qt::QueuedConnection);
+                    }
+                    workers.back()->start();
+                }
+                if (showUi && remaining.load(std::memory_order_acquire) > 0)
+                    loop.exec(QEventLoop::ExcludeUserInputEvents);
+                for (const auto& worker : workers)
+                    worker->wait();
             }
             else
-                compile();
+                compileStageSync(*uncached[0]);
+        }
 
-            if (FAILED(result))
+        for (StageJob& job : stages)
+        {
+            if (job.loadedFromCache)
+                continue;
+            if (FAILED(job.result))
             {
-                const QString error = errors ? QString::fromUtf8(static_cast<const char*>(errors->GetBufferPointer()),
-                    int(errors->GetBufferSize())).remove(QChar('\0')) : QString::number(quint32(result), 16);
-                WARNING("Loading " + name + " (" + target + ") shader failed\n\t" + error);
-                DEBUG(code);
-                releaseAndReset(errors);
-                releaseAndReset(data);
-                return false;
+                const QString error = job.errors ? QString::fromUtf8(static_cast<const char*>(job.errors->GetBufferPointer()),
+                    int(job.errors->GetBufferSize())).remove(QChar('\0')) : QString::number(quint32(job.result), 16);
+                WARNING("Loading " + name + " (" + job.target + ") shader failed\n\t" + error);
+                DEBUG(QString::fromUtf8(job.source));
+                for (StageJob& other : stages)
+                {
+                    releaseAndReset(other.errors);
+                    releaseAndReset(other.data);
+                }
+                return;
             }
-            releaseAndReset(errors);
-            bytecode = QByteArray(static_cast<const char*>(data->GetBufferPointer()), int(data->GetBufferSize()));
-            releaseAndReset(data);
-            D3DCheckError(createShader(bytecode));
+            releaseAndReset(job.errors);
+            *job.bytecode = QByteArray(static_cast<const char*>(job.data->GetBufferPointer()), int(job.data->GetBufferSize()));
+            releaseAndReset(job.data);
+            D3DCheckError(job.createShader(*job.bytecode));
 
             if (prepareCache || useLocalCache)
             {
                 const QString& directory = prepareCache ? packagedCache : localCache;
                 QDir().mkpath(directory);
-                QSaveFile file(directory + cacheFile);
-                const bool saved = file.open(QFile::WriteOnly) && file.write(bytecode) == bytecode.size() && file.commit();
+                QSaveFile file(directory + job.cacheFile);
+                const bool saved = file.open(QFile::WriteOnly) && file.write(*job.bytecode) == job.bytecode->size() && file.commit();
                 if (!saved && prepareCache)
                     FATAL("Could not write packaged shader cache: " + file.fileName());
             }
-            return true;
-        };
-
-        if (!loadStage(vsCode, "vs_4_0", vsCacheName, vsData, [&](const QByteArray& bytes) {
-            return D3DDevice->CreateVertexShader(bytes.constData(), bytes.size(), nullptr, &d3dVertexShader);
-        }) || !loadStage(fsCode, "ps_4_0", fsCacheName, fsData, [&](const QByteArray& bytes) {
-            return D3DDevice->CreatePixelShader(bytes.constData(), bytes.size(), nullptr, &d3dPixelShader);
-        }))
-            return;
+        }
 
         // Create layout if needed
         if (!d3dInputLayout[vertexFormat])

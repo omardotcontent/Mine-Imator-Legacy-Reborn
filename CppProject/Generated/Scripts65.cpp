@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/ExternalRig.hpp"
 
 namespace CppProject
 {
@@ -671,7 +672,17 @@ namespace CppProject
 	RealType temp_update_model_timeline_parts(ScopeAny self)
 	{
 		if (sVar(model_file) == null_)
+		{
+			if (ext_rig_temp_has_rig(self->id))
+			{
+				withAll (obj_timeline, self->id)
+				{
+					if (self->temp == self.otherId && self->part_of == null_ && self->type == e_tl_type_MODEL)
+						ext_rig_sync_timeline_parts(ScopeAny(self), self->id);
+				}
+			}
 			return IntType(0);
+		}
 		withAll (obj_timeline, self->id)
 		{
 			if (self->temp != self.otherId)
@@ -693,9 +704,9 @@ namespace CppProject
 	{
 		withAll (obj_timeline, self->id)
 		{
-			if (self->temp != self.otherId || self->part_list == null_)
+			if (self->temp != self.otherId || (self->part_list == null_ && !(self->part_of == null_ && self->type == e_tl_type_MODEL && ext_rig_temp_has_rig(self->temp))))
 				continue;
-			if (hobj != null_ && !(global::_app->history_undo > 0))
+			if (self->part_list != null_ && hobj != null_ && !(global::_app->history_undo > 0))
 			{
 				for (IntType p = IntType(0); p < ds_list_size(self->part_list); p++)
 				{
@@ -731,24 +742,30 @@ namespace CppProject
 				ObjType(obj_history, hobj)->usage_kf_ik_target_angle_amount = IntType(0);
 				ObjType(obj_history, hobj)->usage_kf_attractor_amount = IntType(0);
 			}
-			for (IntType p = IntType(0); p < ds_list_size(self->part_list); p++)
+			if (self->part_list != null_)
 			{
-				withOne (Object, DsList(self->part_list).Value(p), self->id)
+				for (IntType p = IntType(0); p < ds_list_size(self->part_list); p++)
 				{
-					if (ds_list_size(sInt(keyframe_list)) == IntType(0))
+					withOne (Object, DsList(self->part_list).Value(p), self->id)
 					{
-						BoolType unused = true;
-						if (idVar(sVar(temp), model_file) != null_ && ds_list_find_index(idInt(sVar(temp), model_hide_list), sVar(model_part_name)) == -IntType(1))
+						if (ds_list_size(sInt(keyframe_list)) == IntType(0))
 						{
-							for (IntType mp = IntType(0); mp < ds_list_size(idInt(idVar(sVar(temp), model_file), file_part_list)); mp++)
+							BoolType unused = true;
+							if (idVar(sVar(temp), model_file) != null_ && ds_list_find_index(idInt(sVar(temp), model_hide_list), sVar(model_part_name)) == -IntType(1))
 							{
-								if (ObjType(obj_model_part, DsList(idInt(idVar(sVar(temp), model_file), file_part_list)).Value(mp))->name == sVar(model_part_name))
+								for (IntType mp = IntType(0); mp < ds_list_size(idInt(idVar(sVar(temp), model_file), file_part_list)); mp++)
 								{
-									unused = false;
-									break;
+									if (ObjType(obj_model_part, DsList(idInt(idVar(sVar(temp), model_file), file_part_list)).Value(mp))->name == sVar(model_part_name))
+									{
+										unused = false;
+										break;
+									}
 								}
 							}
-						}
+							else if (idVar(sVar(temp), model_file) == null_ && ext_rig_temp_has_bone_name(sVar(temp), sVar(model_part_name).Str().QStr()))
+							{
+								unused = false;
+							}
 						if (unused)
 						{
 							for (IntType t = IntType(0); t < ds_list_size(sInt(tree_list)); t++)
@@ -781,6 +798,7 @@ namespace CppProject
 				}
 				
 			}
+			}
 			withAll (obj_timeline, self->id)
 				if (self->delete_ready)
 					instance_destroy(ScopeAny(self));
@@ -812,6 +830,10 @@ namespace CppProject
 						ds_list_add({ self->part_list, tl_new_part(self, part) });
 				}
 				tl_update_part_list(ScopeAny(self), idVar(self->temp, model_file), self->id);
+			}
+			else if (ext_rig_temp_has_rig(self->temp))
+			{
+				ext_rig_sync_timeline_parts(ScopeAny(self), self->id);
 			}
 			tl_update_type_name(ScopeAny(self));
 			tl_update_display_name(ScopeAny(self));

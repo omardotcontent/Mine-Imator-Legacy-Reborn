@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/Displacement.hpp"
 
 namespace CppProject
 {
@@ -396,16 +397,20 @@ namespace CppProject
 		if (!is_undefined(DsMap(sInt(uniform_map)).Value(/*"uDefaultEmissive"*/ STR(3266))) && DsMap(sInt(uniform_map)).Value(/*"uDefaultEmissive"*/ STR(3266)) > -IntType(1))
 			render_set_uniform(/*"uDefaultEmissive"*/ STR(3266), global::_app->project_render_block_emissive);
 		{
+			DisplacementResetRenderState();
 			extern RealType g_project_render_pbr_normal_strength;
-			extern BoolType g_project_render_pbr_pom_enable;
 			extern RealType g_project_render_pbr_pom_depth;
 			extern IntType g_project_render_pbr_pom_samples;
 			extern RealType g_project_render_pbr_emissive_strength;
 			extern RealType g_project_render_pbr_ao_strength;
 			render_set_uniform(StringType("uPbrNormalStrength"), g_project_render_pbr_normal_strength);
-			render_set_uniform_int(StringType("uPbrPomEnable"), (global::_app->project_render_material_maps > 0 && g_project_render_pbr_pom_enable) ? IntType(1) : IntType(0));
+			render_set_uniform_int(StringType("uPbrPomEnable"), (global::_app->project_render_material_maps > 0 && g_project_render_pbr_disp_mode == IntType(3)) ? IntType(1) : IntType(0));
 			render_set_uniform(StringType("uPbrPomDepth"), g_project_render_pbr_pom_depth);
 			render_set_uniform_int(StringType("uPbrPomSamples"), g_project_render_pbr_pom_samples);
+			render_set_uniform_int(StringType("uPbrFaceMask"), IntType(63));
+			render_set_uniform(StringType("uPbrObjX"), ArrType::From({ 1.0, 0.0, 0.0, 0.0 }));
+			render_set_uniform(StringType("uPbrObjY"), ArrType::From({ 0.0, 1.0, 0.0, 0.0 }));
+			render_set_uniform(StringType("uPbrObjZ"), ArrType::From({ 0.0, 0.0, 1.0, 0.0 }));
 			render_set_uniform(StringType("uPbrEmissiveStrength"), g_project_render_pbr_emissive_strength);
 			render_set_uniform(StringType("uPbrAoStrength"), g_project_render_pbr_ao_strength);
 			render_set_uniform_vec2(StringType("uPbrTileGrid"), 1.0, 1.0);

@@ -27,6 +27,9 @@ namespace CppProject
 	
 	void action_tl_keyframes_paste(ScopeAny self, VarType position)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked() && !(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			return;
 		if (sReal(history_undo) > 0)
 		{
 			withOne (obj_history, global::history_data, self->id)
@@ -51,6 +54,8 @@ namespace CppProject
 			}
 			else
 			{
+				if (sInt(copy_kf_amount) <= IntType(0))
+					return;
 				pos = position;
 				withOne (obj_history, history_set(self, ID_action_tl_keyframes_paste), self->id)
 				{
@@ -79,6 +84,9 @@ namespace CppProject
 	
 	void action_tl_keyframes_remove(ScopeAny self)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked() && !(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			return;
 		if (sReal(history_undo) > 0)
 		{
 			withOne (obj_history, global::history_data, self->id)
@@ -92,6 +100,17 @@ namespace CppProject
 		{
 			if (!(sReal(history_redo) > 0))
 			{
+				BoolType hasSelKf = false;
+				withAll (obj_keyframe, self->id)
+				{
+					if (self->selected > 0)
+					{
+						hasSelKf = true;
+						break;
+					}
+				}
+				if (!hasSelKf)
+					return;
 				withOne (obj_history, history_set(self, ID_action_tl_keyframes_remove), self->id)
 				{
 					history_save_keyframes(self);
@@ -199,6 +218,7 @@ namespace CppProject
 		withAll (obj_timeline, self->id)
 			self->update_values = false;
 		
+		QVector<IntType> resizedKfs;
 		if (sReal(history_undo) > 0)
 		{
 			withOne (obj_history, global::history_data, self->id)
@@ -210,6 +230,7 @@ namespace CppProject
 						self->new_position = ObjType(obj_history, self.otherId)->kf_resize_old_pos.Value(k);
 						if (self->position == self->new_position)
 							continue;
+						resizedKfs.append(self->id);
 						self->value[e_value_SOUND_START] = ObjType(obj_history, self.otherId)->kf_resize_old_start.Value(k);
 						for (IntType a = IntType(0); a < ObjType(obj_history, self.otherId)->kf_resize_amount; a++)
 							if (save_id_find(ObjType(obj_history, self.otherId)->kf_resize_tl_save_id.Value(a)) == self->timeline && ObjType(obj_history, self.otherId)->kf_resize_new_index.Value(a) > ds_list_find_index(idInt(self->timeline, keyframe_list), self->id))
@@ -234,6 +255,7 @@ namespace CppProject
 							self->new_position = ObjType(obj_history, self.otherId)->kf_resize_new_pos.Value(k);
 							if (self->position == self->new_position)
 								continue;
+							resizedKfs.append(self->id);
 							self->value[e_value_SOUND_START] = ObjType(obj_history, self.otherId)->kf_resize_new_start.Value(k);
 							for (IntType a = IntType(0); a < ObjType(obj_history, self.otherId)->kf_resize_amount; a++)
 								if (save_id_find(ObjType(obj_history, self.otherId)->kf_resize_tl_save_id.Value(a)) == self->timeline && ObjType(obj_history, self.otherId)->kf_resize_old_index.Value(a) > ds_list_find_index(idInt(self->timeline, keyframe_list), self->id))
@@ -274,15 +296,16 @@ namespace CppProject
 		
 		if (sReal(history_undo) > 0 || sReal(history_redo) > 0)
 		{
-			withAll (obj_keyframe, self->id)
+			for (IntType kfId : resizedKfs)
 			{
-				if (!(self->selected > 0) || self->position == self->new_position)
+				if (!instance_exists(kfId))
 					continue;
-				withOne (Object, self->timeline, self->id)
-					tl_keyframe_add(self, ObjType(obj_keyframe, self.otherId)->new_position, self.otherId);
-				
+				withOne (obj_keyframe, kfId, self->id)
+				{
+					withOne (Object, self->timeline, self->id)
+						tl_keyframe_add(self, ObjType(obj_keyframe, self.otherId)->new_position, self.otherId);
+				}
 			}
-			
 		}
 		tl_update_length();
 		withAll (obj_timeline, self->id)
@@ -293,6 +316,9 @@ namespace CppProject
 	
 	void action_tl_keyframe_create(ScopeAny self, VarType timeline, VarType position)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked() && !(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			return;
 		if (sReal(history_undo) > 0)
 		{
 			withOne (obj_history, global::history_data, self->id)
@@ -638,6 +664,8 @@ namespace CppProject
 			}
 			else
 			{
+				if (timeline == null_ || !instance_exists(timeline))
+					return;
 				VarType hobj = history_save_var_start(self, ID_action_tl_lock, false);
 				action_tl_lock_tree(timeline, !(idVar(timeline, lock) > 0), hobj);
 			}
@@ -702,6 +730,8 @@ namespace CppProject
 	
 	void action_tl_lock_tree(VarType tl, BoolType nval, VarType hobj)
 	{
+		if (tl == null_ || !instance_exists(tl))
+			return;
 		withOne (obj_history, hobj, noone)
 			history_save_var(self, tl, idVar(tl, lock), nval);
 		

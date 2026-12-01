@@ -1,8 +1,11 @@
 #include "StringType.hpp"
 #include "Generated/Scripts.hpp"
+#include <QMutex>
+#include <QMutexLocker>
 
 namespace CppProject
 {
+	static QRecursiveMutex s_stringThreadMutex;
 	QString StringType::empty = "";
 	BoolType StringType::qThreadActive = false;
 	StringType::QThreadData* StringType::appThreadData = nullptr;
@@ -24,7 +27,7 @@ namespace CppProject
 
 	StringType::StringType(const char* str)
 	{
-		if (strlen(str))
+		if (str && strlen(str))
 			Set(str);
 	}
 
@@ -258,11 +261,14 @@ namespace CppProject
 			if (omp_get_num_threads() > 1) // Accessed in OpenMP thread
 				return ompThreadData;
 			else
-				return qThreadData.value(QThread::currentThread(), nullptr);
+			{
+				QMutexLocker lock(&s_stringThreadMutex);
+				return qThreadData.value(QThread::currentThread(), appThreadData);
+			}
 		}
 		else
 		{
-			if (appThreadData->ompActive)
+			if (appThreadData && appThreadData->ompActive)
 				return ompThreadData;
 			else
 				return appThreadData;
@@ -271,6 +277,7 @@ namespace CppProject
 
 	void StringType::AddQThread(QThread* thread)
 	{
+		QMutexLocker lock(&s_stringThreadMutex);
 		// QThread pointer as key
 		QThreadData* data = new QThreadData;
 		qThreadData[thread] = data;

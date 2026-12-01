@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Render/SkyClouds.hpp"
+#include "Render/Displacement.hpp"
 #include <cmath>
 
 namespace CppProject
@@ -48,6 +49,8 @@ namespace CppProject
 		surf = global::render_surface.Value(IntType(0));
 		global::render_alpha_hash = false;
 		global::render_alpha_hash_force = true;
+		extern void DisplacementPrepareFrameBudget();
+		DisplacementPrepareFrameBudget();
 		extern void render_planar_mirrors(ScopeAny self, BoolType highQuality);
 		render_planar_mirrors(self, false);
 		surface_set_target((IntType)(surf));
@@ -233,6 +236,11 @@ namespace CppProject
 	
 	RealType render_set_texture(VarType tex, StringType type)
 	{
+		if (type == /*""*/ STR(0))
+			DisplacementSetDiffuseSprite(global::shader_texture_surface ? IntType(null_) : (IntType)(tex));
+		else if (type == /*"Normal"*/ STR(2859))
+			DisplacementSetNormalSprite(global::shader_texture_surface ? IntType(null_) : (IntType)(tex));
+
 		VarType sampler;
 		RealType scalex, scaley;
 		sampler = DsMap(idInt(global::render_shader_obj, sampler_map)).Value(/*"uTexture"*/ STR(2072) + type);
@@ -309,6 +317,15 @@ namespace CppProject
 	
 	void render_set_uniform_int(StringType name, VarType val)
 	{
+		if (!is_array(val))
+		{
+			if (name == /*"uIsWater"*/ STR(2863))
+				DisplacementSetWater(val > IntType(0));
+			else if (name == /*"uIsSky"*/ STR(3114))
+				DisplacementSetSky(val > IntType(0));
+			else if (name == /*"uIsGround"*/ STR(2865))
+				DisplacementSetGround(val > IntType(0));
+		}
 		VarType uniform = DsMap(idInt(global::render_shader_obj, uniform_map)).Value(name);
 		if (!is_undefined(uniform) && uniform > -IntType(1))
 		{
@@ -343,6 +360,8 @@ namespace CppProject
 	
 	void render_set_uniform_vec2(StringType name, VarType xx, VarType yy)
 	{
+		if (name == StringType("uPbrTileGrid"))
+			DisplacementSetTileGrid((float)(RealType)xx, (float)(RealType)yy);
 		VarType uniform = DsMap(idInt(global::render_shader_obj, uniform_map)).Value(name);
 		if (!is_undefined(uniform) && uniform > -IntType(1))
 			shader_submit_vec2(uniform, xx, yy);

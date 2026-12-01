@@ -253,23 +253,27 @@ namespace CppProject
 		itemh = (sReal(setting_timeline_compact) > 0) ? IntType(20) : IntType(24);
 		itemhalf = itemh / 2.0;
 		indent = IntType(20);
+		extern RealType anim_layers_get_panel_width(RealType contentWidth);
+		extern BoolType anim_layers_is_active_locked();
+		RealType layersPanelW = anim_layers_get_panel_width(sVar(content_width));
+		RealType availW = max({ IntType(128), sVar(content_width) - layersPanelW });
 		tlhierarchy = (sStr(timeline_search) == /*""*/ STR(0));
 		headerw = sVar(content_width);
 		headerh = IntType(32);
 		headerx = sVar(content_x);
 		headery = sVar(content_y);
-		barw = sVar(content_width) - idVar(sVar(tab), list_width);
+		listw = min({ idVar(sVar(timeline), list_width), availW });
+		listx = sVar(content_x) + layersPanelW;
+		barw = availW - listw;
 		barh = IntType(32);
-		barx = sVar(content_x) + min({ idVar(sVar(timeline), list_width), sVar(content_width) });
+		barx = listx + listw;
 		bary = sVar(content_y) + headerh;
-		listx = sVar(content_x);
 		listy = sVar(content_y) + (headerh + barh);
-		listw = min({ idVar(sVar(timeline), list_width), sVar(content_width) });
 		listh = (sVar(content_height) - (headerh + barh) - ((IntType(12) * (IntType)ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll_tl))->needed)));
 		show_hor_scroll = (ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll))->needed && !(sReal(timeline_playing) > 0 && sVar(setting_timeline_autoscroll) > 0));
-		tlx = sVar(content_x) + listw;
+		tlx = listx + listw;
 		tly = sVar(content_y) + (headerh + barh);
-		tlw = sVar(content_width) - (IntType(12) * (IntType)ObjType(obj_scrollbar, idInt(sVar(timeline), ver_scroll))->needed) - listw;
+		tlw = availW - (IntType(12) * (IntType)ObjType(obj_scrollbar, idInt(sVar(timeline), ver_scroll))->needed) - listw;
 		tlh = (sVar(content_height) - (headerh + barh) - ((IntType(12) * (IntType)show_hor_scroll)));
 		markerbarx = tlx;
 		markerbary = (sVar(content_y) + sVar(content_height)) - ((IntType(12) * (IntType)show_hor_scroll) + IntType(24));
@@ -335,7 +339,7 @@ namespace CppProject
 			timex += string_width(timelabel);
 		}
 		timex += IntType(8);
-		context_menu_area(self, { headerx, headery, timex, headerh, /*"toolbarviewtimelineplayback"*/ STR(1739), null_, null_, null_, null_ });
+		context_menu_area(self, { headerx, headery, timex - headerx, headerh, /*"toolbarviewtimelineplayback"*/ STR(1739), null_, null_, null_, null_ });
 		VarType buttonsxstart, buttonsx, buttonsy;
 		buttonsxstart = (sReal(timeline_settings_w) == null_ ? 0.0 : floor((headerx + (RealType)headerw / 2.0) - sReal(timeline_settings_w) / 2.0));
 		buttonsx = max({ timex, buttonsxstart });
@@ -381,11 +385,22 @@ namespace CppProject
 		
 		
 		draw_button_icon(self, { /*"timelineloop"*/ STR(4144), buttonsx, buttonsy, IntType(24), IntType(24), sVar(timeline_repeat) > 0 || sVar(timeline_seamless_repeat) > 0, (sVar(timeline_seamless_repeat) > 0) ? icons_REPEAT_SEAMLESS : icons_REPEAT, ID_action_tl_play_repeat, false, tooltip });
-		buttonsx += IntType(16) + IntType(6);
+		buttonsx += IntType(24) + IntType(6);
 		sReal(timeline_settings_w) = (buttonsx - buttonsxstart);
+		RealType centerButtonsEnd = buttonsx + IntType(8);
 		buttonsxstart = (sReal(timeline_settings_right_w) == null_ ? IntType(0) : real(headerx + headerw - sReal(timeline_settings_right_w) - IntType(4)));
 		buttonsx = max({ buttonsx, buttonsxstart });
 		buttonsxstart = buttonsx;
+		extern RealType anim_layers_draw_header_controls(ScopeAny self, RealType x, RealType y, RealType h, RealType maxW);
+		RealType rightFixedW = (!(sReal(setting_advanced_mode) > 0) ? RealType(196) : RealType(134));
+		RealType layersAvailW = max({ RealType(0), (RealType)(headerx + headerw - IntType(4) - rightFixedW - centerButtonsEnd) });
+		RealType layersW = anim_layers_draw_header_controls(self, buttonsx, headery, headerh, layersAvailW);
+		if (layersW > RealType(0))
+		{
+			buttonsx += layersW;
+			draw_divide_vertical(buttonsx, buttonsy, IntType(24));
+			buttonsx += IntType(4);
+		}
 		if (!(sReal(setting_advanced_mode) > 0))
 		{
 			if (draw_button_icon(self, { /*"timelinewalkcycle"*/ STR(4145), buttonsx, buttonsy, IntType(24), IntType(24), false, icons_WALK_CYCLE, null_, !file_exists_lib(sStr(timeline_settings_walk_fn)), /*"tooltiptlwalk"*/ STR(4146) }))
@@ -901,9 +916,9 @@ namespace CppProject
 		BoolType itemhover, buttonhover;
 		buttonsize = IntType(16);
 		buttonpad = (itemh - buttonsize) / 2.0;
-		draw_box(sVar(content_x), bary, listw, sVar(content_height) - headerh, false, global::c_level_middle, IntType(1));
-		draw_divide_vertical(sVar(content_x) + listw, tly - barh, sVar(content_height) - headerh);
-		draw_divide(sVar(content_x), bary, listw);
+		draw_box(listx, bary, listw, sVar(content_height) - headerh, false, global::c_level_middle, IntType(1));
+		draw_divide_vertical(listx + listw, tly - barh, sVar(content_height) - headerh);
+		draw_divide(listx, bary, listw);
 		if (sReal(setting_advanced_mode) > 0)
 		{
 			if (draw_button_icon(self, { /*"timelinefilter"*/ STR(4165), listx + IntType(8), bary + IntType(4), IntType(24), IntType(24), sVar(setting_timeline_hide_ghosts) > 0 || !array_equals(VarType::CreateRef(sVar(timeline_hide_color_tag)), VarType::CreateRef(array_create({ array_length(VarType::CreateRef(sVar(timeline_hide_color_tag))), false }))), icons_FILTER, null_, false, /*"tooltiptlfilter"*/ STR(4166) }))
@@ -931,7 +946,7 @@ namespace CppProject
 			if (sVar(dy) > listy + listh)
 				break;
 			tl = DsList(sInt(tree_visible_list)).Value(t);
-			itemx = (sVar(content_x) + (indent * idReal(tl, indent_level))) - ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll_tl))->value;
+			itemx = (listx + (indent * idReal(tl, indent_level))) - ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll_tl))->value;
 			itemy = sVar(dy);
 			itemw = listw - IntType(8) - (indent * idReal(tl, indent_level)) + ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll_tl))->value;
 			itemhover = (tl == mousetl) && mouseinnames;
@@ -966,10 +981,10 @@ namespace CppProject
 				app_stop_place(self);
 			}
 			if ((itemhover && sBool(mouse_left)) || idReal(tl, selected) > 0)
-				draw_box(sVar(content_x), itemy, listw, itemh, false, global::c_accent_overlay, global::a_accent_overlay);
+				draw_box(listx, itemy, listw, itemh, false, global::c_accent_overlay, global::a_accent_overlay);
 			else
 				if (idReal(tl, selected) > 0 || itemhover || tl == sVar(context_menu_value) || ((sVar(window_busy) == /*"timelineclick"*/ STR(4168)) && sVar(timeline_select) == tl) || ((sVar(window_busy) == /*"timelineclick"*/ STR(4168) && sVar(window_busy) == /*"place"*/ STR(130)) && sVar(timeline_select) == tl))
-					draw_box(sVar(content_x), itemy, listw, itemh, false, global::c_overlay, global::a_overlay);
+					draw_box(listx, itemy, listw, itemh, false, global::c_overlay, global::a_overlay);
 			
 			xx = itemx + itemw - ((buttonsize + IntType(4)) * (IntType)(itemhover || idVar(tl, hide) > 0 || idVar(tl, lock) > 0 || (!(sVar(setting_timeline_hide_ghosts) > 0) && idVar(tl, ghost) > 0)));
 			if (itemhover || idVar(tl, hide) > 0)
@@ -1021,7 +1036,7 @@ namespace CppProject
 			minw -= 4.0;
 			if (tlhierarchy)
 			{
-				VarType connectx = sVar(content_x) + IntType(4) - ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll_tl))->value;
+				VarType connectx = listx + IntType(4) - ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll_tl))->value;
 				VarType index = null_;
 				for (IntType i = IntType(0); i < array_length(VarType::CreateRef(idArr(tl, level_display))); i++)
 				{
@@ -1194,16 +1209,16 @@ namespace CppProject
 			{
 				if (sVar(timeline_move_highlight_tl) == tl)
 				{
-					draw_box(sVar(content_x), sVar(dy), listw, itemh, false, global::c_hover, global::a_hover);
+					draw_box(listx, sVar(dy), listw, itemh, false, global::c_hover, global::a_hover);
 				}
 				else
 					if (sVar(timeline_move_highlight_tl) == null_)
 					{
 						if (sVar(timeline_move_highlight_pos) == t)
-							draw_box(sVar(content_x), max({ tly, sVar(dy) - IntType(2) }), listw, IntType(4), false, global::c_hover, global::a_hover);
+							draw_box(listx, max({ tly, sVar(dy) - IntType(2) }), listw, IntType(4), false, global::c_hover, global::a_hover);
 						else
 							if (sVar(timeline_move_highlight_pos) == t + IntType(1))
-								draw_box(sVar(content_x), sVar(dy) + itemh - IntType(2), listw, IntType(4), false, global::c_hover, global::a_hover);
+								draw_box(listx, sVar(dy) + itemh - IntType(2), listw, IntType(4), false, global::c_hover, global::a_hover);
 						
 					}
 				
@@ -1265,7 +1280,7 @@ namespace CppProject
 		if (sVar(window_busy) == /*"timelinelistresize"*/ STR(4180))
 		{
 			sInt(mouse_cursor) = cr_size_we;
-			idVar(sVar(tab), list_width) = clamp(sVar(timeline_list_resize_start) + (gmlGlobal::mouse_x - sReal(mouse_click_x)), IntType(128), sVar(content_width));
+			idVar(sVar(tab), list_width) = clamp(sVar(timeline_list_resize_start) + (gmlGlobal::mouse_x - sReal(mouse_click_x)), IntType(128), availW);
 			if (!sBool(mouse_left))
 				sVar(window_busy) = /*""*/ STR(0);
 		}
@@ -1298,13 +1313,13 @@ namespace CppProject
 				context_menu_area(self, { sVar(content_x), sVar(content_y), sVar(content_width), sVar(content_height), /*"timeline"*/ STR(138), null_, null_, null_, null_ });
 			
 		}
-		if (mousekfstart > 0)
+		if (mousekfstart > 0 && !anim_layers_is_active_locked())
 		{
 			sInt(mouse_cursor) = cr_size_we;
 			if (sBool(mouse_left_pressed))
 				action_tl_keyframes_sound_resize_start(self);
 		}
-		if (mousekfend > 0)
+		if (mousekfend > 0 && !anim_layers_is_active_locked())
 		{
 			sInt(mouse_cursor) = cr_size_we;
 			if (sBool(mouse_left_pressed))
@@ -1331,7 +1346,7 @@ namespace CppProject
 							action_tl_keyframe_deselect(self, ObjType(obj_keyframe, mousekf)->timeline, mousekf);
 							app_mouse_clear(self);
 						}
-						else
+						else if (!anim_layers_is_active_locked())
 							action_tl_keyframes_move_start(self, mousekf);
 						
 					}
@@ -1343,7 +1358,8 @@ namespace CppProject
 							else
 								action_tl_keyframe_select_single(self, ObjType(obj_keyframe, mousekf)->timeline, mousekf);
 							
-							action_tl_keyframes_move_start(self, mousekf);
+							if (!anim_layers_is_active_locked())
+								action_tl_keyframes_move_start(self, mousekf);
 						}
 						else
 							action_tl_select(self, ObjType(obj_keyframe, mousekf)->timeline);
@@ -1417,9 +1433,9 @@ namespace CppProject
 				sReal(mouse_click_y) += sReal(mouse_dy);
 			}
 			RealType x1, y1, x2, y2;
-			x1 = clamp(sReal(mouse_click_x), sVar(content_x), tlx);
+			x1 = clamp(sReal(mouse_click_x), listx, tlx);
 			y1 = clamp(sReal(mouse_click_y) + (sVar(timeline_select_startv) - ObjType(obj_scrollbar, idInt(sVar(timeline), ver_scroll))->value), listy, listy + tlh);
-			x2 = clamp(gmlGlobal::mouse_x, sVar(content_x), tlx);
+			x2 = clamp(gmlGlobal::mouse_x, listx, tlx);
 			y2 = clamp(gmlGlobal::mouse_y, listy, listy + tlh);
 			if (x2 < x1)
 			{
@@ -1511,7 +1527,10 @@ namespace CppProject
 				if (sVar(timeline_select) > 0)
 				{
 					if (idReal(sVar(timeline_select), selected) > 0 && sVar(timeline_marker) == sVar(timeline_mouse_pos))
-						action_tl_keyframe_create(self, sVar(timeline_select), sVar(timeline_mouse_pos));
+					{
+						if (!anim_layers_is_active_locked())
+							action_tl_keyframe_create(self, sVar(timeline_select), sVar(timeline_mouse_pos));
+					}
 					else
 						action_tl_select(self, sVar(timeline_select));
 					
@@ -1729,8 +1748,13 @@ namespace CppProject
 		if (sVar(content_height) > (barh + headerh + IntType(12)) && (!(sReal(timeline_playing) > 0) || !(sVar(setting_timeline_autoscroll) > 0)))
 		{
 			if (ObjType(obj_scrollbar, idInt(sVar(timeline), hor_scroll))->needed)
-				draw_box(tlx, sVar(content_y) + sVar(content_height) - IntType(12), sVar(content_width) - listw, IntType(12), false, global::c_level_middle, IntType(1));
+				draw_box(tlx, sVar(content_y) + sVar(content_height) - IntType(12), availW - listw, IntType(12), false, global::c_level_middle, IntType(1));
 			scrollbar_draw(self, idInt(sVar(timeline), hor_scroll), e_scroll_HORIZONTAL, tlx, sVar(content_y) + sVar(content_height) - IntType(12), tlw, floor(max({ sVar(timeline_length), sVar(timeline_marker), sVar(timeline_marker_length) }) * sVar(timeline_zoom) + tlw));
+		}
+		if (layersPanelW > 0.0)
+		{
+			extern void anim_layers_draw_panel(ScopeAny self, RealType x, RealType y, RealType w, RealType h);
+			anim_layers_draw_panel(self, sVar(content_x), bary, layersPanelW, sVar(content_height) - headerh);
 		}
 		if (sBool(content_mouseon))
 		{

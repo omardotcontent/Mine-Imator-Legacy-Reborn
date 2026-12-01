@@ -688,9 +688,12 @@ namespace CppProject
 		{
 			extern IntType g_project_render_pbr_format;
 			extern RealType g_project_render_pbr_normal_strength;
-			extern BoolType g_project_render_pbr_pom_enable;
 			extern RealType g_project_render_pbr_pom_depth;
 			extern IntType g_project_render_pbr_pom_samples;
+			extern IntType g_project_render_pbr_disp_mode;
+			extern IntType g_project_render_pbr_disp_res;
+			extern IntType g_project_render_pbr_disp_max_objects;
+			extern IntType g_project_render_pbr_disp_max_tris;
 			extern RealType g_project_render_pbr_emissive_strength;
 			extern RealType g_project_render_pbr_ao_strength;
 			extern IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false);
@@ -705,18 +708,43 @@ namespace CppProject
 			draw_meter(self, StringType("renderpbrnormalstrength"), sVar(dx), sVar(dy), sVar(dw), round(g_project_render_pbr_normal_strength * 100.0), IntType(0), IntType(200), IntType(100), IntType(1), GetRenderSettingTbx(1, true, false), IntType(2991));
 			tab_next(self);
 
-			tab_control_switch(self);
-			draw_switch(self, StringType("renderpbrpomenable"), sVar(dx), sVar(dy), g_project_render_pbr_pom_enable, IntType(2992), StringType("renderpbrpomenabletip"));
+			StringType disptxt =
+				(g_project_render_pbr_disp_mode == IntType(1)) ? text_get({ StringType("renderpbrdispmodevoxel") }) :
+				((g_project_render_pbr_disp_mode == IntType(2)) ? text_get({ StringType("renderpbrdispmodesmooth") }) :
+				((g_project_render_pbr_disp_mode == IntType(3)) ? text_get({ StringType("renderpbrdispmodepom") }) :
+				text_get({ StringType("renderpbrdispmodeoff") })));
+			tab_control_menu(self);
+			draw_button_menu(self, { StringType("renderpbrdispmode"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), g_project_render_pbr_disp_mode, disptxt, IntType(3053) });
 			tab_next(self);
 
-			if (g_project_render_pbr_pom_enable)
+			if (g_project_render_pbr_disp_mode > IntType(0))
 			{
 				tab_control_meter(self);
 				draw_meter(self, StringType("renderpbrpomdepth"), sVar(dx), sVar(dy), sVar(dw), round(g_project_render_pbr_pom_depth * 200.0) / 2.0, IntType(0), IntType(25), IntType(6), 0.5, GetRenderSettingTbx(2, true, false), IntType(2993));
 				tab_next(self);
 
+				if (g_project_render_pbr_disp_mode == IntType(1) || g_project_render_pbr_disp_mode == IntType(2))
+				{
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderpbrdispres"), sVar(dx), sVar(dy), sVar(dw), g_project_render_pbr_disp_res, IntType(8), IntType(512), IntType(32), IntType(4), GetRenderSettingTbx(6, false, true), IntType(3054), StringType("renderpbrdisprestip"));
+					tab_next(self);
+				}
+				else if (g_project_render_pbr_disp_mode == IntType(3))
+				{
+					tab_control_meter(self);
+					draw_meter(self, StringType("renderpbrpomsamples"), sVar(dx), sVar(dy), sVar(dw), g_project_render_pbr_pom_samples, IntType(4), IntType(32), IntType(12), IntType(1), GetRenderSettingTbx(3, false, true), IntType(2994));
+					tab_next(self);
+				}
+			}
+
+			if (g_project_render_pbr_disp_mode == IntType(1) || g_project_render_pbr_disp_mode == IntType(2))
+			{
 				tab_control_meter(self);
-				draw_meter(self, StringType("renderpbrpomsamples"), sVar(dx), sVar(dy), sVar(dw), g_project_render_pbr_pom_samples, IntType(4), IntType(32), IntType(12), IntType(1), GetRenderSettingTbx(3, false, true), IntType(2994));
+				draw_meter(self, StringType("renderpbrdispmaxobjects"), sVar(dx), sVar(dy), sVar(dw), g_project_render_pbr_disp_max_objects, IntType(1), IntType(512), IntType(64), IntType(1), GetRenderSettingTbx(7, false, true), IntType(3069), StringType("renderpbrdispmaxobjectstip"));
+				tab_next(self);
+
+				tab_control_meter(self);
+				draw_meter(self, StringType("renderpbrdispmaxtris"), sVar(dx), sVar(dy), sVar(dw), g_project_render_pbr_disp_max_tris, IntType(50), IntType(10000), IntType(2000), IntType(50), GetRenderSettingTbx(8, false, true), IntType(3070), StringType("renderpbrdispmaxtristip"));
 				tab_next(self);
 			}
 

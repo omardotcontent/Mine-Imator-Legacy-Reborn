@@ -727,6 +727,8 @@ namespace CppProject
 			}
 			else
 			{
+				if (timeline == null_ || !instance_exists(timeline))
+					return;
 				VarType hobj = history_save_var_start(self, ID_action_tl_hide, false);
 				action_tl_hide_tree(timeline, !(idVar(timeline, hide) > 0), hobj);
 			}
@@ -774,6 +776,8 @@ namespace CppProject
 	
 	void action_tl_hide_tree(VarType tl, BoolType nval, VarType hobj)
 	{
+		if (tl == null_ || !instance_exists(tl))
+			return;
 		withOne (obj_history, hobj, noone)
 			history_save_var(self, tl, idVar(tl, hide), nval);
 		

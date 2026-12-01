@@ -1,5 +1,6 @@
 #include "VertexBuffer.hpp"
 #include "Shader.hpp"
+#include "Render/Displacement.hpp"
 
 namespace CppProject
 {
@@ -63,6 +64,7 @@ namespace CppProject
 
 	VertexBuffer::~VertexBuffer()
 	{
+		DisplacementOnVertexBufferDestroyed(id);
 		for (Mesh<>* mesh : meshes)
 			delete mesh;
 	}

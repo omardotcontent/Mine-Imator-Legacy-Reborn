@@ -13,18 +13,25 @@
 #include <QTextStream>
 #include <QUrl>
 #include <QtEndian>
+#include <ufbx.h>
 
 namespace CppProject
 {
 	bool IsExternalMesh(const QString& path)
 	{
 		const QString ext = QFileInfo(path).suffix().toLower();
-		return ext == "obj" || ext == "gltf" || ext == "glb" || ext == "bbmodel";
+		return ext == "obj" || ext == "gltf" || ext == "glb" || ext == "bbmodel" || ext == "fbx";
+	}
+
+	static QString StripMeshComment(const QString& line)
+	{
+		const int commentIdx = line.indexOf(QRegularExpression("(^|\\s)#"));
+		return (commentIdx >= 0 ? line.left(commentIdx) : line).trimmed();
 	}
 
 	QString MeshDirective(const QString& line, const QString& keyword)
 	{
-		const QString text = line.section('#', 0, 0).trimmed();
+		const QString text = StripMeshComment(line);
 		if (!text.startsWith(keyword) || text.size() <= keyword.size() || !text[keyword.size()].isSpace())
 			return {};
 		return text.mid(keyword.size()).trimmed();
@@ -72,7 +79,7 @@ namespace CppProject
 
 	QString MeshMaterialMapPath(const QString& line, const QString& keyword)
 	{
-		const QString text = line.section('#', 0, 0).trimmed();
+		const QString text = StripMeshComment(line);
 		if (!text.startsWith(keyword, Qt::CaseInsensitive) || text.size() <= keyword.size() || !text[keyword.size()].isSpace())
 			return {};
 		QString rest = text.mid(keyword.size()).trimmed();
@@ -243,8 +250,11 @@ namespace CppProject
 		const QFileInfo sourceInfo(source);
 		const QDir sourceDir(sourceInfo.absolutePath());
 		const QDir destinationDir(QFileInfo(destination).absolutePath());
-		const QString sourceRoot = sourceDir.canonicalPath() + '/';
+		QString sourceRoot = sourceDir.canonicalPath();
+		if (!sourceRoot.endsWith('/'))
+			sourceRoot += '/';
 		QSet<QString> copiedFiles;
+		QSet<QString> usedDestRels;
 
 		auto copyResolved = [&](const QString& resolvedPath) -> bool {
 			const QString realPath = QFileInfo(resolvedPath).canonicalFilePath();
@@ -259,12 +269,19 @@ namespace CppProject
 				destRel = QFileInfo(realPath).fileName();
 			if (destRel.isEmpty() || QDir::isAbsolutePath(destRel) || destRel.startsWith("../"))
 				destRel = QFileInfo(realPath).fileName();
+			if (usedDestRels.contains(destRel))
+			{
+				const QString candSub = "textures/" + QFileInfo(realPath).fileName();
+				if (!usedDestRels.contains(candSub))
+					destRel = candSub;
+			}
 			if (!CopyMeshFile(realPath, destinationDir.filePath(destRel)))
 			{
 				WARNING("Could not package mesh companion: " + realPath);
 				return false;
 			}
 			copiedFiles.insert(realPath);
+			usedDestRels.insert(destRel);
 			return true;
 		};
 
@@ -331,6 +348,40 @@ namespace CppProject
 						break;
 				}
 			}
+		}
+		else if (ext == "fbx")
+		{
+			ufbx_load_opts opts = {};
+			opts.ignore_geometry = true;
+			opts.ignore_animation = true;
+			opts.ignore_embedded = true;
+			opts.load_external_files = false;
+			ufbx_error err = {};
+			ufbx_scene* scene = ufbx_load_file(source.toUtf8().constData(), &opts, &err);
+			if (!scene)
+				return false;
+			const QDir fbmDir(sourceDir.filePath(sourceInfo.completeBaseName() + ".fbm"));
+			const QDir primaryDir = fbmDir.exists() ? fbmDir : sourceDir;
+			for (size_t ti = 0; ti < scene->textures.count; ti++)
+			{
+				const ufbx_texture* tex = scene->textures.data[ti];
+				if (tex->content.size > 0 || (tex->video && tex->video->content.size > 0))
+					continue;
+				const ufbx_string refs[3] = { tex->relative_filename, tex->filename, tex->absolute_filename };
+				for (const ufbx_string& ustr : refs)
+				{
+					if (!ustr.data || ustr.length == 0)
+						continue;
+					QString ref = QString::fromUtf8(ustr.data, (int)ustr.length);
+					if (ref.startsWith("*"))
+						continue;
+					if (!copyCompanion(primaryDir, ref).isEmpty())
+						break;
+					if (ref.contains('\\') && !copyCompanion(primaryDir, ref.section('\\', -1)).isEmpty())
+						break;
+				}
+			}
+			ufbx_free_scene(scene);
 		}
 		else
 		{

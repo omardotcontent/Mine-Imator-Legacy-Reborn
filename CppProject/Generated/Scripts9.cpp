@@ -56,6 +56,11 @@ namespace CppProject
 	void action_setting_show_fps_hud(ScopeAny self, VarType val)
 	{
 		sVar(setting_show_fps_hud) = val;
+		if (val > 0)
+		{
+			(void)get_vertex_buffer_triangles();
+			(void)get_vertex_buffer_render_calls();
+		}
 	}
 	
 	void action_setting_slow_modifier(ScopeAny self, VarType val, VarType add)

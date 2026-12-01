@@ -3,6 +3,8 @@
 
 #include "AppWindow.hpp"
 #include "GraphicsApiHandler.hpp"
+#include "RendererBackend.hpp"
+#include "VulkanContext.hpp"
 #include <cstring>
 
 namespace CppProject
@@ -10,6 +12,11 @@ namespace CppProject
 #if API_D3D11
 	FrameBuffer::~FrameBuffer()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::DestroyFrameBuffer(this);
+			return;
+		}
 		releaseAndReset(d3dColorTex);
 		releaseAndReset(d3dDepthStencilTex);
 		releaseAndReset(d3dDSV);
@@ -20,11 +27,21 @@ namespace CppProject
 
 	IntType FrameBuffer::GetColorTexId() const
 	{
+		if (VK_ACTIVE)
+			return VulkanContext::GetFrameBufferColorTexId(this);
 		return d3dSRVId;
 	}
 
 	void FrameBuffer::Update(QSize size)
 	{
+		if (VK_ACTIVE)
+		{
+			if (size == this->size)
+				return;
+			this->size = size;
+			VulkanContext::CreateFrameBuffer(this, size, depthBuffer, hdr);
+			return;
+		}
 		if (size == this->size)
 			return;
 		this->size = size;
@@ -94,6 +111,8 @@ namespace CppProject
 
 	BoolType FrameBuffer::BeginUse()
 	{
+		if (VK_ACTIVE)
+			return VulkanContext::BeginFrameBuffer(this);
 		D3DContext->OMSetRenderTargets(1, &d3dRTV, d3dDSV);
 		D3D11_VIEWPORT viewport = { 0, 0, (float)size.width(), (float)size.height(), 0.0, 1.0 };
 		D3DContext->RSSetViewports(1, &viewport);
@@ -102,6 +121,11 @@ namespace CppProject
 
 	void FrameBuffer::EndUse()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::EndFrameBuffer(this);
+			return;
+		}
 		ID3D11RenderTargetView* nullViews[] = { nullptr };
 		D3DContext->OMSetRenderTargets(1, nullViews, 0);
 	}
@@ -111,6 +135,11 @@ namespace CppProject
 		if (!color && !depthBuffer)
 		{
 			WARNING("No depth buffer created");
+			return;
+		}
+		if (VK_ACTIVE)
+		{
+			VulkanContext::CopyFrameBufferData(this, color, dst);
 			return;
 		}
 
@@ -147,6 +176,11 @@ namespace CppProject
 #else
 	FrameBuffer::~FrameBuffer()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::DestroyFrameBuffer(this);
+			return;
+		}
 		if (glFboId)
 			GFX->glDeleteFramebuffers(1, &glFboId);
 		if (glColorTexId)
@@ -158,11 +192,22 @@ namespace CppProject
 
 	IntType FrameBuffer::GetColorTexId() const
 	{
+		if (VK_ACTIVE)
+			return VulkanContext::GetFrameBufferColorTexId(this);
 		return glColorTexId;
 	}
 
 	void FrameBuffer::Update(QSize size)
 	{
+		if (VK_ACTIVE)
+		{
+			if (size == this->size)
+				return;
+			this->size = size;
+			VulkanContext::CreateFrameBuffer(this, size, depthBuffer, hdr);
+			return;
+		}
+
 		// Switch FBO to this context
 		if (fboContext && fboContext != GFX->glContext)
 		{
@@ -226,6 +271,9 @@ namespace CppProject
 
 	BoolType FrameBuffer::BeginUse()
 	{
+		if (VK_ACTIVE)
+			return VulkanContext::BeginFrameBuffer(this);
+
 		GFX->glBindFramebuffer(GL_FRAMEBUFFER, glFboId);
 		GL_CHECK_ERROR();
 	#if DEBUG_MODE && 1
@@ -249,6 +297,12 @@ namespace CppProject
 
 	void FrameBuffer::EndUse()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::EndFrameBuffer(this);
+			return;
+		}
+
 		GFX->glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		GL_CHECK_ERROR();
 	}
@@ -258,6 +312,11 @@ namespace CppProject
 		if (!color && !depthBuffer)
 		{
 			WARNING("No depth buffer created");
+			return;
+		}
+		if (VK_ACTIVE)
+		{
+			VulkanContext::CopyFrameBufferData(this, color, dst);
 			return;
 		}
 		IntType rowSize =size.width() * GetPixelSize(color);
@@ -330,13 +389,26 @@ namespace CppProject
 
 		// Convert from HDR
 	#if API_D3D11
-		uint16_t* data = new uint16_t[size.width() * size.height() * 4];
-		CopyData(true, (uchar*)data);
-		for (IntType y = 0; y < size.height(); y++)
-		for (IntType x = 0; x < size.width(); x++)
-			for (IntType i = 0; i < 4; i++)
-				dst[(y * size.width() + x) * 4 + i] = std::clamp(halfToFloat(data[(y * size.width() + x) * 4 + i]), 0.f, 1.f) * 255;
-		delete[] data;
+		if (VK_ACTIVE)
+		{
+			float* data = new float[size.width() * size.height() * 4];
+			CopyData(true, (uchar*)data);
+			for (IntType y = 0; y < size.height(); y++)
+			for (IntType x = 0; x < size.width(); x++)
+				for (IntType i = 0; i < 4; i++)
+					dst[(y * size.width() + x) * 4 + i] = std::clamp(data[(y * size.width() + x) * 4 + i], 0.f, 1.f) * 255;
+			delete[] data;
+		}
+		else
+		{
+			uint16_t* data = new uint16_t[size.width() * size.height() * 4];
+			CopyData(true, (uchar*)data);
+			for (IntType y = 0; y < size.height(); y++)
+			for (IntType x = 0; x < size.width(); x++)
+				for (IntType i = 0; i < 4; i++)
+					dst[(y * size.width() + x) * 4 + i] = std::clamp(halfToFloat(data[(y * size.width() + x) * 4 + i]), 0.f, 1.f) * 255;
+			delete[] data;
+		}
 	#else
 		float* data = new float[size.width() * size.height() * 4];
 		CopyData(true, (uchar*)data);
@@ -352,7 +424,7 @@ namespace CppProject
 	{
 		if (color)
 		#if API_D3D11
-			return 4 * (hdr ? sizeof(uint16_t) : sizeof(uchar));
+			return 4 * (hdr ? (VK_ACTIVE ? sizeof(float) : sizeof(uint16_t)) : sizeof(uchar));
 		#else
 			return 4 * (hdr ? sizeof(float) : sizeof(uchar));
 		#endif

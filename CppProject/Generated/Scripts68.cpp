@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/ExternalRig.hpp"
 
 namespace CppProject
 {
@@ -27,6 +28,8 @@ namespace CppProject
 			
 		}
 		
+		extern void anim_layers_extend_length(VarType& len);
+		anim_layers_extend_length(len);
 		global::_app->timeline_length = len;
 	}
 	
@@ -130,7 +133,11 @@ namespace CppProject
 			if (idInt(sInt(parent_filter), parent_filter) != global::_app->id)
 			{
 				if (ds_list_find_index(idInt(idInt(sInt(parent_filter), parent_filter), tree_list_filter), sInt(parent_filter)) == (ds_list_size(idInt(idInt(sInt(parent_filter), parent_filter), tree_list_filter)) - IntType(1)))
-					sArr(level_display)[sVar(level) - IntType(2)] = false;
+				{
+					IntType dispIdx = (IntType)sReal(indent_level) - IntType(2);
+					if (dispIdx >= IntType(0) && dispIdx < array_length(VarType::CreateRef(sArr(level_display))))
+						sArr(level_display)[dispIdx] = false;
+				}
 			}
 		}
 		for (IntType t = IntType(0); t < ds_list_size(sInt(tree_list_filter)); t++)
@@ -235,20 +242,36 @@ namespace CppProject
 							sMat(matrix_parent) = matrix_multiply(sMat(matrix_parent), idVar(path, matrix));
 					}
 				}
-				if (sVar(type) == e_tl_type_BODYPART && sVar(model_part) != null_)
+				if (sVar(type) == e_tl_type_BODYPART)
 				{
-					if (sVar(part_of) != null_)
-						sMat(matrix_parent) = matrix_multiply(matrix_create(idVar(sVar(model_part), position), idVar(sVar(model_part), rotation), vec3(IntType(1))), sMat(matrix_parent));
+					if (sVar(model_part) != null_)
+					{
+						if (sVar(part_of) != null_)
+							sMat(matrix_parent) = matrix_multiply(matrix_create(idVar(sVar(model_part), position), idVar(sVar(model_part), rotation), vec3(IntType(1))), sMat(matrix_parent));
+						else
+							sMat(matrix_parent) = matrix_multiply(matrix_create(point3D(IntType(0), IntType(0), IntType(0)), idVar(sVar(model_part), rotation), vec3(IntType(1))), sMat(matrix_parent));
+					}
 					else
-						sMat(matrix_parent) = matrix_multiply(matrix_create(point3D(IntType(0), IntType(0), IntType(0)), idVar(sVar(model_part), rotation), vec3(IntType(1))), sMat(matrix_parent));
-					
+					{
+						MatrixType restLocalMat;
+						if (ext_rig_get_bone_rest_matrix(self->id, restLocalMat))
+							sMat(matrix_parent) = matrix_multiply(restLocalMat, sMat(matrix_parent));
+					}
 				}
 				pos = point3D(sVar(value).Value(e_value_POS_X), sVar(value).Value(e_value_POS_Y), sVar(value).Value(e_value_POS_Z));
 				rot = vec3(sVar(value).Value(e_value_ROT_X), sVar(value).Value(e_value_ROT_Y), sVar(value).Value(e_value_ROT_Z));
 				sca = vec3(sVar(value).Value(e_value_SCA_X), sVar(value).Value(e_value_SCA_Y), sVar(value).Value(e_value_SCA_Z));
 				sMat(matrix_local) = matrix_create(pos, rot, sca);
+				{
+					extern BoolType tl_ext_get_incoming_custom_bend(IntType boneTl, VecType& outBendAngles);
+					VecType incomingCustomBend;
+					if (tl_ext_get_incoming_custom_bend(self->id, incomingCustomBend))
+						sMat(matrix_local) = matrix_multiply(sMat(matrix_local), matrix_create(point3D(IntType(0), IntType(0), IntType(0)), incomingCustomBend, vec3(IntType(1))));
+				}
 				sVar(matrix) = matrix_multiply(sMat(matrix_local), sMat(matrix_parent));
 				hasik = (array_length(VarType::CreateRef(sArr(part_joints_matrix))) > IntType(0) && sVar(value).Value(e_value_IK_TARGET) != null_);
+				MatrixType extIkMat;
+				BoolType hasExtIk = ext_rig_get_bone_ik_delta(self->id, extIkMat);
 				if (!(sVar(inherit_rotation) > 0))
 				{
 					matrix_remove_rotation(VarType::CreateRef(sVar(matrix)));
@@ -257,6 +280,8 @@ namespace CppProject
 				sMat(matrix_parent_pre_ik) = array_copy_1d(sVar(matrix));
 				if (hasik)
 					sVar(matrix) = matrix_multiply(sArr(part_joints_matrix).Value(IntType(0)), sVar(matrix));
+				else if (hasExtIk)
+					sVar(matrix) = matrix_multiply(extIkMat, sVar(matrix));
 				posebend = ArrType::From({ IntType(0), IntType(0), IntType(0) });
 				if (updatepose && sVar(part_of) != null_ && idVar(sVar(part_of), inherit_pose) > 0 && idVar(sVar(part_of), parent) != global::_app->id)
 				{
@@ -293,6 +318,8 @@ namespace CppProject
 					matrixnoscale = matrix_multiply(matrix_create(pos, rot, vec3(IntType(1))), parmat);
 					if (hasik)
 						matrixnoscale = matrix_multiply(sArr(part_joints_matrix).Value(IntType(0)), matrixnoscale);
+					else if (hasExtIk)
+						matrixnoscale = matrix_multiply(extIkMat, matrixnoscale);
 					for (IntType p = IntType(0); p < IntType(11); p++)
 						sVar(matrix)[p] = matrixnoscale.Real(p);
 					if (sVar(inherit_scale) > 0)
@@ -779,7 +806,9 @@ namespace CppProject
 		{
 			if (sVar(type) == e_tl_type_BODYPART)
 			{
-				if (sVar(model_part) != null_)
+				if (ext_rig_is_bone_tl(self->id))
+					sVar(type_name) = sVar(model_part_name);
+				else if (sVar(model_part) != null_)
 					sVar(type_name) = minecraft_asset_get_name(/*"modelpart"*/ STR(871), idVar(sVar(model_part), name));
 				else
 					sVar(type_name) = text_get({ /*"timelineunusedbodypart"*/ STR(4348) });
@@ -877,6 +906,13 @@ namespace CppProject
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_BEND_ANGLE_X);
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_BEND_ANGLE_Y);
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_BEND_ANGLE_Z);
+			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_TARGET);
+			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_BLEND);
+			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_TARGET_ANGLE);
+			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_ANGLE_OFFSET);
+		}
+		else if (ext_rig_supports_ik(self->id))
+		{
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_TARGET);
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_BLEND);
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_IK_TARGET_ANGLE);
@@ -1175,6 +1211,8 @@ namespace CppProject
 			tl_update_values_ease(Scope<obj_timeline>(self), e_value_ITEM_SLOT);
 		}
 		tl_update_values_ease(Scope<obj_timeline>(self), e_value_VISIBLE);
+		extern void anim_layers_evaluate_timeline(Scope<obj_timeline> tl);
+		anim_layers_evaluate_timeline(Scope<obj_timeline>(self));
 		extern void tl_ext_update_values(ScopeAny self);
 		tl_ext_update_values(self);
 		extern void tl_apply_modifiers(ScopeAny self);

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/SkyClouds.hpp"
 
 namespace CppProject
 {
@@ -114,7 +115,15 @@ namespace CppProject
 	
 	RealType tab_frame_editor_ik(ScopeAny self)
 	{
-		if (idVar(global::tl_edit, type) != e_tl_type_BODYPART || !idArr(global::tl_edit, value_type).Value(e_value_type_TRANSFORM_BEND) || idVar(global::tl_edit, model_part) == null_ || idBool(idVar(global::tl_edit, model_part), ik_supported) == false)
+		extern BoolType ext_rig_supports_ik(IntType tlId);
+		extern BoolType tl_ext_supports_custom_bend_selector(IntType tlId);
+		extern IntType tl_ext_get_custom_bend_bone(IntType parentTl);
+		extern void tab_frame_editor_custom_bend_selector(ScopeAny self);
+		const BoolType isExtIk = (global::tl_edit != null_ && ext_rig_supports_ik(global::tl_edit));
+		const BoolType hasCustomBend = (global::tl_edit != null_ && tl_ext_get_custom_bend_bone(global::tl_edit) != null_);
+		const BoolType canCustomBend = (global::tl_edit != null_ && (tl_ext_supports_custom_bend_selector(global::tl_edit) || hasCustomBend));
+		const BoolType hasNativeIk = (idArr(global::tl_edit, value_type).Value(e_value_type_TRANSFORM_BEND) && idVar(global::tl_edit, model_part) != null_ && idBool(idVar(global::tl_edit, model_part), ik_supported));
+		if (idVar(global::tl_edit, type) != e_tl_type_BODYPART || (!isExtIk && !canCustomBend && !hasNativeIk))
 			return IntType(0);
 		tab_control_switch(self);
 		draw_button_collapse(self, /*"ik"*/ STR(177), DsMap(global::collapse_map).Value(/*"ik"*/ STR(177)), null_, true, /*"frameeditorik"*/ STR(3368), /*"frameeditoriktip"*/ STR(3369));
@@ -122,6 +131,9 @@ namespace CppProject
 		if (DsMap(global::collapse_map).Value(/*"ik"*/ STR(177)) > 0)
 		{
 			tab_collapse_start(self);
+			if (canCustomBend)
+				tab_frame_editor_custom_bend_selector(self);
+			const BoolType ikActiveSupported = (isExtIk || hasCustomBend || hasNativeIk);
 			VarType text;
 			if (idVar(global::tl_edit, value).Value(e_value_IK_TARGET) != null_)
 				text = idVar(idVar(global::tl_edit, value).Value(e_value_IK_TARGET), display_name);
@@ -129,7 +141,7 @@ namespace CppProject
 				text = text_get({ /*"listnone"*/ STR(880) });
 			
 			tab_control_menu(self);
-			draw_button_menu(self, { /*"frameeditoriktarget"*/ STR(1234), e_menu_TIMELINE, sVar(dx), sVar(dy), sVar(dw), IntType(24), idVar(global::tl_edit, value).Value(e_value_IK_TARGET), text, ID_action_tl_frame_ik_target });
+			draw_button_menu(self, { /*"frameeditoriktarget"*/ STR(1234), e_menu_TIMELINE, sVar(dx), sVar(dy), sVar(dw), IntType(24), idVar(global::tl_edit, value).Value(e_value_IK_TARGET), text, ID_action_tl_frame_ik_target, !ikActiveSupported });
 			tab_next(self);
 			if (idVar(global::tl_edit, value).Value(e_value_IK_TARGET_ANGLE) != null_)
 				text = idVar(idVar(global::tl_edit, value).Value(e_value_IK_TARGET_ANGLE), display_name);
@@ -137,14 +149,23 @@ namespace CppProject
 				text = text_get({ /*"listnone"*/ STR(880) });
 			
 			tab_control_menu(self);
-			draw_button_menu(self, { /*"frameeditorikangletarget"*/ STR(1235), e_menu_TIMELINE, sVar(dx), sVar(dy), sVar(dw), IntType(24), idVar(global::tl_edit, value).Value(e_value_IK_TARGET_ANGLE), text, ID_action_tl_frame_ik_target_angle, idVar(global::tl_edit, value).Value(e_value_IK_TARGET) == null_ });
+			draw_button_menu(self, { /*"frameeditorikangletarget"*/ STR(1235), e_menu_TIMELINE, sVar(dx), sVar(dy), sVar(dw), IntType(24), idVar(global::tl_edit, value).Value(e_value_IK_TARGET_ANGLE), text, ID_action_tl_frame_ik_target_angle, !ikActiveSupported || idVar(global::tl_edit, value).Value(e_value_IK_TARGET) == null_ });
 			tab_next(self);
 			tab_control_dragger(self);
-			draw_dragger(self, /*"frameeditorikangleoffset"*/ STR(3370), sVar(dx), sVar(dy), dragger_width, idVar(global::tl_edit, value).Value(e_value_IK_ANGLE_OFFSET), 0.1, -no_limit, no_limit, IntType(0), snap_min, ObjType(obj_category, idInt(sVar(tab), constraints))->tbx_ik_angle_offset, ID_action_tl_frame_ik_angle_offset, null_, true, idVar(global::tl_edit, value).Value(e_value_IK_TARGET) == null_ || idVar(global::tl_edit, value).Value(e_value_IK_TARGET_ANGLE) == null_);
+			draw_dragger(self, /*"frameeditorikangleoffset"*/ STR(3370), sVar(dx), sVar(dy), dragger_width, idVar(global::tl_edit, value).Value(e_value_IK_ANGLE_OFFSET), 0.1, -no_limit, no_limit, IntType(0), snap_min, ObjType(obj_category, idInt(sVar(tab), constraints))->tbx_ik_angle_offset, ID_action_tl_frame_ik_angle_offset, null_, true, !ikActiveSupported || idVar(global::tl_edit, value).Value(e_value_IK_TARGET) == null_ || (!isExtIk && !hasCustomBend && idVar(global::tl_edit, value).Value(e_value_IK_TARGET_ANGLE) == null_));
 			tab_next(self);
 			tab_control_meter(self);
 			draw_meter(self, /*"frameeditorikblend"*/ STR(3371), sVar(dx), sVar(dy), sVar(dw), round(idVar(global::tl_edit, value).Value(e_value_IK_BLEND) * IntType(100)), IntType(0), IntType(100), IntType(100), IntType(1), ObjType(obj_category, idInt(sVar(tab), constraints))->tbx_ik_blend, ID_action_tl_frame_ik_blend);
 			tab_next(self);
+			if (isExtIk && !hasCustomBend)
+			{
+				extern IntType tl_ext_get_ik_chain_length(IntType tlId);
+				extern IntType tl_ext_get_ik_chain_tbx();
+				IntType chainLen = tl_ext_get_ik_chain_length(global::tl_edit);
+				tab_control_meter(self);
+				draw_meter(self, StringType("tlextikchainlength"), sVar(dx), sVar(dy), sVar(dw), chainLen, IntType(1), IntType(8), IntType(2), IntType(1), tl_ext_get_ik_chain_tbx(), IntType(3067), StringType("tlextikchainlengthtip"));
+				tab_next(self);
+			}
 			tab_collapse_end(self);
 		}
 		return 0.0;
@@ -880,6 +901,8 @@ namespace CppProject
 		microani_set(/*"tabbend"*/ STR(3464), null_, false, false, false);
 		microani_update({ app_mouse_box(self, sVar(dx), taby, sVar(dw), sVar(dy) - taby) && sBool(content_mouseon), false, false });
 		tab_frame_editor_path_point(self);
+		extern void tab_frame_editor_ext_rig(ScopeAny self);
+		tab_frame_editor_ext_rig(self);
 	}
 	
 	VarType tab_get_title(VarType tab)
@@ -1167,10 +1190,14 @@ namespace CppProject
 			tab_next(self);
 			if (sReal(setting_advanced_mode) > 0)
 			{
-				VarType tex = ((idVar(sVar(background_sky_clouds_tex), type) == e_res_type_PACK) ? idVar(sVar(background_sky_clouds_tex), clouds_texture) : idVar(sVar(background_sky_clouds_tex), texture));
-				tab_control_menu(self, { sReal(ui_large_height) });
-				draw_button_menu(self, { /*"backgroundskycloudstex"*/ STR(1478), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), sVar(background_sky_clouds_tex), idVar(sVar(background_sky_clouds_tex), display_name), ID_action_background_sky_clouds_tex, false, tex });
-				tab_next(self);
+				const BoolType hideTexControls = SkyCloudsVolumetric() && SkyCloudVolEffective().style == 1;
+				if (!hideTexControls)
+				{
+					VarType tex = ((idVar(sVar(background_sky_clouds_tex), type) == e_res_type_PACK) ? idVar(sVar(background_sky_clouds_tex), clouds_texture) : idVar(sVar(background_sky_clouds_tex), texture));
+					tab_control_menu(self, { sReal(ui_large_height) });
+					draw_button_menu(self, { /*"backgroundskycloudstex"*/ STR(1478), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), sVar(background_sky_clouds_tex), idVar(sVar(background_sky_clouds_tex), display_name), ID_action_background_sky_clouds_tex, false, tex });
+					tab_next(self);
+				}
 				tab_control_dragger(self);
 				draw_dragger(self, /*"backgroundskycloudsspeed"*/ STR(3507), sVar(dx), sVar(dy), dragger_width, round(sVar(background_sky_clouds_speed) * IntType(100)), 0.1, -no_limit, no_limit, IntType(100), IntType(0), ObjType(obj_category, idInt(sVar(tab), background))->tbx_sky_clouds_speed, ID_action_background_sky_clouds_speed);
 				tab_next(self);
@@ -1180,13 +1207,18 @@ namespace CppProject
 				tab_control_dragger(self);
 				draw_dragger(self, /*"backgroundskycloudsheight"*/ STR(3509), sVar(dx), sVar(dy), dragger_width, sVar(background_sky_clouds_height), IntType(10), -no_limit, no_limit, IntType(1024), IntType(0), ObjType(obj_category, idInt(sVar(tab), background))->tbx_sky_clouds_height, ID_action_background_sky_clouds_height);
 				tab_next(self);
-				tab_control_dragger(self);
-				draw_dragger(self, /*"backgroundskycloudssize"*/ STR(3510), sVar(dx), sVar(dy), dragger_width, sVar(background_sky_clouds_size), IntType(5), IntType(16), no_limit, IntType(1536), IntType(0), ObjType(obj_category, idInt(sVar(tab), background))->tbx_sky_clouds_size, ID_action_background_sky_clouds_size);
-				tab_next(self);
+				if (!hideTexControls)
+				{
+					tab_control_dragger(self);
+					draw_dragger(self, /*"backgroundskycloudssize"*/ STR(3510), sVar(dx), sVar(dy), dragger_width, sVar(background_sky_clouds_size), IntType(5), IntType(16), no_limit, IntType(1536), IntType(0), ObjType(obj_category, idInt(sVar(tab), background))->tbx_sky_clouds_size, ID_action_background_sky_clouds_size);
+					tab_next(self);
+				}
 				tab_control_dragger(self);
 				draw_dragger(self, /*"backgroundskycloudsthickness"*/ STR(3511), sVar(dx), sVar(dy), dragger_width, sVar(background_sky_clouds_thickness), IntType(2), IntType(0), no_limit, IntType(64), IntType(0), ObjType(obj_category, idInt(sVar(tab), background))->tbx_sky_clouds_thickness, ID_action_background_sky_clouds_thickness);
 				tab_next(self);
 			}
+			extern void tab_background_sky_clouds_vol(ScopeAny self);
+			tab_background_sky_clouds_vol(self);
 			tab_collapse_end(self);
 		}
 		tab_control_switch(self);

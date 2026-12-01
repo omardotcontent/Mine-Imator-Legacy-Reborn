@@ -42,7 +42,7 @@ namespace CppProject
 		void LoadResources();
 
 		// Show a loading window while uncached startup shaders are compiled.
-		bool ShowGraphicsLoading();
+		bool ShowGraphicsLoading(const QString& detail = QString());
 
 		// Create a new AppWindow containing an GLRenderer.
 		AppWindow* AddWindow(QRect rect = {}, IntType id = 0, AppWindow* from = nullptr);
@@ -89,6 +89,7 @@ namespace CppProject
 		bool checkStartup = false;
 		bool prepareShaderCache = false;
 		int startupCheckResult = -1;
+		QString pendingCliProject;
 		BoolType blocked = false;
 
 		Timer randomizeTimer;

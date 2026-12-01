@@ -18,7 +18,11 @@ namespace CppProject
 			{
 				IntType kf = tl_keyframe_add(self, ObjType(obj_history, self.otherId)->save_kf_pos.Value(k));
 				for (IntType v = IntType(0); v < e_value_amount; v++)
-					ObjType(obj_keyframe, kf)->value[v] = tl_value_find_save_id(v, ObjType(obj_keyframe, kf)->value.Value(v), ObjType(obj_history, self.otherId)->save_kf_value[k][v]);
+				{
+					if (v == e_value_SOUND_OBJ && ObjType(obj_keyframe, kf)->value.Value(v) != null_ && instance_exists(ObjType(obj_keyframe, kf)->value.Value(v)))
+						idInt(ObjType(obj_keyframe, kf)->value.Value(v), count)--;
+					ObjType(obj_keyframe, kf)->value[v] = tl_value_find_save_id(v, null_, ObjType(obj_history, self.otherId)->save_kf_value[k][v]);
+				}
 			}
 			
 		}

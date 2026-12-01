@@ -330,6 +330,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -357,6 +361,16 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uMirrorScreenSize"));
 			new_shader_sampler(self, StringType("uMirrorTexture"));
 			new_shader_uniform(self, StringType("uMirrorClipPlane"));
+			new_shader_uniform(self, StringType("uMirrorFaceMask"));
+			new_shader_uniform(self, StringType("uMirrorVP1X"));
+			new_shader_uniform(self, StringType("uMirrorVP1Y"));
+			new_shader_uniform(self, StringType("uMirrorVP1W"));
+			new_shader_uniform(self, StringType("uMirrorVP2X"));
+			new_shader_uniform(self, StringType("uMirrorVP2Y"));
+			new_shader_uniform(self, StringType("uMirrorVP2W"));
+			new_shader_uniform(self, StringType("uMirrorAxis0"));
+			new_shader_uniform(self, StringType("uMirrorAxis1"));
+			new_shader_uniform(self, StringType("uMirrorAxis2"));
 		}
 		
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_color_fog_lights), noone)
@@ -386,6 +400,16 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uMirrorScreenSize"));
 			new_shader_sampler(self, StringType("uMirrorTexture"));
 			new_shader_uniform(self, StringType("uMirrorClipPlane"));
+			new_shader_uniform(self, StringType("uMirrorFaceMask"));
+			new_shader_uniform(self, StringType("uMirrorVP1X"));
+			new_shader_uniform(self, StringType("uMirrorVP1Y"));
+			new_shader_uniform(self, StringType("uMirrorVP1W"));
+			new_shader_uniform(self, StringType("uMirrorVP2X"));
+			new_shader_uniform(self, StringType("uMirrorVP2Y"));
+			new_shader_uniform(self, StringType("uMirrorVP2W"));
+			new_shader_uniform(self, StringType("uMirrorAxis0"));
+			new_shader_uniform(self, StringType("uMirrorAxis1"));
+			new_shader_uniform(self, StringType("uMirrorAxis2"));
 		}
 		
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_depth), noone)
@@ -504,6 +528,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -557,6 +585,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -589,6 +621,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -644,6 +680,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -703,6 +743,9 @@ namespace CppProject
 			new_shader_uniform(self, /*"uCloudOffset"*/ STR(3211));
 			new_shader_uniform(self, /*"uCloudHeight"*/ STR(3212));
 			new_shader_uniform(self, StringType("uCloudThickness"));
+			new_shader_uniform(self, StringType("uCloudVolShape"));
+			new_shader_uniform(self, StringType("uCloudVolProfile"));
+			new_shader_uniform(self, StringType("uCloudVolNoise"));
 			new_shader_uniform(self, /*"uSunDir"*/ STR(3289));
 			new_shader_uniform(self, /*"uRippleTime"*/ STR(3281));
 			new_shader_uniform(self, /*"uWaterRipples"*/ STR(3282));
@@ -724,6 +767,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -785,6 +832,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uPbrPomEnable"));
 			new_shader_uniform(self, StringType("uPbrPomDepth"));
 			new_shader_uniform(self, StringType("uPbrPomSamples"));
+			new_shader_uniform(self, StringType("uPbrFaceMask"));
+			new_shader_uniform(self, StringType("uPbrObjX"));
+			new_shader_uniform(self, StringType("uPbrObjY"));
+			new_shader_uniform(self, StringType("uPbrObjZ"));
 			new_shader_uniform(self, StringType("uPbrEmissiveStrength"));
 			new_shader_uniform(self, StringType("uPbrAoStrength"));
 			new_shader_uniform(self, StringType("uPbrTileGrid"));
@@ -1073,6 +1124,8 @@ namespace CppProject
 			for (const char* uniform : {
 				"uProjMatrixInv", "uViewMatrixInv", "uDepthRange", "uScreenSize",
 				"uCloudTileSize", "uCloudOffset", "uCloudHeight", "uCloudThickness", "uCloudColor",
+				"uCloudVolShape", "uCloudVolProfile", "uCloudVolNoise",
+				"uCloudVolLight", "uCloudVolLight2",
 				"uCloudSunDir", "uCloudSunColor", "uCloudFog", "uCloudFogRange", "uCloudFogColor",
 				"uCloudHeightFog", "uCloudHeightFogParams", "uCloudHeightFogColor",
 				"uCloudFogScatter", "uCloudFogScatterColor",

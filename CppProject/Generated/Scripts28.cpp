@@ -590,7 +590,7 @@ namespace CppProject
 		draw_set_font(sInt(font_label));
 		VarType labelshort = string_limit(text_get({ name }), sVar(dw) - draggerwid);
 		draw_label(self, { labelshort, xx, yy + sReal(ui_small_height) / 2.0, fa_left, fa_middle, labelcolor, labelalpha });
-		if (string_width(labelshort) < sVar(dw))
+		if (string_width(labelshort) < sVar(dw) - draggerwid - IntType(24))
 			draw_help_circle(self, tip, xx + string_width(labelshort) + IntType(4), yy + IntType(2), false);
 		if (global::_app->panel_compact > 0 || sReal(window_compact) > 0)
 			return IntType(0);
@@ -916,7 +916,7 @@ namespace CppProject
 			{
 				BoolType hover = app_mouse_box(self, xx, recenty, wid, IntType(44)) && !sBool(popup_mouseon) && !sBool(toast_mouseon) && !sBool(context_menu_mouseon);
 				BoolType mouseon = hover;
-				VarType item = DsList(sInt(recent_list)).Value(i);
+				VarType item = DsList(sInt(recent_list_display)).Value(i);
 				VarType iconx = xx + wid - IntType(8);
 				iconx -= 24.0;
 				if (hover)
@@ -1029,7 +1029,7 @@ namespace CppProject
 		if (mode == /*"grid"*/ STR(737))
 		{
 			VarType liststart = IntType(0);
-			if ((sReal(recent_list_amount) * IntType(256)) > hei)
+			if ((ceil(sReal(recent_list_amount) / 4.0) * IntType(256)) > hei)
 			{
 				sStr(window_scroll_focus) = string(sInt(recent_scrollbar));
 				scrollbar_draw(self, sInt(recent_scrollbar), e_scroll_VERTICAL, xx + wid + IntType(12), yy, hei, ceil(sReal(recent_list_amount) / 4.0) * IntType(256));
@@ -1044,7 +1044,7 @@ namespace CppProject
 			clip_begin(xx - IntType(2), yy - IntType(1), wid + IntType(4), hei + IntType(2));
 			for (IntType i = IntType(0); i < sReal(recent_list_amount); i++)
 			{
-				if (cardy < yy + hei || cardy + IntType(240) + IntType(16) > yy)
+				if (cardy < yy + hei && cardy + IntType(240) + IntType(16) > yy)
 				{
 					item = DsList(sInt(recent_list_display)).Value(i);
 					hover = areamouseon && app_mouse_box(self, cardx, cardy, IntType(240), IntType(240)) && !sBool(popup_mouseon) && !sBool(toast_mouseon) && !sBool(context_menu_mouseon);
@@ -1084,7 +1084,7 @@ namespace CppProject
 					iconx -= 28.0;
 					if (hover)
 					{
-						if (draw_button_icon(self, { /*"recentdelete"*/ STR(1213), iconx, cardy + IntType(12), IntType(24), IntType(24), false, icons_DELETE, null_, false, /*"tooltipremove"*/ STR(1214), null_ }))
+						if (draw_button_icon(self, { /*"recentdelete"*/ STR(1213) + string(item), iconx, cardy + IntType(12), IntType(24), IntType(24), false, icons_DELETE, null_, false, /*"tooltipremove"*/ STR(1214), null_ }))
 							action_recent_remove(item);
 					}
 					microani_set(/*"recent"*/ STR(1215) + string(item), null_, mouseon, mouseon && sBool(mouse_left), false);

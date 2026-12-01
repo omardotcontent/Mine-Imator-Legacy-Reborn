@@ -288,10 +288,16 @@ namespace CppProject
 			if (!ds_map_valid(map))
 				return IntType(0);
 			if (!is_real(DsMap(map).Value(/*"format"*/ STR(104))))
+			{
+				ds_map_destroy(map);
 				return IntType(0);
+			}
 			global::load_format = DsMap(map).Value(/*"format"*/ STR(104));
 			if (global::load_format > settings_format)
+			{
+				ds_map_destroy(map);
 				return IntType(0);
+			}
 			log({ /*"load_format"*/ STR(1375), global::load_format });
 			VarType assetsmap = DsMap(map).Value(/*"assets"*/ STR(806));
 			if (ds_map_valid(assetsmap))
@@ -321,6 +327,14 @@ namespace CppProject
 				sVar(setting_show_fps_hud) = value_get_real(DsMap(programmap).Value(/*"show_fps_hud"*/ STR(2981)), sVar(setting_show_fps_hud));
 				sVar(setting_autosave) = value_get_real(DsMap(programmap).Value(/*"autosave"*/ STR(2982)), sVar(setting_autosave));
 				sReal(setting_history_limit) = clamp(value_get_real(DsMap(programmap).Value(/*"history_limit"*/ STR(2983)), sReal(setting_history_limit)), IntType(10), IntType(500));
+				{
+					extern IntType renderer_backend_default();
+					extern StringType renderer_backend_name(IntType backend);
+					extern IntType renderer_backend_from_name(const StringType& name);
+					extern void renderer_backend_set_preferred(IntType backend);
+					StringType savedBackend = value_get_string(DsMap(programmap).Value(StringType("graphics_backend")), renderer_backend_name(renderer_backend_default())).Str();
+					renderer_backend_set_preferred(renderer_backend_from_name(savedBackend));
+				}
 				gmlGlobal::room_speed = ((sReal(setting_fps_unlimited) > 0) ? 1000.0 : sReal(setting_fps_cap));
 				if (!dev_mode)
 					sStr(setting_project_folder) = value_get_string(DsMap(programmap).Value(/*"project_folder"*/ STR(2984)), sStr(setting_project_folder)).Str();
@@ -381,6 +395,7 @@ namespace CppProject
 				extern BoolType g_setting_gizmo_audio;
 				extern BoolType g_setting_gizmo_folder;
 				extern BoolType g_setting_gizmo_bones;
+				extern BoolType g_setting_gizmo_custom_bones;
 				extern BoolType g_setting_gizmo_mirror;
 				extern BoolType g_setting_gizmo_volume;
 				extern BoolType g_setting_gizmo_hdr_light;
@@ -392,6 +407,7 @@ namespace CppProject
 				g_setting_gizmo_audio = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_audio")), g_setting_gizmo_audio) > 0;
 				g_setting_gizmo_folder = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_folder")), g_setting_gizmo_folder) > 0;
 				g_setting_gizmo_bones = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_bones")), g_setting_gizmo_bones) > 0;
+				g_setting_gizmo_custom_bones = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_custom_bones")), g_setting_gizmo_custom_bones) > 0;
 				g_setting_gizmo_mirror = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_mirror")), g_setting_gizmo_mirror) > 0;
 				g_setting_gizmo_volume = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_volume")), g_setting_gizmo_volume) > 0;
 				g_setting_gizmo_hdr_light = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_hdr_light")), g_setting_gizmo_hdr_light) > 0;
@@ -411,6 +427,11 @@ namespace CppProject
 				{
 					action_tools_disable_all(self);
 					sBool(setting_tool_select) = true;
+				}
+				{
+					extern IntType g_setting_rot_space;
+					IntType savedRotSpace = (IntType)value_get_real(DsMap(interfacemap).Value(StringType("rot_space")), g_setting_rot_space);
+					g_setting_rot_space = (savedRotSpace == IntType(1)) ? IntType(1) : IntType(0);
 				}
 				sVar(setting_panel_left_bottom_size) = value_get_real(DsMap(interfacemap).Value(/*"panel_left_bottom_size"*/ STR(3017)), sVar(setting_panel_left_bottom_size));
 				sVar(setting_panel_right_bottom_size) = value_get_real(DsMap(interfacemap).Value(/*"panel_right_bottom_size"*/ STR(3018)), sVar(setting_panel_right_bottom_size));
@@ -475,19 +496,19 @@ namespace CppProject
 			VarType exportmap = DsMap(map).Value(/*"export"*/ STR(3063));
 			if (ds_map_valid(exportmap))
 			{
-				sVar(setting_export_movie_format) = value_get_string(DsMap(map).Value(/*"exportmovie_format"*/ STR(3064)), sVar(setting_export_movie_format));
-				sVar(setting_export_movie_frame_rate) = value_get_real(DsMap(map).Value(/*"exportmovie_frame_rate"*/ STR(3065)), sVar(setting_export_movie_frame_rate));
-				sVar(setting_export_movie_framespersecond) = value_get_real(DsMap(map).Value(/*"exportmovie_framespersecond"*/ STR(3066)), sVar(setting_export_movie_framespersecond));
-				sVar(setting_export_movie_bit_rate) = value_get_real(DsMap(map).Value(/*"exportmovie_bit_rate"*/ STR(3067)), sVar(setting_export_movie_bit_rate));
-				sVar(setting_export_movie_include_audio) = value_get_real(DsMap(map).Value(/*"exportmovie_include_audio"*/ STR(3068)), sVar(setting_export_movie_include_audio));
-				sVar(setting_export_movie_remove_background) = value_get_real(DsMap(map).Value(/*"exportmovie_remove_background"*/ STR(3069)), sVar(setting_export_movie_remove_background));
-				sVar(setting_export_movie_include_hidden) = value_get_real(DsMap(map).Value(/*"exportmovie_remove_background"*/ STR(3069)), sVar(setting_export_movie_include_hidden));
-				sVar(setting_export_movie_high_quality) = value_get_real(DsMap(map).Value(/*"exportmovie_high_quality"*/ STR(3070)), sVar(setting_export_movie_high_quality));
-				sVar(setting_export_movie_watermark) = value_get_real(DsMap(map).Value(/*"exportmovie_watermark"*/ STR(3071)), sVar(setting_export_movie_watermark));
-				sVar(setting_export_image_remove_background) = value_get_real(DsMap(map).Value(/*"exportimage_remove_background"*/ STR(3072)), sVar(setting_export_image_remove_background));
-				sVar(setting_export_image_include_hidden) = value_get_real(DsMap(map).Value(/*"exportimage_include_hidden"*/ STR(3073)), sVar(setting_export_image_include_hidden));
-				sVar(setting_export_image_high_quality) = value_get_real(DsMap(map).Value(/*"exportimage_high_quality"*/ STR(3074)), sVar(setting_export_image_high_quality));
-				sVar(setting_export_image_watermark) = value_get_real(DsMap(map).Value(/*"exportimage_watermark"*/ STR(3075)), sVar(setting_export_image_watermark));
+				sVar(setting_export_movie_format) = value_get_string(DsMap(exportmap).Value(/*"exportmovie_format"*/ STR(3064)), sVar(setting_export_movie_format));
+				sVar(setting_export_movie_frame_rate) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_frame_rate"*/ STR(3065)), sVar(setting_export_movie_frame_rate));
+				sVar(setting_export_movie_framespersecond) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_framespersecond"*/ STR(3066)), sVar(setting_export_movie_framespersecond));
+				sVar(setting_export_movie_bit_rate) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_bit_rate"*/ STR(3067)), sVar(setting_export_movie_bit_rate));
+				sVar(setting_export_movie_include_audio) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_include_audio"*/ STR(3068)), sVar(setting_export_movie_include_audio));
+				sVar(setting_export_movie_remove_background) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_remove_background"*/ STR(3069)), sVar(setting_export_movie_remove_background));
+				sVar(setting_export_movie_include_hidden) = value_get_real(DsMap(exportmap).Value(StringType("exportmovie_include_hidden")), sVar(setting_export_movie_include_hidden));
+				sVar(setting_export_movie_high_quality) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_high_quality"*/ STR(3070)), sVar(setting_export_movie_high_quality));
+				sVar(setting_export_movie_watermark) = value_get_real(DsMap(exportmap).Value(/*"exportmovie_watermark"*/ STR(3071)), sVar(setting_export_movie_watermark));
+				sVar(setting_export_image_remove_background) = value_get_real(DsMap(exportmap).Value(/*"exportimage_remove_background"*/ STR(3072)), sVar(setting_export_image_remove_background));
+				sVar(setting_export_image_include_hidden) = value_get_real(DsMap(exportmap).Value(/*"exportimage_include_hidden"*/ STR(3073)), sVar(setting_export_image_include_hidden));
+				sVar(setting_export_image_high_quality) = value_get_real(DsMap(exportmap).Value(/*"exportimage_high_quality"*/ STR(3074)), sVar(setting_export_image_high_quality));
+				sVar(setting_export_image_watermark) = value_get_real(DsMap(exportmap).Value(/*"exportimage_watermark"*/ STR(3075)), sVar(setting_export_image_watermark));
 			}
 			VarType collapsemap = DsMap(map).Value(/*"collapse"*/ STR(1195));
 			if (ds_map_valid(collapsemap))
@@ -515,6 +536,7 @@ namespace CppProject
 				ds_list_merge(sInt(setting_world_import_filter_list), DsMap(worldimportmap).Value(/*"filter_list"*/ STR(3082)));
 				sVar(setting_world_import_unload_regions) = value_get_real(DsMap(worldimportmap).Value(/*"unload_regions"*/ STR(3083)), sVar(setting_world_import_unload_regions));
 			}
+			ds_map_destroy(map);
 		}
 		else
 		{
@@ -873,6 +895,11 @@ namespace CppProject
 		json_save_var_bool(/*"spawn_cameras"*/ STR(2987), sVar(setting_spawn_cameras));
 		json_save_var_bool(/*"unlimited_values"*/ STR(2988), sReal(setting_unlimited_values));
 		json_save_var_bool(/*"scenery_remove_edges"*/ STR(3089), sVar(setting_scenery_remove_edges));
+		{
+			extern IntType renderer_backend_get_preferred();
+			extern StringType renderer_backend_name(IntType backend);
+			json_save_var(StringType("graphics_backend"), renderer_backend_name(renderer_backend_get_preferred()));
+		}
 		json_save_var_bool(/*"watermark_custom"*/ STR(2989), sVar(setting_watermark_custom));
 		json_save_var(/*"watermark_fn"*/ STR(2990), sStr(setting_watermark_fn));
 		json_save_var(/*"watermark_halign"*/ STR(2991), sVar(setting_watermark_halign));
@@ -896,6 +923,10 @@ namespace CppProject
 		json_save_var_bool(/*"timeline_frame_snap"*/ STR(3008), sVar(setting_timeline_frame_snap));
 		json_save_var_bool(/*"z_is_up"*/ STR(3009), sReal(setting_z_is_up));
 		json_save_var_bool(/*"separate_tool_modes"*/ STR(3016), sVar(setting_separate_tool_modes));
+		{
+			extern IntType g_setting_rot_space;
+			json_save_var(StringType("rot_space"), g_setting_rot_space);
+		}
 		json_save_var_bool(/*"show_shortcuts_bar"*/ STR(3010), sBool(setting_show_shortcuts_bar));
 		json_save_var_bool(/*"gizmos_face_camera"*/ STR(3011), sVar(setting_gizmos_face_camera));
 		json_save_var_bool(/*"fade_gizmos"*/ STR(3012), sVar(setting_fade_gizmos));
@@ -906,6 +937,7 @@ namespace CppProject
 		extern BoolType g_setting_gizmo_audio;
 		extern BoolType g_setting_gizmo_folder;
 		extern BoolType g_setting_gizmo_bones;
+		extern BoolType g_setting_gizmo_custom_bones;
 		extern BoolType g_setting_gizmo_mirror;
 		extern BoolType g_setting_gizmo_volume;
 		extern BoolType g_setting_gizmo_hdr_light;
@@ -917,6 +949,7 @@ namespace CppProject
 		json_save_var_bool(StringType("gizmo_audio"), g_setting_gizmo_audio);
 		json_save_var_bool(StringType("gizmo_folder"), g_setting_gizmo_folder);
 		json_save_var_bool(StringType("gizmo_bones"), g_setting_gizmo_bones);
+		json_save_var_bool(StringType("gizmo_custom_bones"), g_setting_gizmo_custom_bones);
 		json_save_var_bool(StringType("gizmo_mirror"), g_setting_gizmo_mirror);
 		json_save_var_bool(StringType("gizmo_volume"), g_setting_gizmo_volume);
 		json_save_var_bool(StringType("gizmo_hdr_light"), g_setting_gizmo_hdr_light);
@@ -1057,6 +1090,11 @@ namespace CppProject
 		sReal(setting_backup_amount) = IntType(5);
 		sVar(setting_spawn_cameras) = true;
 		sReal(setting_unlimited_values) = false;
+		{
+			extern IntType renderer_backend_default();
+			extern void renderer_backend_set_preferred(IntType backend);
+			renderer_backend_set_preferred(renderer_backend_default());
+		}
 		sVar(setting_watermark_custom) = false;
 		sStr(setting_watermark_fn) = /*""*/ STR(0);
 		sInt(setting_watermark_image) = null_;
@@ -1077,6 +1115,10 @@ namespace CppProject
 		sVar(setting_timeline_frame_snap) = false;
 		sReal(setting_z_is_up) = false;
 		sVar(setting_separate_tool_modes) = false;
+		{
+			extern IntType g_setting_rot_space;
+			g_setting_rot_space = IntType(0);
+		}
 		sBool(setting_show_shortcuts_bar) = true;
 		sVar(setting_gizmos_face_camera) = true;
 		sVar(setting_fade_gizmos) = true;

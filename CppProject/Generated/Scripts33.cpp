@@ -981,6 +981,8 @@ namespace CppProject
 	
 	void keyframe_event_destroy(Scope<obj_keyframe> self)
 	{
+		extern void tl_ext_on_keyframe_destroy(IntType kfId);
+		tl_ext_on_keyframe_destroy(self->id);
 		if (self->sound_play_index > 0)
 			audio_stop_sound(self->sound_play_index);
 		if (self->timeline != null_ && instance_exists(self->timeline) && ds_list_valid(idInt(self->timeline, keyframe_list)))

@@ -246,6 +246,24 @@ namespace CppProject
 		render_set_uniform_vec2(StringType("uPbrTileGrid"), global::minecraft_block_sheet_size.Value(IntType(0)), global::minecraft_block_sheet_size.Value(IntType(1)));
 		if (!vbuffer_is_empty(vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_NORMAL]))
 			vbuffer_render({ vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_NORMAL] });
+		if (!vbuffer_is_empty(vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_GRASS]))
+		{
+			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), color_multiply(blend, idVar(res.Value(IntType(0)), color_grass)), global::shader_blend_alpha);
+			vbuffer_render({ vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_GRASS] });
+			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), blend, global::shader_blend_alpha);
+		}
+		if (!vbuffer_is_empty(vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_FOLIAGE]))
+		{
+			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), color_multiply(blend, idVar(res.Value(IntType(0)), color_foliage)), global::shader_blend_alpha);
+			vbuffer_render({ vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_FOLIAGE] });
+			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), blend, global::shader_blend_alpha);
+		}
+		if (!vbuffer_is_empty(vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_DRY_FOLIAGE]))
+		{
+			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), color_multiply(blend, idVar(res.Value(IntType(0)), color_dry_foliage)), global::shader_blend_alpha);
+			vbuffer_render({ vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_DRY_FOLIAGE] });
+			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), blend, global::shader_blend_alpha);
+		}
 		if (!vbuffer_is_empty(vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_ANIMATED]))
 		{
 			render_set_texture(texani);

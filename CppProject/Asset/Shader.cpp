@@ -4,9 +4,11 @@
 #include "AppWindow.hpp"
 #include "Render/GLWidget.hpp"
 #include "Render/GraphicsApiHandler.hpp"
+#include "Render/RendererBackend.hpp"
 #include "Render/Texture.hpp"
 #include "Render/TexturePage.hpp"
 #include "Render/VertexBufferRenderer.hpp"
+#include "Render/VulkanContext.hpp"
 #include "Type/ArrType.hpp"
 #include "World/World.hpp"
 
@@ -85,6 +87,11 @@ namespace CppProject
 
 	void Shader::Init()
 	{
+		if (VK_ACTIVE)
+		{
+			DEBUG("Vulkan SPIR-V shader pipeline active (GLSL 450)");
+			return;
+		}
 	#if API_OPENGL
 		// Try compiling with a GLSL 4.0 feature (textureQueryLod) and GLSL 4.3 feature (SSBOs) to determine support
 		QString gl43shader = "#version 430\nlayout(std430, binding = 2) buffer _ssbo { struct { int a; } _obj[1024]; };\nvoid main() {}";
@@ -128,6 +135,16 @@ namespace CppProject
 	#endif
 
 		// Reset shader
+		if (vkVertModule)
+		{
+			VulkanContext::DestroyShaderModule(vkVertModule);
+			vkVertModule = nullptr;
+		}
+		if (vkFragModule)
+		{
+			VulkanContext::DestroyShaderModule(vkFragModule);
+			vkFragModule = nullptr;
+		}
 		deleteAndReset(batchBufferData);
 		batchBufferSize = 0;
 		deleteAndReset(staticBufferData);
@@ -212,6 +229,8 @@ namespace CppProject
 
 	BoolType Shader::IsLoaded() const
 	{
+		if (VK_ACTIVE)
+			return vkVertModule && vkFragModule;
 	#if API_D3D11
 		return d3dVertexShader && d3dPixelShader;
 	#else
@@ -224,13 +243,16 @@ namespace CppProject
 		if (!IsLoaded())
 			return false;
 
-	#if API_D3D11
-		D3DContext->VSSetShader(d3dVertexShader, 0, 0);
-		D3DContext->PSSetShader(d3dPixelShader, 0, 0);
-	#else
-		if (!program->bind())
-			return false;
-	#endif
+		if (!VK_ACTIVE)
+		{
+		#if API_D3D11
+			D3DContext->VSSetShader(d3dVertexShader, 0, 0);
+			D3DContext->PSSetShader(d3dPixelShader, 0, 0);
+		#else
+			if (!program->bind())
+				return false;
+		#endif
+		}
 
 		// Reset samplers
 		for (IntType s = 0; s < numSamplers; s++)
@@ -255,19 +277,30 @@ namespace CppProject
 			batchBufferObjectIndex = 0;
 
 		#if API_OPENGL
-			// Bind SSBO
-			gl43Core->glShaderStorageBlockBinding(program->programId(), glSsboBlockIndex, 2);
-			GL_CHECK_ERROR();
+			if (!VK_ACTIVE)
+			{
+				// Bind SSBO
+				gl43Core->glShaderStorageBlockBinding(program->programId(), glSsboBlockIndex, 2);
+				GL_CHECK_ERROR();
+			}
 		#endif
 		}
 
-	#if API_D3D11
-		// Clear static buffer
-		memset(staticBufferData, 0, staticBufferSize);
-	#else
-		GFX->glBindVertexArray(GFX->glCurrentVboId);
-		GL_CHECK_ERROR();
-	#endif
+		if (VK_ACTIVE)
+		{
+			if (staticBufferData && staticBufferSize > 0)
+				memset(staticBufferData, 0, staticBufferSize);
+		}
+		else
+		{
+		#if API_D3D11
+			// Clear static buffer
+			memset(staticBufferData, 0, staticBufferSize);
+		#else
+			GFX->glBindVertexArray(GFX->glCurrentVboId);
+			GL_CHECK_ERROR();
+		#endif
+		}
 
 		return true;
 	}
@@ -276,6 +309,9 @@ namespace CppProject
 	{
 		if (!IsLoaded())
 			return false;
+
+		if (VK_ACTIVE)
+			return true;
 
 	#if API_D3D11
 	#else
@@ -306,7 +342,7 @@ namespace CppProject
 			WARNING("Shader: Submitting int into " + uni.typeName + " uniform " + uni.name);
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValue(uni.glLocation, in);
 		else
 	#endif
@@ -328,7 +364,7 @@ namespace CppProject
 			WARNING("Shader: Submitting float into " + uni.typeName + " uniform " + uni.name);
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValue(uni.glLocation, fl);
 		else
 	#endif
@@ -363,27 +399,35 @@ namespace CppProject
 		else if (uni.arrayMaxSize > 0)
 			floatsNum = uni.arrayMaxSize * tupleSize;
 
-		// Create float array from VarTypes to submit
-		float* floats = new float[floatsNum];
+		// Create zero-initialized float array from VarTypes to submit
+		float* floats = new float[floatsNum]();
 		IntType i = 0, arrIndex = 0;
 		while (i < floatsNum && arrIndex < arr.Size())
 		{
 			floats[i++] = arr.Value(arrIndex++).Real();
 
-		#if API_D3D11
-			// Pad so each element is 4 floats
-			switch (uni.type)
+			if (VK_ACTIVE)
 			{
-				case INT:
-				case FLOAT: i += 3; break; // 1 float/ints written, skip 3
-				case VEC2: if (i % 4 == 2) i += 2; break; // 2 floats written, skip 2
-				case VEC3: if (i % 4 == 3) i++; break; // 3 floats written, skip 1
+				if (uni.isArray && uni.type == VEC3 && (i % 4 == 3))
+					i++;
 			}
-		#endif
+			else
+			{
+			#if API_D3D11
+				// Pad so each element is 4 floats
+				switch (uni.type)
+				{
+					case INT:
+					case FLOAT: i += 3; break; // 1 float/ints written, skip 3
+					case VEC2: if (i % 4 == 2) i += 2; break; // 2 floats written, skip 2
+					case VEC3: if (i % 4 == 3) i++; break; // 3 floats written, skip 1
+				}
+			#endif
+			}
 		}
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValueArray(uni.glLocation, floats, floatsNum / tupleSize, tupleSize);
 		else
 	#endif
@@ -404,7 +448,7 @@ namespace CppProject
 			x = y = 1.0;
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValue(uni.glLocation, x, y);
 		else
 	#endif
@@ -424,7 +468,7 @@ namespace CppProject
 			WARNING("Shader: Submitting vec3 into " + uni.typeName + " uniform " + uni.name);
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValue(uni.glLocation, x, y, z);
 		else
 	#endif
@@ -444,7 +488,7 @@ namespace CppProject
 			WARNING("Shader: Submitting vec4 into " + uni.typeName + " uniform " + uni.name);
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValue(uni.glLocation, x, y, z, w);
 		else
 	#endif
@@ -467,7 +511,7 @@ namespace CppProject
 		matrix.Copy(floats[0]);
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 			program->setUniformValue(uni.glLocation, floats);
 		else
 	#endif
@@ -484,7 +528,7 @@ namespace CppProject
 			WARNING("Shader: Submitting matrix into " + uni.typeName + " uniform " + uni.name);
 
 	#if API_OPENGL
-		if (uni.isStatic)
+		if (!VK_ACTIVE && uni.isStatic)
 		{
 			float floats[16];
 			QVector<QMatrix4x4> mat(arr.Size());
@@ -501,7 +545,8 @@ namespace CppProject
 			float* floats = new float[arr.Size() * 16];
 			for (IntType m = 0; m < arr.Size(); m++)
 				arr.Value(m).Mat().matrix.Copy(&floats[m * 16]);
-			WriteUniformValue(uni, floats);
+			WriteUniformValue(uni, floats, std::min<IntType>(arr.Size() * 16 * sizeof(float), uni.totalBufferSize));
+			delete[] floats;
 		}
 	}
 
@@ -571,13 +616,19 @@ namespace CppProject
 		if (matrix == M && useBatching) // Submit world matrix to SSBO
 		{
 			float m[16];
-			value.Copy(m);
-			WriteUniformValue(state.uniform, m);
+			if (state.active)
+			{
+				value.Copy(m);
+				WriteUniformValue(state.uniform, m);
+			}
 
 			// Send in MVP (better precision to multiply on CPU)
-			Matrix objMvp = value * GFX->matrixVP;
-			objMvp.Copy(m);
-			WriteUniformValue(matrixState[MVP].uniform, m);
+			if (matrixState[MVP].active)
+			{
+				Matrix objMvp = value * GFX->matrixVP;
+				objMvp.Copy(m);
+				WriteUniformValue(matrixState[MVP].uniform, m);
+			}
 		}
 
 		state.current = value;
@@ -645,10 +696,56 @@ namespace CppProject
 			#if API_D3D11
 				WriteUniformValue(state.uniform, floats);
 			#else
-				program->setUniformValue(state.uniform.glLocation, floats);
+				if (VK_ACTIVE)
+					WriteUniformValue(state.uniform, floats);
+				else
+					program->setUniformValue(state.uniform.glLocation, floats);
 			#endif
 				state.changed = false;
 			}
+		}
+
+		if (VK_ACTIVE)
+		{
+			if (numSamplers > 0)
+			{
+				WriteUniformValue(uvRectUniform, samplerUvRect, numSamplers * sizeof(QVector4D));
+				WriteUniformValue(texRepeatUniform, samplerRepeat, numSamplers * sizeof(int32_t));
+			}
+
+			IntType texIds[32] = {};
+			BoolType filters[32] = {};
+			BoolType mipMaps[32] = {};
+			for (IntType s = 0; s < numSamplers && s < 32; s++)
+			{
+				SamplerState& state = samplerState[s];
+				texIds[s] = state.currentTexId;
+				filters[s] = state.filter;
+				mipMaps[s] = (state.currentTexId > 0 && Texture::hasMipMaps.value(state.currentTexId, false) && state.mipMap);
+				state.changed = false;
+			}
+
+			uint32_t batchBytes = useBatching
+				? (uint32_t)std::min<IntType>(batchBufferSize, std::max<IntType>(1, batchBufferObjectIndex) * batchBufferObjectSize)
+				: 0;
+			VulkanContext::SubmitDraw(
+				vkVertModule,
+				vkFragModule,
+				(int)vertexFormat,
+				(int)mode,
+				numIndices,
+				staticBufferData,
+				(uint32_t)staticBufferSize,
+				useBatching ? batchBufferData : nullptr,
+				batchBytes,
+				numSamplers,
+				texIds,
+				filters,
+				mipMaps,
+				GFX->lodBias);
+			if (useBatching)
+				ResetObjects();
+			return;
 		}
 
 		// Bind textures and submit samplers
@@ -789,8 +886,9 @@ namespace CppProject
 		// Submit SSBO
 		if (useBatching)
 		{
+			const GLsizeiptr ssboBytes = (GLsizeiptr)std::min<IntType>(batchBufferSize, std::max<IntType>(1, batchBufferObjectIndex) * batchBufferObjectSize);
 			GFX->glBindBuffer(GL_SHADER_STORAGE_BUFFER, glSsboId);
-			GFX->glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, batchBufferObjectIndex * batchBufferObjectSize, batchBufferData);
+			GFX->glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, ssboBytes, batchBufferData);
 			GFX->glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 			GFX->glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, glSsboId);
 			GL_CHECK_ERROR();
@@ -855,7 +953,10 @@ namespace CppProject
 		if (useBatching)
 		{
 		#if API_D3D11
-			code.replace(QRegularExpression("\\b_uMatrixMV\\b"), "mul(_uMatrixV, _uMatrixM)");
+			if (VK_ACTIVE)
+				code.replace(QRegularExpression("\\b_uMatrixMV\\b"), "(_uMatrixV * _uMatrixM)");
+			else
+				code.replace(QRegularExpression("\\b_uMatrixMV\\b"), "mul(_uMatrixV, _uMatrixM)");
 		#else
 			code.replace(QRegularExpression("\\b_uMatrixMV\\b"), "(_uMatrixV * _uMatrixM)");
 		#endif
@@ -902,6 +1003,12 @@ namespace CppProject
 
 			#if API_D3D11 // Erase uniforms in HLSL, replaced by Cbuffer
 				code.replace(match.captured(0) + "\n", "");
+			#else
+				if (VK_ACTIVE)
+				{
+					code.replace(match.captured(0) + "\n", "");
+					code.replace(match.captured(0), "");
+				}
 			#endif
 		}
 
@@ -918,9 +1025,14 @@ namespace CppProject
 			{
 				QString sample = "_sampleUvRect(";
 				#if API_D3D11
-				if (levelZero)
-					sample = "_sampleUvRectLevelZero(";
-				sample += name + ", " + name + "_s, ";
+				if (!VK_ACTIVE)
+				{
+					if (levelZero)
+						sample = "_sampleUvRectLevelZero(";
+					sample += name + ", " + name + "_s, ";
+				}
+				else
+					sample += name + ", ";
 				#else
 				sample += name + ", ";
 				#endif
@@ -953,10 +1065,15 @@ namespace CppProject
 		uni.arrayMaxSize = arrayMaxSize;
 		uni.bufferSize = dataTypeSizeMap[uni.type];
 
-		if (API_D3D11 && isArray) // Each array element takes up 16 bytes in HLSL (except last)
+		if (API_D3D11 && !VK_ACTIVE && isArray) // Each array element takes up 16 bytes in HLSL (except last)
 		{
 			uni.bufferSize = (uni.type == DataType::MAT4 ? dataTypeSizeMap[MAT4] : dataTypeSizeMap[VEC4]);
 			uni.totalBufferSize = uni.bufferSize * (uni.arrayMaxSize - 1) + dataTypeSizeMap[uni.type];
+		}
+		else if (VK_ACTIVE && isArray && uni.type == DataType::VEC3)
+		{
+			uni.bufferSize = dataTypeSizeMap[VEC4];
+			uni.totalBufferSize = uni.bufferSize * uni.arrayMaxSize;
 		}
 		else
 			uni.totalBufferSize = uni.bufferSize * uni.arrayMaxSize;
@@ -967,17 +1084,26 @@ namespace CppProject
 			// Get size variable to increase (entire buffer or per object)
 			IntType* bufferSize = uni.isStatic ? &staticBufferSize : &batchBufferObjectSize;
 
-		#if API_D3D11
 			IntType alignment = 4;
-			IntType groupRemainingBytes = 16 - (*bufferSize % 16); // Align into groups of 16 bytes
-			if (uni.bufferSize > groupRemainingBytes)
-				alignment = 16;
-		#else
-			// Find alignment in bytes
-			IntType alignment = uni.bufferSize;
-			if (uni.type == VEC3) // vec3 alignment is same as vec4
-				alignment = 16;
-		#endif
+			if (VK_ACTIVE)
+			{
+				alignment = uni.bufferSize;
+				if (uni.type == VEC3 || uni.type == MAT4)
+					alignment = 16;
+			}
+			else
+			{
+			#if API_D3D11
+				IntType groupRemainingBytes = 16 - (*bufferSize % 16); // Align into groups of 16 bytes
+				if (uni.bufferSize > groupRemainingBytes)
+					alignment = 16;
+			#else
+				// Find alignment in bytes (std430: vec3 and mat4 align to 16 bytes)
+				alignment = uni.bufferSize;
+				if (uni.type == VEC3 || uni.type == MAT4)
+					alignment = 16;
+			#endif
+			}
 
 			// Snap to alignment and increase buffer size (entire buffer or per object)
 			uni.bufferOffset = std::ceil((RealType)*bufferSize / alignment) * alignment;

@@ -24,7 +24,7 @@ namespace CppProject
 
 	BoolType keyboard_check_released(IntType key)
 	{
-		return (!App->keyStateMap[key].released);
+		return App->keyStateMap[key].released;
 	}
 
 	BoolType keyboard_check(IntType key)

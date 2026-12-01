@@ -25,24 +25,31 @@ namespace CppProject
 				throw "Could not open font " + filename.QStr() + ": " + file.errorString();
 
 			// Load font
-			FT_Library ft;
-			FT_Face face;
+			FT_Library ft = nullptr;
+			FT_Face face = nullptr;
 			FT_Error err = FT_Init_FreeType(&ft);
 			if (err != 0)
 				throw "FT_Init_FreeType error: " + NumStr(err);
 
 			QByteArray data = file.readAll();
 			err = FT_New_Memory_Face(ft, (FT_Byte*)data.constData(), data.size(), 0, &face);
-			if (err != 0) 
+			if (err != 0)
+			{
+				FT_Done_FreeType(ft);
 				throw "FT_New_Memory_Face error: " + NumStr(err);
+			}
 
 			err = FT_Set_Char_Size(face, 0, size << 6, 96, 96);
 			if (err != 0)
+			{
+				FT_Done_Face(face);
+				FT_Done_FreeType(ft);
 				throw "FT_Set_Char_Size error: " + NumStr(err);
+			}
 
 			const FT_Size_Metrics& metrics = face->size->metrics;
 			RealType scale = metrics.y_scale / 65536.0;
-			height = ceil((face->height / 64) * scale);
+			height = std::max<IntType>(1, ceil((face->height / 64) * scale));
 			descent = ceil((face->descender / 64) * scale);
 
 			// Get number of characters
@@ -56,12 +63,10 @@ namespace CppProject
 			}
 
 			// Get atlas dimensions
-			IntType atlasSize = height * ceilf(sqrtf(numChars));
-
-			// Render glyphs to atlas
-			uchar* pixels = new uchar[atlasSize * atlasSize];
-			memset(pixels, 0, atlasSize * atlasSize);
-			IntType penX = 0, penY = 0;
+			IntType atlasSize = std::max<IntType>(64, height * ceilf(sqrtf((float)std::max<IntType>(1, numChars))));
+			IntType atlasHeight = atlasSize;
+			QVector<uchar> pixels(atlasSize * atlasHeight, 0);
+			IntType penX = 0, penY = 0, rowHeight = height;
 
 			charCode = FT_Get_First_Char(face, &charIndex);
 			while (charIndex)
@@ -70,16 +75,36 @@ namespace CppProject
 				if (err == 0)
 				{
 					FT_Bitmap* bmp = &face->glyph->bitmap;
+					IntType gw = (IntType)bmp->width;
+					IntType gh = (IntType)bmp->rows;
 
-					if (penX + (IntType)bmp->width >= atlasSize)
+					if (gw >= atlasSize)
 					{
-						penX = 0;
-						penY += height;
+						IntType newSize = std::max(atlasSize * 2, gw + 2);
+						QVector<uchar> resized(newSize * atlasHeight, 0);
+						for (IntType r = 0; r < atlasHeight; r++)
+							memcpy(resized.data() + r * newSize, pixels.constData() + r * atlasSize, atlasSize);
+						pixels = std::move(resized);
+						atlasSize = newSize;
 					}
 
-					for (IntType by = 0; by < (IntType)bmp->rows; by++)
+					if (penX + gw >= atlasSize)
 					{
-						for (IntType bx = 0; bx < (IntType)bmp->width; bx++)
+						penX = 0;
+						penY += rowHeight;
+						rowHeight = height;
+					}
+
+					rowHeight = std::max(rowHeight, gh + 1);
+					if (penY + rowHeight > atlasHeight)
+					{
+						atlasHeight = std::max(atlasHeight * 2, penY + rowHeight);
+						pixels.resize(atlasSize * atlasHeight);
+					}
+
+					for (IntType by = 0; by < gh; by++)
+					{
+						for (IntType bx = 0; bx < gw; bx++)
 						{
 							IntType x = penX + bx;
 							IntType y = penY + by;
@@ -97,19 +122,19 @@ namespace CppProject
 					glyphMap[charCode] = {
 						(float)penX,
 						(float)penY,
-						(float)(penX + bmp->width),
-						(float)(penY + bmp->rows),
+						(float)(penX + gw),
+						(float)(penY + gh),
 						{ face->glyph->bitmap_left, face->glyph->bitmap_top },
-						{ (int)bmp->width, (int)bmp->rows },
+						{ (int)gw, (int)gh },
 						face->glyph->advance.x / 64
 					};
 
-					penX += bmp->width + 1;
+					penX += gw + 1;
 				}
 
 				charCode = FT_Get_Next_Char(face, charCode, &charIndex);
 			}
-			penY += height;
+			penY = std::max<IntType>(1, penY + rowHeight);
 
 			// Convert UVs
 			for (IntType code : glyphMap.keys())
@@ -121,7 +146,7 @@ namespace CppProject
 				glyph.v1 /= penY;
 			}
 
-			uchar* atlasData = new uchar[atlasSize * penY * 4];
+			QVector<uchar> atlasData(atlasSize * penY * 4);
 			IntType index = 0;
 			for (IntType y = 0; y < penY; y++)
 			{
@@ -134,13 +159,12 @@ namespace CppProject
 					index++;
 				}
 			}
-			QImage atlasImg(atlasData, atlasSize, penY, QImage::Format_RGBA8888);
+			QImage atlasImg(atlasData.data(), atlasSize, penY, QImage::Format_RGBA8888);
 			pageLoc = TexturePage::Add(atlasImg);
 			if (!pageLoc) // Too big for texture page
 				texture = new Texture(atlasImg);
-			delete[] pixels;
-			delete[] atlasData;
 
+			FT_Done_Face(face);
 			err = FT_Done_FreeType(ft);
 			if (err != 0)
 				throw "FT_Done_FreeType error: " + NumStr(err);
@@ -272,6 +296,8 @@ namespace CppProject
 
 	void Font::RenderText(StringType text, QTransform transform)
 	{
+		if (!pageLoc && !texture)
+			return;
 		PR->Begin(pr_trianglelist, pageLoc ? pageLoc->id : texture->GetId(), transform);
 
 		FastVector<PrimitiveVertex>& vertices = stringDataMap[text].vertices;

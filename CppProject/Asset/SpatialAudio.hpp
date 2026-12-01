@@ -192,7 +192,7 @@ namespace CppProject
 	public:
 		static SpatialAudioEngine& Instance();
 
-		void Init();
+		bool Init();
 		void Shutdown();
 		bool IsInitialized() const { return initialized.load(); }
 

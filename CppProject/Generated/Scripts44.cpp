@@ -146,6 +146,7 @@ namespace CppProject
 			project_load_background(self, DsMap(rootmap).Value(/*"background"*/ STR(503)));
 			project_load_objects(rootmap);
 			project_load_markers(DsMap(rootmap).Value(/*"markers"*/ STR(2292)));
+			ds_map_destroy(rootmap);
 		}
 		else
 		{
@@ -163,9 +164,17 @@ namespace CppProject
 			buffer_delete(global::buffer_current);
 		}
 		
-		sInt(project_thumbnail_image) = texture_create(sStr(project_folder) + /*"/thumbnail.png"*/ STR(2293));
+		if (sprite_exists(sInt(project_thumbnail_image)))
+		{
+			texture_free(sInt(project_thumbnail_image));
+			sInt(project_thumbnail_image) = null_;
+		}
+		if (file_exists_lib(sStr(project_folder) + /*"/thumbnail.png"*/ STR(2293)))
+			sInt(project_thumbnail_image) = texture_create(sStr(project_folder) + /*"/thumbnail.png"*/ STR(2293));
 		project_load_find_save_ids(self, true);
 		project_load_update(self);
+		extern void anim_layers_finish_load(ScopeAny self);
+		anim_layers_finish_load(self);
 		project_reset_loaded(self);
 		log({ /*"Project loaded"*/ STR(2294) });
 		if (global::load_format < e_project_FORMAT_110_PRE_1)
@@ -241,6 +250,8 @@ namespace CppProject
 		sVar(background_sky_clouds_size) = value_get_real(DsMap(map).Value(/*"sky_clouds_size"*/ STR(2325)), sVar(background_sky_clouds_size));
 		sVar(background_sky_clouds_speed) = value_get_real(DsMap(map).Value(/*"sky_clouds_speed"*/ STR(2326)), sVar(background_sky_clouds_speed));
 		sVar(background_sky_clouds_offset) = value_get_real(DsMap(map).Value(/*"sky_clouds_offset"*/ STR(2327)), sVar(background_sky_clouds_offset));
+		extern void bg_sky_clouds_vol_load_project(VarType map);
+		bg_sky_clouds_vol_load_project(map);
 		if (global::load_format < e_project_FORMAT_200_PRE_5)
 		{
 			if (global::_app->background_sky_clouds_tex == /*"default"*/ STR(114))

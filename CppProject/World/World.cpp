@@ -15,6 +15,7 @@ namespace CppProject
 	QDir World::currentRegionsDir;
 	Preview* World::preview = nullptr;
 	QVector<Region*> World::regions;
+	QRecursiveMutex World::regionsMutex;
 	QHash<QString, SaveInfo> World::saves;
 	QHash<StringType, BoolType> World::mcBlockIdWaterloggedMap, World::filteredMcBlockIdWaterloggedMap;
 	BoolType World::waterRemoved = false;
@@ -170,6 +171,7 @@ namespace CppProject
 	{
 		DEBUG("Open world " + regionsDir.path());
 
+		QMutexLocker lock(&regionsMutex);
 		Close();
 
 		currentRegionsDir = regionsDir;
@@ -189,6 +191,7 @@ namespace CppProject
 
 	void World::Close()
 	{
+		QMutexLocker lock(&regionsMutex);
 		// Clear old regions
 		for (Region* region : World::regions)
 			delete region;

@@ -662,7 +662,10 @@ namespace CppProject
 	
 	RealType action_toolbar_open_last_backup(ScopeAny self)
 	{
-		StringType fn = sStr(project_folder) + /*"/"*/ STR(16) + filename_name(sStr(project_folder)) + /*".backup1"*/ STR(77);
+		StringType baseFn = sStr(project_folder) + /*"/"*/ STR(16) + filename_name(sStr(project_folder));
+		StringType fn = baseFn + /*".backup1"*/ STR(77);
+		if (!file_exists(fn))
+			fn = baseFn + /*".backup"*/ STR(2282);
 		if (!file_exists(fn))
 			return IntType(0);
 		action_toolbar_open(self, { fn });
@@ -684,6 +687,8 @@ namespace CppProject
 		global::save_id_seed = ObjType(obj_history, global::history_data)->save_save_id_seed;
 		log({ /*"Redo"*/ STR(78), script_get_name((IntType)(ObjType(obj_history, global::history_data)->script)) });
 		sReal(history_redo) = true;
+		extern void anim_layers_sync_for_history(IntType histId, BoolType isUndo);
+		anim_layers_sync_for_history((IntType)global::history_data, false);
 		if (ObjType(obj_history, global::history_data)->save_set_var)
 			script_execute(self, { ObjType(obj_history, global::history_data)->script, ObjType(obj_history, global::history_data)->new_value, false });
 		else
@@ -732,6 +737,8 @@ namespace CppProject
 		global::save_id_seed = ObjType(obj_history, global::history_data)->save_save_id_seed;
 		log({ /*"Undo"*/ STR(81), script_get_name((IntType)(ObjType(obj_history, global::history_data)->script)) });
 		sReal(history_undo) = true;
+		extern void anim_layers_sync_for_history(IntType histId, BoolType isUndo);
+		anim_layers_sync_for_history((IntType)global::history_data, true);
 		if (ObjType(obj_history, global::history_data)->save_set_var)
 			script_execute(self, { ObjType(obj_history, global::history_data)->script, ObjType(obj_history, global::history_data)->old_value, false });
 		else

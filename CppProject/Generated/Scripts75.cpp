@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/RendererBackend.hpp"
 
 namespace CppProject
 {
@@ -749,7 +750,7 @@ namespace CppProject
 		ObjType(obj_view, sInt(view_second))->title = camname;
 
 		// Work Camera Bookmarks (1..5)
-		if (cam == null_ && (captionx + cammenuw + IntType(115) < dx))
+		if (cam == null_ && !menuactive && (captionx + cammenuw + IntType(115) < dx))
 		{
 			extern BoolType g_cam_work_bookmark_used[5];
 			extern VecType g_cam_work_bookmark_from[5];
@@ -985,21 +986,53 @@ namespace CppProject
 		sVar(content_height) = boxh - captionh;
 		if (view == sInt(view_main) && sVar(setting_show_fps_hud) > 0 && !(sReal(debug_info) > 0))
 		{
-			StringType hudstr;
-			IntType hudw;
-			RealType hudh, hudx, hudy, framems;
-			framems = round(((RealType)gmlGlobal::delta_time / 1000.0) * IntType(10)) / 10.0;
-			hudstr = /*"FPS: "*/ STR(1154) + string(gmlGlobal::fps) + /*" ("*/ STR(1150) + string(gmlGlobal::fps_real) + /*")  |  "*/ STR(4573) + string(framems) + /*" ms"*/ STR(4574);
+			RealType framems = round(((RealType)gmlGlobal::delta_time / 1000.0) * IntType(10)) / 10.0;
+			IntType tris = get_vertex_buffer_triangles();
+			IntType calls = get_vertex_buffer_render_calls();
+			IntType objs = instance_number(ID_obj_timeline);
+			IntType vw = (IntType)round(ObjType(obj_view, view)->width);
+			IntType vh = (IntType)round(ObjType(obj_view, view)->height);
+			StringType trisStr;
+			if (tris >= IntType(1000000))
+				trisStr = string(round(((RealType)tris / 1000000.0) * 100.0) / 100.0) + StringType("M");
+			else if (tris >= IntType(1000))
+				trisStr = string(round(((RealType)tris / 1000.0) * 10.0) / 10.0) + StringType("K");
+			else
+				trisStr = string(tris);
+			StringType backendStr = StringType("OpenGL");
+			IntType activeGfx = renderer_backend_get_active();
+			if (activeGfx == e_gfx_DIRECTX11)
+				backendStr = StringType("D3D11");
+			else if (activeGfx == e_gfx_VULKAN)
+				backendStr = StringType("Vulkan");
+
+			StringType baseHud = /*"FPS: "*/ STR(1154) + string(gmlGlobal::fps) + /*" ("*/ STR(1150) + string(gmlGlobal::fps_real) + /*")  |  "*/ STR(4573) + string(framems) + /*" ms"*/ STR(4574);
+			StringType renderHud = StringType("");
 			if (ObjType(obj_view, view)->quality == e_view_mode_RENDER)
-				hudstr += /*"  |  Render: "*/ STR(4575) + string(global::render_time) + /*" ms"*/ STR(4574);
-			hudstr += /*"  |  Tris: "*/ STR(4576) + string(sVar(vertex_buffer_triangles)) + /*"  |  Calls: "*/ STR(4577) + string(sVar(vertex_buffer_render_calls));
+				renderHud = /*"  |  Render: "*/ STR(4575) + string(round(global::render_time)) + /*" ms"*/ STR(4574);
+			StringType geoHud = /*"  |  Tris: "*/ STR(4576) + trisStr + /*"  |  Calls: "*/ STR(4577) + string(calls);
+			StringType sceneHud = StringType("  |  Objs: ") + string(objs);
+			StringType envHud = StringType("  |  ") + string(vw) + StringType("x") + string(vh) + StringType(" ") + backendStr;
+
 			draw_set_font(sInt(font_caption));
-			hudw = string_width(hudstr) + IntType(16);
-			hudh = IntType(22);
-			hudx = boxx + boxw - hudw - IntType(10);
-			hudy = boxy + captionh + IntType(10);
-			draw_box_rounded(hudx, hudy, hudw, hudh, c_black, 0.65, true, true, true, true, IntType(4));
-			draw_label(self, { hudstr, hudx + IntType(8), hudy + hudh / 2.0, fa_left, fa_middle, c_white, 0.95, sInt(font_caption) });
+			RealType maxHudW = (RealType)boxw - 106.0;
+			StringType hudstr = baseHud + renderHud + geoHud + sceneHud + envHud;
+			if (string_width(hudstr) + IntType(16) > maxHudW)
+				hudstr = baseHud + renderHud + geoHud + sceneHud;
+			if (string_width(hudstr) + IntType(16) > maxHudW)
+				hudstr = baseHud + geoHud;
+			if (string_width(hudstr) + IntType(16) > maxHudW)
+				hudstr = baseHud;
+
+			IntType hudw = string_width(hudstr) + IntType(16);
+			RealType hudh = IntType(22);
+			RealType hudx = max({ (RealType)boxx + 96.0, (RealType)(boxx + boxw - hudw - IntType(10)) });
+			RealType hudy = boxy + captionh + IntType(10);
+			if (hudx + hudw <= boxx + boxw - IntType(4))
+			{
+				draw_box_rounded(hudx, hudy, hudw, hudh, c_black, 0.65, true, true, true, true, IntType(4));
+				draw_label(self, { hudstr, hudx + IntType(8), hudy + hudh / 2.0, fa_left, fa_middle, c_white, 0.95, sInt(font_caption) });
+			}
 		}
 		if (view == sInt(view_main))
 		{

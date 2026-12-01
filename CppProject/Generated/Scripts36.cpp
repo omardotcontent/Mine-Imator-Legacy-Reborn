@@ -236,7 +236,8 @@ namespace CppProject
 		draw_set_alpha(1.0);
 		if ((sVar(content_y) + sVar(content_height)) > sReal(window_height))
 			sBool(settings_menu_above) = true;
-		if (sStr(settings_menu_ani_type) == /*""*/ STR(0) && sBool(mouse_left_released) && !sBool(context_menu_mouseon) && (ds_list_size(sInt(menu_list)) == IntType(0)) && (sVar(window_focus) == /*""*/ STR(0) || sVar(window_focus) == string(sInt(settings_menu_scroll))))
+		extern BoolType anim_layers_menu_block_close();
+		if (sStr(settings_menu_ani_type) == /*""*/ STR(0) && sBool(mouse_left_released) && !anim_layers_menu_block_close() && !sBool(context_menu_mouseon) && (ds_list_size(sInt(menu_list)) == IntType(0)) && (sVar(window_focus) == /*""*/ STR(0) || sVar(window_focus) == string(sInt(settings_menu_scroll))))
 		{
 			if (sInt(settings_menu_script) > 0)
 			{

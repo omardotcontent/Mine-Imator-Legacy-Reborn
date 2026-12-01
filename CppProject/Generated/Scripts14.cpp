@@ -139,8 +139,11 @@ namespace CppProject
 					}
 					
 					tl_set_parent(self, { newparent, newindex });
+					if (newindex != null_)
+						newindex++;
 					sBool(moved) = true;
-					if (ds_list_size(sInt(keyframe_list)) == IntType(0))
+					extern BoolType anim_layers_timeline_has_any_keyframes(IntType tlId);
+					if (ds_list_size(sInt(keyframe_list)) == IntType(0) && !anim_layers_timeline_has_any_keyframes(self->id))
 					{
 						if (sVar(parent) == global::_app->id)
 						{

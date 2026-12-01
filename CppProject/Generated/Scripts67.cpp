@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/ExternalRig.hpp"
 
 namespace CppProject
 {
@@ -204,6 +205,10 @@ namespace CppProject
 	
 	void tl_event_destroy(ScopeAny self)
 	{
+		extern void anim_layers_on_timeline_destroy(IntType tlId);
+		extern void tl_ext_on_timeline_destroy(IntType tlId);
+		anim_layers_on_timeline_destroy(self->id);
+		tl_ext_on_timeline_destroy(self->id);
 		if (!sBool(delete_ready))
 			tl_remove_clean(self);
 	}
@@ -359,8 +364,11 @@ namespace CppProject
 			global::_app->copy_kf_amount++;
 		}
 		
-		for (IntType k = IntType(0); k < sInt(copy_kf_amount); k++)
-			sArr(copy_kf_pos)[k] -= minpos;
+		if (minpos != null_)
+		{
+			for (IntType k = IntType(0); k < sInt(copy_kf_amount); k++)
+				sArr(copy_kf_pos)[k] -= minpos;
+		}
 	}
 	
 	void tl_keyframes_deselect_all()
@@ -423,6 +431,8 @@ namespace CppProject
 				idInt(ObjType(obj_keyframe, kf)->value.Value(e_value_SOUND_OBJ), count)++;
 			extern void tl_ext_on_keyframe_add(IntType tlId, IntType kfId);
 			tl_ext_on_keyframe_add(self->id, kf);
+			extern void anim_layers_fill_new_keyframe(Scope<obj_timeline> tl, IntType kfId, RealType pos);
+			anim_layers_fill_new_keyframe(Scope<obj_timeline>(self), kf, pos);
 		}
 		ObjType(obj_keyframe, kf)->position = pos;
 		ObjType(obj_keyframe, kf)->timeline = self->id;
@@ -571,6 +581,7 @@ namespace CppProject
 		VarType tl = (argument_count > IntType(0) ? argument[IntType(0)] : VarType(self->id));
 		withOne (obj_timeline, tl, self->id)
 		{
+			ext_rig_free_timeline(self->id);
 			tl_deselect(ScopeAny(self));
 			ds_list_delete_value(global::render_list, self->id);
 			if (self->parent != null_ && instance_exists(self->parent) && ds_list_valid(idInt(self->parent, tree_list)))
@@ -843,6 +854,9 @@ namespace CppProject
 	{
 		if (!typeinit)
 			return (sVar(bend_end_offset) > IntType(0) && sInt(bend_part) == e_part_LOWER && sVec(bend_axis).Real(X_) && !sVec(bend_axis).Real(Y_) && !sVec(bend_axis).Real(Z_));
+		extern BoolType tl_ext_has_custom_bend_bone(IntType parentTl);
+		if (ext_rig_supports_ik(self->id) || tl_ext_has_custom_bend_bone(self->id))
+			return true;
 		return (sVar(type) == e_tl_type_BODYPART && sVar(model_part) != null_ && idInt(sVar(model_part), bend_part) != null_ && idVar(sVar(model_part), bend_end_offset) > IntType(0) && idInt(sVar(model_part), bend_part) == e_part_LOWER && idVec(sVar(model_part), bend_axis).Real(X_) && !idVec(sVar(model_part), bend_axis).Real(Y_) && !idVec(sVar(model_part), bend_axis).Real(Z_));
 	}
 	
@@ -865,7 +879,9 @@ namespace CppProject
 			{
 				if (sVar(type) == e_tl_type_BODYPART)
 				{
-					if (sVar(model_part) != null_)
+					if (ext_rig_is_bone_tl(self->id))
+						sVar(display_name) = sVar(model_part_name);
+					else if (sVar(model_part) != null_)
 						sVar(display_name) = minecraft_asset_get_name(/*"modelpart"*/ STR(871), idVar(sVar(model_part), name));
 					else
 						sVar(display_name) = text_get({ /*"timelineunusedbodypart"*/ STR(4348) });
@@ -958,6 +974,18 @@ namespace CppProject
 	{
 		if (tl == null_)
 			return IntType(0);
+		extern IntType tl_ext_get_custom_bend_bone(IntType parentTl);
+		IntType customBendTl = tl_ext_get_custom_bend_bone(tl);
+		if (customBendTl != null_)
+		{
+			ext_rig_solve_custom_bend_ik(self, tl, customBendTl);
+			return IntType(0);
+		}
+		if (ext_rig_is_bone_tl(tl))
+		{
+			ext_rig_solve_bone_ik(self, tl);
+			return IntType(0);
+		}
 		ArrType jointpos, jointlength, offsetpos;
 		VecType bend;
 		MatrixType bendmat, mat;

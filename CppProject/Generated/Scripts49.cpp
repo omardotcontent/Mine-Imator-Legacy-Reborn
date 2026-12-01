@@ -506,6 +506,8 @@ namespace CppProject
 			global::render_height = clamp(round(orig_h * ssaa), IntType(1), maxsurf);
 			global::render_ratio = (RealType)global::render_width / max({ IntType(1), global::render_height });
 		}
+		extern void DisplacementPrepareFrameBudget();
+		DisplacementPrepareFrameBudget();
 		extern void render_planar_mirrors(ScopeAny self, BoolType highQuality);
 		render_planar_mirrors(self, true);
 		if (global::render_ssao > 0 || global::render_ssr || global::render_contact_shadows || global::render_outline || global::render_volumetric_lights || global::render_motion_fx || (global::render_effects > 0 && global::render_camera_dof))

@@ -1,12 +1,18 @@
 #include "AppWindow.hpp"
 #include "AppHandler.hpp"
+#include "Asset/Shader.hpp"
 #include "Asset/Surface.hpp"
+#include "Library/WaylandSupport.hpp"
 #include "Render/GLWidget.hpp"
 #include "Render/GraphicsApiHandler.hpp"
+#include "Render/RendererBackend.hpp"
+#include "Render/VulkanContext.hpp"
 #include "Generated/Scripts.hpp"
 
 #include <QMimeData>
+#include <QPaintEvent>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QTimer>
 
@@ -20,51 +26,78 @@ namespace CppProject
 
 	AppWindow::AppWindow(IntType id) : id(id)
 	{
-	#if API_OPENGL
-		glWidget = new GLWidget;
-		QMainWindow::setCentralWidget(glWidget);
-		new KeyChecker(glWidget);
-	#else
-
-		// QWidget subclass for ignoring mouse events, WA_TransparentForMouseEvents attribute breaks mouse locking
-		struct D3DWidget : public QWidget
+		if (VK_ACTIVE)
 		{
-			void mousePressEvent(QMouseEvent* event) override { event->ignore(); }
-			void mouseReleaseEvent(QMouseEvent* event) override { event->ignore(); }
-			void mouseMoveEvent(QMouseEvent* event) override { event->ignore(); }
-		};
-		d3dWidget = new D3DWidget;
-		d3dWidget->setMouseTracking(true);
-		QMainWindow::setCentralWidget(d3dWidget);
-		new KeyChecker(d3dWidget);
-
-		// Create swapchain
-		DXGI_SWAP_CHAIN_DESC swapchainDesc = {};
-		swapchainDesc.BufferDesc.Width = 0;
-		swapchainDesc.BufferDesc.Height = 0;
-		swapchainDesc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-		swapchainDesc.BufferDesc.RefreshRate = { 1, 60 };
-		swapchainDesc.BufferDesc.Scaling = DXGI_MODE_SCALING_UNSPECIFIED;
-		swapchainDesc.BufferDesc.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED;
-		swapchainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-		swapchainDesc.BufferCount = 2;
-		swapchainDesc.SampleDesc.Count = 1;
-		swapchainDesc.SampleDesc.Quality = 0;
-		swapchainDesc.OutputWindow = (HWND)winId();
-		swapchainDesc.Windowed = true;
-		swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-		swapchainDesc.Flags = 0;
-		HRESULT hr = DXGIFactory->CreateSwapChain(D3DDevice, &swapchainDesc, &d3dSwapchain);
-		if (FAILED(hr))
-		{
-			// FLIP_SEQUENTIAL not supported on Windows 7
-			swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_SEQUENTIAL;
-			hr = DXGIFactory->CreateSwapChain(D3DDevice, &swapchainDesc, &d3dSwapchain);
+			struct VkRenderWidget : public QWidget
+			{
+				VkRenderWidget()
+				{
+					setAttribute(Qt::WA_NativeWindow);
+					setAttribute(Qt::WA_PaintOnScreen);
+					setAttribute(Qt::WA_NoSystemBackground);
+					setAttribute(Qt::WA_OpaquePaintEvent);
+					setMouseTracking(true);
+				}
+				QPaintEngine* paintEngine() const override { return nullptr; }
+				void paintEvent(QPaintEvent* event) override { event->accept(); }
+				void mousePressEvent(QMouseEvent* event) override { event->ignore(); }
+				void mouseReleaseEvent(QMouseEvent* event) override { event->ignore(); }
+				void mouseMoveEvent(QMouseEvent* event) override { event->ignore(); }
+			};
+			vkWidget = new VkRenderWidget;
+			QMainWindow::setCentralWidget(vkWidget);
+			keyChecker = new KeyChecker(vkWidget);
+			(void)vkWidget->winId();
+			vkSwapchain = new VulkanSwapchain(vkWidget);
+			vkSurface = new Surface;
 		}
-		D3DCheckError(hr);
+		else
+		{
+		#if API_OPENGL
+			glWidget = new GLWidget;
+			QMainWindow::setCentralWidget(glWidget);
+			keyChecker = new KeyChecker(glWidget);
+		#else
+			// QWidget subclass for ignoring mouse events, WA_TransparentForMouseEvents attribute breaks mouse locking
+			struct D3DWidget : public QWidget
+			{
+				void mousePressEvent(QMouseEvent* event) override { event->ignore(); }
+				void mouseReleaseEvent(QMouseEvent* event) override { event->ignore(); }
+				void mouseMoveEvent(QMouseEvent* event) override { event->ignore(); }
+			};
+			d3dWidget = new D3DWidget;
+			d3dWidget->setMouseTracking(true);
+			QMainWindow::setCentralWidget(d3dWidget);
+			keyChecker = new KeyChecker(d3dWidget);
 
-		surface = new Surface;
-	#endif
+			// Create swapchain
+			DXGI_SWAP_CHAIN_DESC swapchainDesc = {};
+			swapchainDesc.BufferDesc.Width = 0;
+			swapchainDesc.BufferDesc.Height = 0;
+			swapchainDesc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+			swapchainDesc.BufferDesc.RefreshRate = { 1, 60 };
+			swapchainDesc.BufferDesc.Scaling = DXGI_MODE_SCALING_UNSPECIFIED;
+			swapchainDesc.BufferDesc.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED;
+			swapchainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+			swapchainDesc.BufferCount = 2;
+			swapchainDesc.SampleDesc.Count = 1;
+			swapchainDesc.SampleDesc.Quality = 0;
+			swapchainDesc.OutputWindow = (HWND)winId();
+			swapchainDesc.Windowed = true;
+			swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+			swapchainDesc.Flags = 0;
+			HRESULT hr = DXGIFactory->CreateSwapChain(D3DDevice, &swapchainDesc, &d3dSwapchain);
+			if (FAILED(hr))
+			{
+				// FLIP_SEQUENTIAL not supported on Windows 7
+				swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_SEQUENTIAL;
+				hr = DXGIFactory->CreateSwapChain(D3DDevice, &swapchainDesc, &d3dSwapchain);
+			}
+			D3DCheckError(hr);
+
+			surface = new Surface;
+		#endif
+		}
 
 		QWidget::setMouseTracking(true);
 		QWidget::setAcceptDrops(true);
@@ -77,6 +110,21 @@ namespace CppProject
 
 	AppWindow::~AppWindow()
 	{
+		if (waylandPointerLocked)
+		{
+			WaylandSupport::UnlockPointer(this);
+			waylandPointerLocked = false;
+		}
+		if (vkSwapchain)
+		{
+			delete vkSwapchain;
+			vkSwapchain = nullptr;
+		}
+		if (vkSurface)
+		{
+			delete vkSurface;
+			vkSurface = nullptr;
+		}
 	#if API_D3D11
 		delete surface;
 	#endif
@@ -86,18 +134,38 @@ namespace CppProject
 	{
 		QMainWindow::showNormal();
 	#if API_OPENGL
-		glWidget->widgetRender = true;
+		if (!VK_ACTIVE && glWidget)
+			glWidget->widgetRender = true;
 	#endif
 	}
 
 	void AppWindow::Maximize()
 	{
-	#if API_OPENGL
-		glWidget->hide(); // Mac OS fix
-		QMainWindow::showMaximized();
-		glWidget->show();
+	#if API_OPENGL && OS_MAC
+		if (!VK_ACTIVE && glWidget)
+		{
+			glWidget->hide(); // Mac OS fix
+			QMainWindow::showMaximized();
+			glWidget->show();
+		}
+		else
+			QMainWindow::showMaximized();
 	#else
 		QMainWindow::showMaximized();
+	#endif
+
+	#if API_OPENGL
+		if (!VK_ACTIVE && GFX && GFX->glContext && GFX->glOffScreenSurface)
+		{
+			GFX->StartOffScreenRender();
+			if (GFX->surface)
+				GFX->surface->BeginUse();
+			if (GFX->shader && GFX->shader->IsLoaded())
+			{
+				GFX->shader->program->bind();
+				GFX->glBindVertexArray(GFX->glCurrentVboId);
+			}
+		}
 	#endif
 	}
 
@@ -108,21 +176,37 @@ namespace CppProject
 
 		newSize.rwidth() *= App->scale;
 		newSize.rheight() *= App->scale;
-		QMainWindow::setGeometry(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, newSize, qApp->primaryScreen()->geometry()));
-		QTimer::singleShot(100, [&]()
-			{
+		if (WaylandSupport::IsWaylandSession())
+		{
+			QMainWindow::resize(newSize);
+			if (!isVisible())
 				QMainWindow::showNormal();
-				QMainWindow::activateWindow();
-			});
+		}
+		else
+		{
+			QScreen* targetScreen = this->screen() ? this->screen() : qApp->primaryScreen();
+			if (targetScreen)
+				QMainWindow::setGeometry(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, newSize, targetScreen->geometry()));
+			else
+				QMainWindow::resize(newSize);
+			QTimer::singleShot(100, this, [this]()
+				{
+					QMainWindow::showNormal();
+					QMainWindow::activateWindow();
+				});
+		}
 
 	#if API_OPENGL
-		glWidget->widgetRender = true;
+		if (!VK_ACTIVE && glWidget)
+			glWidget->widgetRender = true;
 	#endif
 		newSize = { 0, 0 };
 	}
 
 	Surface* AppWindow::GetSurface() const
 	{
+		if (VK_ACTIVE)
+			return vkSurface;
 	#if API_D3D11
 		return surface;
 	#else
@@ -132,6 +216,12 @@ namespace CppProject
 
 	void AppWindow::Present()
 	{
+		if (VK_ACTIVE)
+		{
+			if (vkSwapchain && vkSurface)
+				vkSwapchain->Present(vkSurface->frameBuffer);
+			return;
+		}
 	#if API_D3D11
 		D3DContext->OMSetRenderTargets(1, &d3dRTV, nullptr);
 		D3D11_VIEWPORT viewport = { 0, 0, (float)width(), (float)height(), 0.0, 1.0 };
@@ -165,13 +255,34 @@ namespace CppProject
 
 	bool AppWindow::event(QEvent* event)
 	{
-		if (event->type() == QEvent::WindowDeactivate && !closing)
+		if (event->type() == QEvent::WindowActivate && !closing)
 		{
-			// Clear keys
+			if (keyChecker)
+				keyChecker->setFocus();
+		}
+		else if (event->type() == QEvent::WindowDeactivate && !closing)
+		{
+			// Clear keys and mouse lock state so Alt-Tab never leaves inputs stuck
 			for (IntType key : App->keyStateMap.keys())
 				App->keyStateMap[key] = {};
 			for (IntType key : App->keyWinStateMap.keys())
 				App->keyWinStateMap[key] = {};
+			mouseDown.clear();
+			mouseLocked = false;
+			mouseUnlock = false;
+			if (waylandPointerLocked)
+			{
+				double hintX = std::clamp(waylandVirtualWrap ? waylandVirtualX : (double)mousePos.x(), 0.0, (double)std::max(0, width() - 1));
+				double hintY = std::clamp(waylandVirtualWrap ? waylandVirtualY : (double)mousePos.y(), 0.0, (double)std::max(0, height() - 1));
+				WaylandSupport::UnlockPointer(this, hintX, hintY);
+				waylandPointerLocked = false;
+				waylandVirtualWrap = false;
+				waylandFrameDeltaX = 0.0;
+				waylandFrameDeltaY = 0.0;
+				waylandRemX = 0.0;
+				waylandRemY = 0.0;
+			}
+			ignoreNextWarpJump = false;
 		}
 
 		return QMainWindow::event(event);
@@ -179,6 +290,14 @@ namespace CppProject
 
 	void AppWindow::resizeEvent(QResizeEvent* event)
 	{
+		if (VK_ACTIVE)
+		{
+			if (vkSurface)
+				vkSurface->Resize(size());
+			if (vkSwapchain)
+				vkSwapchain->MarkDirty();
+			return;
+		}
 	#if API_D3D11
 		surface->Resize(size());
 		releaseAndReset(d3dRTV);
@@ -198,10 +317,16 @@ namespace CppProject
 
 	void AppWindow::closeEvent(QCloseEvent* event)
 	{
+		if (closing)
+		{
+			event->accept();
+			return;
+		}
+
 		// Confirm close
 		if (App->mainWindow == this)
 		{
-			if (global::_app)
+			if (!forceClose && global::_app)
 			{
 				if (!app_event_game_end(ScopeAny(global::_app->id)))
 				{
@@ -210,15 +335,26 @@ namespace CppProject
 				}
 			}
 
-			for (AppWindow* appWindow : App->windows)
+			closing = true;
+			if (waylandPointerLocked)
 			{
+				WaylandSupport::UnlockPointer(this);
+				waylandPointerLocked = false;
+			}
+			QVector<AppWindow*> windowsCopy = App->windows;
+			for (AppWindow* appWindow : windowsCopy)
+			{
+				if (appWindow == this)
+					continue;
 				appWindow->id = 0;
 				appWindow->close();
 			}
-			delete App;
+			App->deleteLater();
+			qApp->quit();
 		}
 		else
 		{
+			closing = true;
 			if (id)
 				window_event_closed(id);
 
@@ -227,7 +363,6 @@ namespace CppProject
 			App->windows.removeOne(this);
 		}
 
-		closing = true;
 		event->accept();
 	}
 
@@ -263,6 +398,7 @@ namespace CppProject
 	{
 		GFX->StartOffScreenRender();
 		window_drop(ScopeAny(global::_app->id), MimeDataToFiles(event->mimeData()));
+		event->acceptProposedAction();
 	}
 
 	KeyChecker::KeyChecker(QWidget* parent) : QLineEdit(parent)
@@ -272,25 +408,14 @@ namespace CppProject
 		QWidget::unsetCursor();
 		QWidget::setAttribute(Qt::WA_MacShowFocusRect, 0);
 		QLineEdit::setEchoMode(QLineEdit::NoEcho);
-		QWidget::connect(this, &QLineEdit::cursorPositionChanged, [&](int oldPos, int newPos)
+		QWidget::connect(this, &QLineEdit::textChanged, [this](const QString& newText)
 			{
-				// Disable left/right/home/end, keep cursor at string end
-				if (!setPos)
+				if (!newText.isEmpty())
 				{
-					setPos = true;
-					QLineEdit::setCursorPosition(text().length());
-					setPos = false;
+					gmlGlobal::keyboard_string += newText;
+					QSignalBlocker blocker(this);
+					QLineEdit::clear();
 				}
-			});
-		QWidget::connect(this, &QLineEdit::textChanged, [&]()
-			{
-				// Add
-				if (QLineEdit::text().length() > lastText.length())
-					gmlGlobal::keyboard_string += QString(QLineEdit::text().at(QLineEdit::text().length() - 1));
-				else // Erase (last only)
-					gmlGlobal::keyboard_string = gmlGlobal::keyboard_string.Left(gmlGlobal::keyboard_string.GetLength() - 1);
-
-				lastText = QLineEdit::text();
 			});
 
 		QWidget::setFocus();
@@ -299,6 +424,18 @@ namespace CppProject
 
 	void KeyChecker::keyPressEvent(QKeyEvent* event)
 	{
+		if (!event->isAutoRepeat() && event->key() == Qt::Key_F11 && event->modifiers() == Qt::NoModifier)
+		{
+			if (AppWin)
+			{
+				if (AppWin->isFullScreen())
+					AppWin->ShowNormal();
+				else
+					AppWin->showFullScreen();
+			}
+			event->accept();
+			return;
+		}
 		if (!event->isAutoRepeat())
 		{
 			// Send key to AppHandler
@@ -306,12 +443,20 @@ namespace CppProject
 			App->SetWinKeyDown(event->nativeScanCode(), true);
 		}
 
-		// Add text if not copy/paste
-		if (!event->matches(QKeySequence::Copy) && !event->matches(QKeySequence::Cut) && !event->matches(QKeySequence::Paste))
+		const bool hasShortcutMod = (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier)) != 0;
+		if (event->key() == Qt::Key_Backspace && !hasShortcutMod)
+		{
+			if (gmlGlobal::keyboard_string.GetLength() > 0)
+				gmlGlobal::keyboard_string = gmlGlobal::keyboard_string.Left(gmlGlobal::keyboard_string.GetLength() - 1);
+		}
+		else if (!hasShortcutMod &&
+			!event->matches(QKeySequence::Copy) && !event->matches(QKeySequence::Cut) && !event->matches(QKeySequence::Paste))
+		{
 			QLineEdit::keyPressEvent(event);
+		}
 
-		// Propagate to application
-		event->ignore();
+		// Accept so Qt does not re-propagate the same QKeyEvent to AppWindow::keyPressEvent
+		event->accept();
 	}
 
 	void KeyChecker::keyReleaseEvent(QKeyEvent* event)
@@ -323,11 +468,10 @@ namespace CppProject
 			App->SetWinKeyDown(event->nativeScanCode(), false);
 		}
 
-		// Add text
 		QLineEdit::keyReleaseEvent(event);
 
-		// Propagate to application
-		event->ignore();
+		// Accept so Qt does not re-propagate the same QKeyEvent to AppWindow::keyReleaseEvent
+		event->accept();
 	}
 
 	void AppWindow::mousePressEvent(QMouseEvent* event)
@@ -350,13 +494,31 @@ namespace CppProject
 			case Qt::RightButton: mouseDown[mb_right] = false; break;
 			case Qt::MiddleButton: mouseDown[mb_middle] = false; break;
 		}
-		mouseUnlock = true;
+		if (!mouseDown.value(mb_left) && !mouseDown.value(mb_right) && !mouseDown.value(mb_middle))
+		{
+			mouseUnlock = true;
+			if (waylandPointerLocked)
+			{
+				double hintX = std::clamp(waylandVirtualWrap ? waylandVirtualX : (double)mousePos.x(), 0.0, (double)std::max(0, width() - 1));
+				double hintY = std::clamp(waylandVirtualWrap ? waylandVirtualY : (double)mousePos.y(), 0.0, (double)std::max(0, height() - 1));
+				WaylandSupport::UnlockPointer(this, hintX, hintY);
+				mousePos = mouseLastPos = QPoint((int)std::llround(hintX), (int)std::llround(hintY));
+				waylandPointerLocked = false;
+				waylandVirtualWrap = false;
+				waylandFrameDeltaX = 0.0;
+				waylandFrameDeltaY = 0.0;
+				waylandRemX = 0.0;
+				waylandRemY = 0.0;
+			}
+		}
 		ignoreNextWarpJump = false;
 	}
 
 	void AppWindow::mouseMoveEvent(QMouseEvent* event)
 	{
 		App->mouseWindow = this;
+		if (waylandPointerLocked)
+			return;
 		QPoint p = event->pos();
 		if (ignoreNextWarpJump)
 		{
@@ -382,5 +544,25 @@ namespace CppProject
 			mouseWheel = 1;
 		else
 			mouseWheel = 0;
+	}
+
+	void AppWindow::keyPressEvent(QKeyEvent* event)
+	{
+		if (keyChecker)
+		{
+			keyChecker->keyPressEvent(event);
+			return;
+		}
+		QMainWindow::keyPressEvent(event);
+	}
+
+	void AppWindow::keyReleaseEvent(QKeyEvent* event)
+	{
+		if (keyChecker)
+		{
+			keyChecker->keyReleaseEvent(event);
+			return;
+		}
+		QMainWindow::keyReleaseEvent(event);
 	}
 }

@@ -241,8 +241,13 @@ file(GLOB_RECURSE SRCS RELATIVE "${CMAKE_SOURCE_DIR}" "*.cpp" "*.hpp")
 source_group(TREE "${CMAKE_SOURCE_DIR}" PREFIX ${PROJECT_NAME} FILES ${SRCS})
 qt5_add_resources(SRCS ${QT_INDEX_FILE})
 
+set_source_files_properties(External/ufbx.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+if (NOT WIN32)
+	set_source_files_properties(External/ufbx.c PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+
 # Create executable
-add_executable(${PROJECT_NAME} ${SRCS} ${APPICON_RC})
+add_executable(${PROJECT_NAME} ${SRCS} External/ufbx.c ${APPICON_RC})
 if (WIN32)
 	set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "Mine-imator-Legacy-Reborn")
 	target_link_libraries(${PROJECT_NAME} shell32)

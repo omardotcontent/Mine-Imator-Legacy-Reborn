@@ -36,7 +36,7 @@ jobs:
           sudo apt-get install -y \
             clang \
             cmake ninja-build \
-            qtbase5-dev qtbase5-dev-tools \
+            qtbase5-dev qtbase5-dev-tools qtwayland5 \
             libgl1-mesa-dev libomp-dev \
             libzip-dev libopenal-dev libfreetype6-dev \
             libavformat-dev libavcodec-dev libswresample-dev libswscale-dev libavutil-dev \
@@ -64,9 +64,9 @@ jobs:
           cp -r GmProject/datafiles/Data "$PACKAGE_DIR/"
           cp -r GmProject/datafiles/Particles "$PACKAGE_DIR/"
 
-          # Bundle Qt5 runtime plugins so portable builds work without system Qt5
+          # Bundle Qt5 runtime plugins (X11 + native Wayland) so portable builds work without system Qt5
           QT_PLUGINS_DIR=$(qmake -query QT_INSTALL_PLUGINS)
-          for plugin_dir in platforms imageformats xcbglintegrations; do
+          for plugin_dir in platforms imageformats xcbglintegrations wayland-graphics-integration-client wayland-decoration-client wayland-shell-integration; do
             if [ -d "$QT_PLUGINS_DIR/$plugin_dir" ]; then
               cp -r "$QT_PLUGINS_DIR/$plugin_dir" "$PACKAGE_DIR/plugins/"
             fi

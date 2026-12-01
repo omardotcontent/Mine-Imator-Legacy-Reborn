@@ -2,6 +2,7 @@
 #include "Generated/Scripts.hpp"
 #include "FastVector.hpp"
 #include "Render/Mesh.hpp"
+#include <QMutex>
 
 #define PREVIEW_ZNEAR 1.0
 #define PREVIEW_ZFAR 10000.0
@@ -206,6 +207,7 @@ namespace CppProject
 		static QDir currentRegionsDir;
 		static Preview* preview;
 		static QVector<Region*> regions;
+		static QRecursiveMutex regionsMutex;
 		static QHash<QString, SaveInfo> saves;
 		static QHash<StringType, BoolType> mcBlockIdWaterloggedMap, filteredMcBlockIdWaterloggedMap;
 		static BoolType waterRemoved;

@@ -44,6 +44,11 @@ namespace CppProject
 			json_save_array_done();
 		}
 		json_save_var(/*"material_format"*/ STR(2835), sVar(material_format));
+		if (sVar(type) == e_res_type_MODEL)
+		{
+			extern void ext_mesh_save_res_tex_dirs(IntType resId);
+			ext_mesh_save_res_tex_dirs(self->id);
+		}
 		if (global::load_folder != global::save_folder)
 			res_save(self);
 		json_save_object_done();
@@ -818,7 +823,8 @@ namespace CppProject
 		texture_free(sInt(project_thumbnail_image));
 		sInt(project_thumbnail_image) = texture_create(thumbnailfn);
 		sReal(recent_add_wait) = IntType(0);
-		if (obj == null_)
+		BoolType wasNew = (obj == null_);
+		if (wasNew)
 			obj = (new obj_recent)->id;
 		withOne (obj_recent, obj, global::_app->id)
 		{
@@ -828,7 +834,8 @@ namespace CppProject
 			self->thumbnail = global::_app->project_thumbnail_image;
 			self->filename = global::_app->project_file;
 			self->last_opened = date_current_datetime();
-			self->pinned = false;
+			if (wasNew)
+				self->pinned = false;
 			ds_list_insert(global::_app->recent_list, IntType(0), self->id);
 		}
 		
@@ -851,34 +858,38 @@ namespace CppProject
 		if (!file_exists_lib(recent_file))
 			return IntType(0);
 		IntType recentmap = json_load({ recent_file });
-		if (recentmap == VarType())
+		if (!ds_map_valid(recentmap))
 			return IntType(0);
 		withAll (obj_recent, self->id)
 			instance_destroy(ScopeAny(self));
 		
 		ds_list_clear(sInt(recent_list));
 		VarType recentlist = DsMap(recentmap).Value(/*"list"*/ STR(1216));
-		for (IntType i = IntType(0); i < ds_list_size((IntType)(recentlist)); i++)
+		if (ds_list_valid(recentlist))
 		{
-			VarType projectmap = DsList(recentlist).Value(i);
-			if (ds_map_valid(projectmap))
+			for (IntType i = IntType(0); i < ds_list_size((IntType)(recentlist)); i++)
 			{
-				IntType recentobj = (new obj_recent)->id;
-				ObjType(obj_recent, recentobj)->name = value_get_string(DsMap(projectmap).Value(/*"name"*/ STR(910)), /*""*/ STR(0));
-				ObjType(obj_recent, recentobj)->author = value_get_string(DsMap(projectmap).Value(/*"author"*/ STR(2518)), /*""*/ STR(0));
-				ObjType(obj_recent, recentobj)->description = value_get_string(DsMap(projectmap).Value(/*"description"*/ STR(1966)), /*""*/ STR(0));
-				ObjType(obj_recent, recentobj)->filename = value_get_string(DsMap(projectmap).Value(/*"filename"*/ STR(1378)), /*""*/ STR(0));
-				ObjType(obj_recent, recentobj)->last_opened = value_get_real(DsMap(projectmap).Value(/*"last_opened"*/ STR(2839)), -IntType(1));
-				ObjType(obj_recent, recentobj)->pinned = value_get_real(DsMap(projectmap).Value(/*"pinned"*/ STR(2840)), false);
-				StringType thumbnailfn = filename_path(ObjType(obj_recent, recentobj)->filename) + /*"thumbnail.png"*/ STR(2841);
-				if (file_exists_lib(thumbnailfn))
-					ObjType(obj_recent, recentobj)->thumbnail = texture_create(thumbnailfn);
-				else
-					ObjType(obj_recent, recentobj)->thumbnail = null_;
-				
-				ds_list_add({ sInt(recent_list), recentobj });
+				VarType projectmap = DsList(recentlist).Value(i);
+				if (ds_map_valid(projectmap))
+				{
+					IntType recentobj = (new obj_recent)->id;
+					ObjType(obj_recent, recentobj)->name = value_get_string(DsMap(projectmap).Value(/*"name"*/ STR(910)), /*""*/ STR(0));
+					ObjType(obj_recent, recentobj)->author = value_get_string(DsMap(projectmap).Value(/*"author"*/ STR(2518)), /*""*/ STR(0));
+					ObjType(obj_recent, recentobj)->description = value_get_string(DsMap(projectmap).Value(/*"description"*/ STR(1966)), /*""*/ STR(0));
+					ObjType(obj_recent, recentobj)->filename = value_get_string(DsMap(projectmap).Value(/*"filename"*/ STR(1378)), /*""*/ STR(0));
+					ObjType(obj_recent, recentobj)->last_opened = value_get_real(DsMap(projectmap).Value(/*"last_opened"*/ STR(2839)), -IntType(1));
+					ObjType(obj_recent, recentobj)->pinned = value_get_real(DsMap(projectmap).Value(/*"pinned"*/ STR(2840)), false);
+					StringType thumbnailfn = filename_path(ObjType(obj_recent, recentobj)->filename) + /*"thumbnail.png"*/ STR(2841);
+					if (file_exists_lib(thumbnailfn))
+						ObjType(obj_recent, recentobj)->thumbnail = texture_create(thumbnailfn);
+					else
+						ObjType(obj_recent, recentobj)->thumbnail = null_;
+					
+					ds_list_add({ sInt(recent_list), recentobj });
+				}
 			}
 		}
+		ds_map_destroy(recentmap);
 		sReal(recent_list_amount) = ds_list_size(sInt(recent_list));
 		recent_update(self);
 		return 0.0;
@@ -948,7 +959,6 @@ namespace CppProject
 			VarType item = DsList(itemslist).Value(i);
 			if (idBool(item, remove))
 			{
-				ds_list_delete(sInt(recent_list), i);
 				instance_destroy(self, { item });
 				continue;
 			}

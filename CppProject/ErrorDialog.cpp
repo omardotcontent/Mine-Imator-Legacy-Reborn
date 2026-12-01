@@ -3,10 +3,13 @@
 
 #include <QApplication>
 #include <QBoxLayout>
+#include <QCoreApplication>
 #include <QLabel>
+#include <QProcess>
 #include <QPushButton>
 #include <QTextEdit>
 #include <QDesktopServices>
+#include <QUrl>
 
 namespace CppProject
 {
@@ -29,24 +32,16 @@ namespace CppProject
 		mainLayout->addWidget(textArea);
 
 		// Report
-		QLabel* text1 = new QLabel("Please report the error on the Mine-imator forums along with the log file contents and instructions how to recreate the error message. If the issue occurs with a certain project file, please upload the project folder as well and include a link to it in your topic.");
+		QLabel* text1 = new QLabel("An unexpected error occurred in Mine-Imator: Legacy Reborn. Please include the log file contents and steps to reproduce the issue (and the project folder if specific to a project) when reporting this bug.");
 		text1->setWordWrap(true);
 		mainLayout->addWidget(text1);
 
 		QPushButton* button1 = new QPushButton("View log");
-		QPushButton* button2 = new QPushButton("Visit forums");
-		QPushButton* button3 = new QPushButton("Upload project");
 		button1->setFixedHeight(42);
-		button2->setFixedHeight(42);
-		button3->setFixedHeight(42);
-		button1->connect(button1, &QPushButton::released, [&]() { QDesktopServices::openUrl((QString)log_file); });
-		button2->connect(button2, &QPushButton::released, [&]() { QDesktopServices::openUrl((QString)link_forums_bugs); });
-		button3->connect(button3, &QPushButton::released, [&]() { QDesktopServices::openUrl((QString)link_forums_upload); });
+		button1->connect(button1, &QPushButton::released, []() { QDesktopServices::openUrl(QUrl::fromLocalFile((QString)log_file)); });
 
 		QLayout* buttonLayout = new QHBoxLayout;
 		buttonLayout->addWidget(button1);
-		buttonLayout->addWidget(button2);
-		buttonLayout->addWidget(button3);
 		mainLayout->addLayout(buttonLayout);
 
 		QLabel* text2 = new QLabel("Unsaved work will be lost, however backups may be available in the project folder depending on your settings.");
@@ -56,7 +51,10 @@ namespace CppProject
 		// Close
 		QPushButton* button4 = new QPushButton("Restart");
 		QPushButton* button5 = new QPushButton("Abort");
-		button4->connect(button4, &QPushButton::released, [&]() { QDesktopServices::openUrl(QUrl("Mine-imator.exe")); QDialog::close(); });
+		button4->connect(button4, &QPushButton::released, [&]() {
+			QProcess::startDetached(QCoreApplication::applicationFilePath(), QStringList());
+			QDialog::close();
+		});
 		button5->connect(button5, &QPushButton::released, [&]() { QDialog::close(); });
 		button4->setFixedSize(88, 28);
 		button5->setFixedSize(88, 28);

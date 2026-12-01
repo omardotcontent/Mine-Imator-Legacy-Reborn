@@ -50,6 +50,8 @@ namespace CppProject
 			sVar(timeline_region_start) = value_get_real(DsMap(tlmap).Value(/*"region_start"*/ STR(2538)), sVar(timeline_region_start));
 			sVar(timeline_region_end) = value_get_real(DsMap(tlmap).Value(/*"region_end"*/ STR(2539)), sVar(timeline_region_end));
 			sVar(timeline_hide_color_tag) = value_get_array(DsMap(tlmap).Value(/*"hide_color_tag"*/ STR(2540)), sVar(timeline_hide_color_tag));
+			extern void anim_layers_load_project_json(VarType timelineMap);
+			anim_layers_load_project_json(tlmap);
 		}
 		VarType cammap = DsMap(map).Value(/*"work_camera"*/ STR(2541));
 		if (ds_map_valid(cammap))
@@ -64,6 +66,8 @@ namespace CppProject
 			sVar(cam_work_angle_look_z) = -sVar(cam_work_angle_z);
 			sVar(cam_work_angle_look_z) = clamp(sVar(cam_work_angle_look_z), -89.9, 89.9);
 			camera_work_set_from(self);
+			extern void tl_ext_load_work_bookmarks_json(VarType camMap);
+			tl_ext_load_work_bookmarks_json(cammap);
 		}
 		return 0.0;
 	}
@@ -248,14 +252,27 @@ namespace CppProject
 			extern BoolType g_project_render_pbr_pom_enable;
 			extern RealType g_project_render_pbr_pom_depth;
 			extern IntType g_project_render_pbr_pom_samples;
+			extern IntType g_project_render_pbr_disp_mode;
+			extern IntType g_project_render_pbr_disp_res;
+			extern IntType g_project_render_pbr_disp_max_objects;
+			extern IntType g_project_render_pbr_disp_max_tris;
 			extern RealType g_project_render_pbr_emissive_strength;
 			extern RealType g_project_render_pbr_ao_strength;
 			g_project_render_mirror_bounces = (IntType)clamp((IntType)round((RealType)value_get_real(DsMap(map).Value(StringType("mirror_bounces")), g_project_render_mirror_bounces)), IntType(1), IntType(8));
 			g_project_render_pbr_format = (IntType)clamp((IntType)round((RealType)value_get_real(DsMap(map).Value(StringType("pbr_format")), g_project_render_pbr_format)), IntType(0), IntType(2));
 			g_project_render_pbr_normal_strength = clamp(value_get_real(DsMap(map).Value(StringType("pbr_normal_strength")), g_project_render_pbr_normal_strength), 0.0, 2.0);
 			g_project_render_pbr_pom_enable = (value_get_real(DsMap(map).Value(StringType("pbr_pom_enable")), g_project_render_pbr_pom_enable) > 0);
+			VarType dispModeVal = DsMap(map).Value(StringType("pbr_disp_mode"));
+			if (!is_undefined(dispModeVal))
+				g_project_render_pbr_disp_mode = (IntType)clamp((IntType)round((RealType)value_get_real(dispModeVal, g_project_render_pbr_disp_mode)), IntType(0), IntType(3));
+			else
+				g_project_render_pbr_disp_mode = g_project_render_pbr_pom_enable ? IntType(1) : IntType(0);
+			g_project_render_pbr_pom_enable = (g_project_render_pbr_disp_mode > IntType(0));
 			g_project_render_pbr_pom_depth = clamp(value_get_real(DsMap(map).Value(StringType("pbr_pom_depth")), g_project_render_pbr_pom_depth), 0.0, 0.25);
 			g_project_render_pbr_pom_samples = (IntType)clamp((IntType)round((RealType)value_get_real(DsMap(map).Value(StringType("pbr_pom_samples")), g_project_render_pbr_pom_samples)), IntType(4), IntType(32));
+			g_project_render_pbr_disp_res = (IntType)clamp((IntType)round((RealType)value_get_real(DsMap(map).Value(StringType("pbr_disp_res")), g_project_render_pbr_disp_res)), IntType(8), IntType(512));
+			g_project_render_pbr_disp_max_objects = (IntType)clamp((IntType)round((RealType)value_get_real(DsMap(map).Value(StringType("pbr_disp_max_objects")), IntType(64))), IntType(1), IntType(512));
+			g_project_render_pbr_disp_max_tris = (IntType)clamp((IntType)round((RealType)value_get_real(DsMap(map).Value(StringType("pbr_disp_max_tris")), IntType(2000))), IntType(50), IntType(10000));
 			g_project_render_pbr_emissive_strength = clamp(value_get_real(DsMap(map).Value(StringType("pbr_emissive_strength")), g_project_render_pbr_emissive_strength), 0.0, 4.0);
 			g_project_render_pbr_ao_strength = clamp(value_get_real(DsMap(map).Value(StringType("pbr_ao_strength")), g_project_render_pbr_ao_strength), 0.0, 1.0);
 		}

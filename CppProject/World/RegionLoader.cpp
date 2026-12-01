@@ -19,6 +19,7 @@ namespace CppProject
 
 	void RegionLoader::UpdateLoadRegions()
 	{
+		QMutexLocker lock(&World::regionsMutex);
 		// Load regions
 		for (Region* region : World::regions)
 		{

@@ -3,6 +3,7 @@
 #include "AppHandler.hpp"
 #include "AppWindow.hpp"
 #include "Render/GraphicsApiHandler.hpp"
+#include "Render/RendererBackend.hpp"
 
 namespace CppProject
 {
@@ -27,6 +28,9 @@ namespace CppProject
 
 	QColor Surface::GetColor(QPoint point, BoolType cache)
 	{
+		if (size.width() <= 0 || size.height() <= 0)
+			return QColor(0, 0, 0, 0);
+
 		point.rx() = std::clamp(point.x(), 0, size.width() - 1);
 		point.ry() = std::clamp(point.y(), 0, size.height() - 1);
 	
@@ -58,6 +62,9 @@ namespace CppProject
 
 	float Surface::GetDepth(QPoint point, BoolType cache)
 	{
+		if (size.width() <= 0 || size.height() <= 0)
+			return 0.0f;
+
 		if (!frameBuffer->depthBuffer)
 		{
 			WARNING("GetDepth on non-depth surface");
@@ -74,7 +81,9 @@ namespace CppProject
 			frameBuffer->CopyData(false, (uchar*)depthStencilData.data());
 
 	#if API_D3D11
-		float depth = ((depthStencilData.value(point.y() * size.width() + point.x()) & 0xFFFFFF) / (RealType)0xFFFFFF + 1.0) / 2.0;
+		float depth = VK_ACTIVE
+			? (depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF
+			: ((depthStencilData.value(point.y() * size.width() + point.x()) & 0xFFFFFF) / (RealType)0xFFFFFF + 1.0) / 2.0;
 	#else
 		float depth = (depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF;
 	#endif

@@ -45,6 +45,10 @@ uniform float uPbrNormalStrength; // static
 uniform int uPbrPomEnable; // static
 uniform float uPbrPomDepth; // static
 uniform int uPbrPomSamples; // static
+uniform int uPbrFaceMask; // static
+uniform vec4 uPbrObjX; // static
+uniform vec4 uPbrObjY; // static
+uniform vec4 uPbrObjZ; // static
 uniform float uPbrEmissiveStrength; // static
 uniform float uPbrAoStrength; // static
 uniform vec2 uPbrTileGrid;
@@ -485,10 +489,28 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 {
 	if (uUseNormalMap < 1 || uPbrPomEnable < 1 || hasT < 0.5 || uPbrPomDepth <= 0.0001)
 		return uv;
+	if (uPbrFaceMask != 63)
+	{
+		if (uPbrFaceMask <= 0)
+			return uv;
+		vec3 wn = normalize(geomN);
+		vec3 ln = vec3(dot(wn, uPbrObjX.xyz), dot(wn, uPbrObjY.xyz), dot(wn, uPbrObjZ.xyz));
+		vec3 aln = abs(ln);
+		int fbit = 0;
+		if (aln.z >= aln.x && aln.z >= aln.y)
+			fbit = (ln.z >= 0.0) ? 0 : 1;
+		else if (aln.y >= aln.x)
+			fbit = (ln.y < 0.0) ? 2 : 3;
+		else
+			fbit = (ln.x >= 0.0) ? 4 : 5;
+		float p2 = (fbit == 0) ? 1.0 : ((fbit == 1) ? 2.0 : ((fbit == 2) ? 4.0 : ((fbit == 3) ? 8.0 : ((fbit == 4) ? 16.0 : 32.0))));
+		if (mod(floor(float(uPbrFaceMask) / p2 + 0.001), 2.0) < 0.5)
+			return uv;
+	}
 	if (texture2D(/* lod0 */uTexture, uv).a < 0.5)
 		return uv;
 	float h0 = texture2D(/* lod0 */uTextureNormal, uv).a;
-	if (h0 < 0.005 || h0 >= 0.996)
+	if (h0 < 0.0019 || h0 >= 0.996)
 		return uv;
 	vec3 N = normalize(geomN);
 	vec3 T = normalize(geomT - dot(geomT, N) * N);
@@ -504,7 +526,10 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	float grazingFade = smoothstep(0.05, 0.35, ndotv);
 	vec2 viewTS = vec2(dot(viewDir, T), dot(viewDir, Bv)) / (ndotv + 0.45);
 	vec2 maxOffset = -viewTS * ((uPbrPomDepth * grazingFade) / gridAbs);
-	int numSteps = clamp(uPbrPomSamples, 4, 32);
+	int baseSteps = clamp(uPbrPomSamples, 4, 32);
+	float angleBoost = mix(2.5, 1.0, clamp(ndotv, 0.0, 1.0));
+	float depthBoost = mix(1.0, 2.0, clamp(uPbrPomDepth * 4.0, 0.0, 1.0));
+	int numSteps = int(clamp(ceil(float(baseSteps) * angleBoost * depthBoost), float(baseSteps), 64.0));
 	float layerStep = 1.0 / float(numSteps);
 	vec2 uvStep = maxOffset * layerStep;
 	float currLayerDepth = 0.0;
@@ -514,7 +539,7 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	float prevDepthVal = currDepthVal;
 	float prevLayerDepth = 0.0;
 	bool hit = false;
-	for (int i = 0; i < 32; i++)
+	for (int i = 0; i < 64; i++)
 	{
 		if (i >= numSteps || currLayerDepth >= currDepthVal)
 		{
@@ -524,7 +549,7 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 		vec2 candUV = clampTileUV(uv + uvStep * float(i + 1), tileMin, tileMax, gridAbs, clampToTile);
 		float candAlpha = texture2D(/* lod0 */uTexture, candUV).a;
 		float hs = texture2D(/* lod0 */uTextureNormal, candUV).a;
-		if (candAlpha < 0.5 || hs < 0.005)
+		if (candAlpha < 0.5 || hs < 0.0019)
 			break;
 		prevUV = currUV;
 		prevDepthVal = currDepthVal;
@@ -540,13 +565,13 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 	}
 	if (hit && currLayerDepth > prevLayerDepth)
 	{
-		for (int b = 0; b < 5; b++)
+		for (int b = 0; b < 6; b++)
 		{
 			vec2 midUV = 0.5 * (prevUV + currUV);
 			float midLayer = 0.5 * (prevLayerDepth + currLayerDepth);
 			float midA = texture2D(/* lod0 */uTexture, midUV).a;
 			float midH = texture2D(/* lod0 */uTextureNormal, midUV).a;
-			float midDepth = (midA < 0.5 || midH < 0.005) ? 0.0 : (1.0 - midH);
+			float midDepth = (midA < 0.5 || midH < 0.0019) ? 0.0 : (1.0 - midH);
 			if (midLayer >= midDepth)
 			{
 				currUV = midUV;
@@ -560,11 +585,14 @@ vec2 getPomUV(vec2 uv, vec3 viewDir, vec3 geomN, vec3 geomT, float hasT)
 				prevDepthVal = midDepth;
 			}
 		}
-		float afterDiff = currDepthVal - currLayerDepth;
-		float beforeDiff = prevDepthVal - prevLayerDepth;
-		float denom = afterDiff - beforeDiff;
-		float weight = (abs(denom) > 0.00001) ? clamp(afterDiff / denom, 0.0, 1.0) : 0.0;
-		currUV = mix(currUV, prevUV, weight);
+		if (abs(prevDepthVal - currDepthVal) <= 0.025)
+		{
+			float afterDiff = currDepthVal - currLayerDepth;
+			float beforeDiff = prevDepthVal - prevLayerDepth;
+			float denom = afterDiff - beforeDiff;
+			float weight = (abs(denom) > 0.00001) ? clamp(afterDiff / denom, 0.0, 1.0) : 0.0;
+			currUV = mix(currUV, prevUV, weight);
+		}
 	}
 	if (texture2D(/* lod0 */uTexture, currUV).a < 0.5)
 		return uv;
@@ -578,7 +606,7 @@ float getPomSelfShadow(vec2 uv, vec3 lightDir, vec3 geomN, vec3 geomT, float has
 	if (texture2D(/* lod0 */uTexture, uv).a < 0.5)
 		return 0.0;
 	float h0 = texture2D(/* lod0 */uTextureNormal, uv).a;
-	if (h0 < 0.005 || h0 >= 0.996)
+	if (h0 < 0.0019 || h0 >= 0.996)
 		return 0.0;
 	vec3 N = normalize(geomN);
 	float ndotl = dot(lightDir, N);
@@ -607,7 +635,7 @@ float getPomSelfShadow(vec2 uv, vec3 lightDir, vec3 geomN, vec3 geomT, float has
 		vec2 sampleUV = clampTileUV(uv + uvStep * float(s), tileMin, tileMax, gridAbs, clampToTile);
 		float sAlpha = texture2D(/* lod0 */uTexture, sampleUV).a;
 		float sh = texture2D(/* lod0 */uTextureNormal, sampleUV).a;
-		if (sAlpha < 0.5 || sh < 0.005)
+		if (sAlpha < 0.5 || sh < 0.0019)
 			break;
 		float sDepth = 1.0 - sh;
 		float diff = marchDepth - sDepth;
@@ -855,11 +883,13 @@ void main()
 		// Cloud Shadows & POM relief self-shadowing
 		float cloudSh = getCloudShadowFactor(vWorldPos);
 		float pomSh = (uIsWater < 1 && bright < 1.0) ? getPomSelfShadow(uv, L, vNormal, vTangent, vHasTangent) : 0.0;
-		float shadowAmt = clamp(max(max(shadow * uShadowDarkness, cloudSh), pomSh * uShadowDarkness), 0.0, 1.0);
-		float volumeShadow = 0.0;
-		if (uVolumeShadowCount > 0 && bright < 1.0 && (dif > 0.0 || ndotl > 0.0) && shadowAmt < 1.0)
-			volumeShadow = volumeShadowOpacity(vWorldPos, uSunDir, 1e8) * clamp(uShadowDarkness, 0.0, 1.0);
-		shadowAmt += (1.0 - shadowAmt) * volumeShadow;
+		float geomShadow = clamp(max(shadow, pomSh), 0.0, 1.0);
+		float volumeOpacity = 0.0;
+		if (uVolumeShadowCount > 0 && bright < 1.0 && (dif > 0.0 || ndotl > 0.0) && geomShadow < 0.99)
+			volumeOpacity = volumeShadowOpacity(vWorldPos, uSunDir, 1e8);
+		float combinedGeom = 1.0 - (1.0 - geomShadow) * (1.0 - volumeOpacity);
+		float shadowAmt = clamp(max(combinedGeom * uShadowDarkness, cloudSh), 0.0, 1.0);
+		float volumeShadow = volumeOpacity * clamp(uShadowDarkness, 0.0, 1.0);
 		
 		// Subsurface tint for light-bleeding objects
 		vec3 sunTint = uLightColor.rgb * transTint;

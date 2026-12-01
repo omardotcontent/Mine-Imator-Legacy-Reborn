@@ -7,6 +7,7 @@
 #include "Asset/Surface.hpp"
 #include "Asset/VertexBuffer.hpp"
 #include "Render/GLWidget.hpp"
+#include "Render/Displacement.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/PrimitiveRenderer.hpp"
 #include "Render/VertexBufferRenderer.hpp"
@@ -415,7 +416,10 @@ namespace CppProject
 		if (surf)
 		{
 			GFX->SubmitBatch();
-			return GFX->QColorToInt(surf->GetColor(QPoint(x, y), false));
+			QPoint pt = (id < 0)
+				? QPoint((int)std::llround(x * App->scale), (int)std::llround(y * App->scale))
+				: QPoint((int)x, (int)y);
+			return GFX->QColorToInt(surf->GetColor(pt, false));
 		}
 		return -1;
 	}
@@ -626,7 +630,11 @@ namespace CppProject
 	void vertex_submit(IntType buffer, IntType primitive, IntType texture)
 	{
 		if (VertexBuffer* buf = FindVertexBuffer(buffer))
+		{
+			if (VertexBuffer* disp = DisplacementResolveBuffer(buf))
+				buf = disp;
 			VB->Add(buf);
+		}
 	}
 
 	void vertex_texcoord(IntType buffer, RealType u, RealType v)

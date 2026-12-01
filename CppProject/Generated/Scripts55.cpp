@@ -417,6 +417,7 @@ namespace CppProject
 				VarType packmap = DsMap(map).Value(/*"pack"*/ STR(509));
 				sVar(pack_format) = value_get_real(DsMap(packmap).Value(/*"pack_format"*/ STR(2943)));
 			}
+			ds_map_destroy(map);
 		}
 		else
 			sVar(pack_format) = e_minecraft_pack_LATEST;
@@ -546,6 +547,7 @@ namespace CppProject
 						if (!file_exists_lib(temp_file))
 						{
 							log({ /*"GZunzip error"*/ STR(2064), /*"gzunzip"*/ STR(1404) });
+							openerr = true;
 							break;
 						}
 						global::buffer_current = buffer_load(temp_file);
@@ -685,7 +687,7 @@ namespace CppProject
 				}
 				
 				withOne (app, global::_app->id, self->id)
-					ObjType(obj_popup, global::_app->popup_loading)->progress = 0.2 + (0.2) * ((RealType)ObjType(obj_builder, global::mc_builder)->build_pos / ObjType(obj_builder, global::mc_builder)->build_size_total);
+					ObjType(obj_popup, global::_app->popup_loading)->progress = 0.2 + (0.2) * (ObjType(obj_builder, global::mc_builder)->build_size_total > 0 ? ((RealType)ObjType(obj_builder, global::mc_builder)->build_pos / ObjType(obj_builder, global::mc_builder)->build_size_total) : 1.0);
 				
 				if (ObjType(obj_builder, global::mc_builder)->build_pos == ObjType(obj_builder, global::mc_builder)->build_size_total)
 				{
@@ -729,7 +731,7 @@ namespace CppProject
 				}
 				
 				withOne (app, global::_app->id, self->id)
-					ObjType(obj_popup, global::_app->popup_loading)->progress = 0.4 + 0.6 * ((RealType)ObjType(obj_builder, global::mc_builder)->build_pos / ObjType(obj_builder, global::mc_builder)->build_size_total);
+					ObjType(obj_popup, global::_app->popup_loading)->progress = 0.4 + 0.6 * (ObjType(obj_builder, global::mc_builder)->build_size_total > 0 ? ((RealType)ObjType(obj_builder, global::mc_builder)->build_pos / ObjType(obj_builder, global::mc_builder)->build_size_total) : 1.0);
 				
 				if (ObjType(obj_builder, global::mc_builder)->build_pos == ObjType(obj_builder, global::mc_builder)->build_size_total)
 				{

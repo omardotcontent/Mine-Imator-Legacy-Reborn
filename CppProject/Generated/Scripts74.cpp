@@ -7,6 +7,9 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/ExternalRig.hpp"
+#include <algorithm>
+#include <cmath>
 
 namespace CppProject
 {
@@ -346,6 +349,29 @@ namespace CppProject
 	}
 		surface_reset_target();
 		VarType tl = surface_getpixel(surf, (IntType)(gmlGlobal::mouse_x - sVar(content_x)), (IntType)(gmlGlobal::mouse_y - sVar(content_y)));
+		extern IntType ext_rig_get_root_tl(IntType tlId);
+		extern BoolType ext_rig_is_bone_tl(IntType tlId);
+		IntType pickedBone = ext_rig_pick_bone(self, gmlGlobal::mouse_x - sVar(content_x), gmlGlobal::mouse_y - sVar(content_y));
+		if (pickedBone != null_)
+		{
+			IntType boneRoot = ext_rig_get_root_tl((IntType)pickedBone);
+			IntType hitRoot = (tl > IntType(0)) ? ext_rig_get_root_tl((IntType)tl) : null_;
+			if (tl <= IntType(0) || ext_rig_is_bone_tl((IntType)tl) || (boneRoot != null_ && hitRoot == boneRoot))
+			{
+				surface_free(surf);
+				action_tl_select(self, pickedBone);
+				VarType p = idVar(pickedBone, parent);
+				while (p != null_ && p != global::_app->id)
+				{
+					idVar(p, tree_extend) = true;
+					p = idVar(p, parent);
+				}
+				tl_update_list(self);
+				if (sVar(setting_timeline_select_jump) > 0)
+					tl_jump(pickedBone);
+				return;
+			}
+		}
 		if (tl > IntType(0))
 		{
 			if (!(global::tl_edit > 0) && !keyboard_check(vk_control))
@@ -365,30 +391,41 @@ namespace CppProject
 	
 	void view_control_bend(ScopeAny self, IntType view)
 	{
+		extern IntType tl_ext_get_custom_bend_bone(IntType parentTl);
 		RealType len;
 		VarType part, color;
-		len = point3D_distance(global::cam_from, idVar(global::tl_edit, world_pos)) * view_3d_control_size * 0.4;
 		part = idVar(global::tl_edit, model_part);
+		const BoolType hasNativeBend = (part != null_ && idInt(part, bend_part) != null_);
+		IntType customBendTl = hasNativeBend ? null_ : tl_ext_get_custom_bend_bone(global::tl_edit);
+		if (!hasNativeBend && (customBendTl == null_ || !instance_exists(customBendTl)))
+			return;
+		VarType gizmoPos = hasNativeBend ? idVar(global::tl_edit, world_pos) : idVar(customBendTl, world_pos);
+		VarType gizmoMat = hasNativeBend ? idVar(global::tl_edit, matrix) : idVar(customBendTl, matrix);
+		VecType bendAxis = hasNativeBend ? idVec(part, bend_axis) : vec3(IntType(1));
+		VecType bendInvert = hasNativeBend ? idVec(part, bend_invert) : vec3(IntType(0));
+		VecType bendMin = hasNativeBend ? idVec(part, bend_direction_min) : vec3(-IntType(180));
+		VecType bendMax = hasNativeBend ? idVec(part, bend_direction_max) : vec3(IntType(180));
+		len = point3D_distance(global::cam_from, gizmoPos) * view_3d_control_size * 0.4;
 		for (IntType i = X_; i <= Z_; i++)
 		{
-			if (!idVec(part, bend_axis).Real(i))
+			if (!bendAxis.Real(i))
 				continue;
 			MatrixType mat;
 			if (i == X_)
 			{
 				color = global::c_control_cyan;
-				mat = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, 90.0, idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_Z) * idVec(part, bend_axis).Real(Z_), 1.0, 1.0, 1.0), idVar(global::tl_edit, matrix));
+				mat = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, 90.0, idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_Z) * bendAxis.Real(Z_), 1.0, 1.0, 1.0), gizmoMat);
 			}
 			else
 				if (i == Y_)
 				{
 					color = ((sReal(setting_z_is_up) > 0) ? global::c_control_yellow : global::c_control_magenta);
-					mat = matrix_multiply(matrix_build(0.0, 0.0, 0.0, idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X) * idVec(part, bend_axis).Real(X_) + 90.0, 0.0, idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_Z) * idVec(part, bend_axis).Real(Z_), 1.0, 1.0, 1.0), idVar(global::tl_edit, matrix));
+					mat = matrix_multiply(matrix_build(0.0, 0.0, 0.0, idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_X) * bendAxis.Real(X_) + 90.0, 0.0, idVar(global::tl_edit, value).Value(e_value_BEND_ANGLE_Z) * bendAxis.Real(Z_), 1.0, 1.0, 1.0), gizmoMat);
 				}
 				else
 				{
 					color = ((sReal(setting_z_is_up) > 0) ? global::c_control_magenta : global::c_control_yellow);
-					mat = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0), idVar(global::tl_edit, matrix));
+					mat = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0), gizmoMat);
 				}
 			
 			
@@ -405,8 +442,8 @@ namespace CppProject
 				global::axis_edit = sInt(view_control_edit) - e_view_control_BEND_X;
 				ang = point_direction(gmlGlobal::mouse_x - sVar(content_x), gmlGlobal::mouse_y - sVar(content_y), sVec(view_control_pos).Real(X_), sVec(view_control_pos).Real(Y_));
 				prevang = point_direction(sVar(mouse_previous_x) - sVar(content_x), sVar(mouse_previous_y) - sVar(content_y), sVec(view_control_pos).Real(X_), sVec(view_control_pos).Real(Y_));
-				rot = (angle_difference_fix(ang, prevang) * negate(sReal(view_control_flip)) * negate(idVec(part, bend_invert).Real(global::axis_edit)) * negate(global::axis_edit == X_)) * sReal(dragger_multiplier);
-				mul = min({ IntType(1), (idVec(part, bend_direction_max).Real(global::axis_edit) - idVec(part, bend_direction_min).Real(global::axis_edit)) / 90.0 });
+				rot = (angle_difference_fix(ang, prevang) * negate(sReal(view_control_flip)) * negate(bendInvert.Real(global::axis_edit)) * negate(global::axis_edit == X_)) * sReal(dragger_multiplier);
+				mul = min({ IntType(1), (bendMax.Real(global::axis_edit) - bendMin.Real(global::axis_edit)) / 90.0 });
 				snapval = ((sReal(dragger_snap) > 0) ? sReal(setting_snap_size_rotation) : snap_min);
 				sReal(view_control_move_distance) += rot * mul;
 				move = sReal(view_control_move_distance);
@@ -930,49 +967,208 @@ namespace CppProject
 		global::_app->view_control_plane_mouse.Real(Y_) += global::_app->mouse_dy * global::_app->dragger_multiplier;
 	}
 	
+	namespace
+	{
+		VecType g_rot_drag_start_euler = VecType(0.0, 0.0, 0.0);
+		VecType g_rot_drag_last_euler = VecType(0.0, 0.0, 0.0);
+		MatrixType g_rot_drag_parent_rot = MatrixType();
+		BoolType g_rot_drag_active = false;
+		BoolType g_rot_drag_first_tick = false;
+
+		RealType UnwrapAngleNear(RealType ang, RealType ref)
+		{
+			return ang + 360.0 * std::round((ref - ang) / 360.0);
+		}
+
+		VecType DecomposeMineImatorEuler(const MatrixType& mat, const VecType& ref)
+		{
+			const RealType* m = mat.matrix.m;
+			RealType sx = std::clamp(-m[6], -1.0, 1.0);
+			RealType rx1 = std::asin(sx) * RADTODEG;
+			RealType cx1 = std::cos(rx1 * DEGTORAD);
+
+			VecType cands[2];
+			int numCands = 1;
+			if (std::abs(cx1) > 1e-5)
+			{
+				RealType ry1 = std::atan2(m[2] / cx1, m[10] / cx1) * RADTODEG;
+				RealType rz1 = std::atan2(m[4] / cx1, m[5] / cx1) * RADTODEG;
+				RealType rx2 = 180.0 - rx1;
+				RealType cx2 = -cx1;
+				RealType ry2 = std::atan2(m[2] / cx2, m[10] / cx2) * RADTODEG;
+				RealType rz2 = std::atan2(m[4] / cx2, m[5] / cx2) * RADTODEG;
+				cands[0] = VecType(rx1, ry1, rz1);
+				cands[1] = VecType(rx2, ry2, rz2);
+				numCands = 2;
+			}
+			else
+			{
+				RealType ry = ref.y;
+				RealType ang = std::atan2(-m[1], m[0]) * RADTODEG;
+				RealType rz = (sx > 0.0) ? (ry + ang) : (ang - ry);
+				cands[0] = VecType(rx1, ry, rz);
+			}
+
+			VecType best = cands[0];
+			RealType bestDist = 1e30;
+			for (int i = 0; i < numCands; i++)
+			{
+				VecType u(
+					UnwrapAngleNear(cands[i].x, ref.x),
+					UnwrapAngleNear(cands[i].y, ref.y),
+					UnwrapAngleNear(cands[i].z, ref.z)
+				);
+				RealType dx = u.x - ref.x;
+				RealType dy = u.y - ref.y;
+				RealType dz = u.z - ref.z;
+				RealType d = dx * dx + dy * dy + dz * dz;
+				if (d < bestDist)
+				{
+					bestDist = d;
+					best = u;
+				}
+			}
+			return best;
+		}
+
+		MatrixType BuildPureRotationAtPos(const MatrixType& src, RealType px, RealType py, RealType pz)
+		{
+			MatrixType out = MAT_IDENTITY;
+			VecType c0(src.matrix.m[0], src.matrix.m[1], src.matrix.m[2]);
+			VecType c1(src.matrix.m[4], src.matrix.m[5], src.matrix.m[6]);
+			VecType c2(src.matrix.m[8], src.matrix.m[9], src.matrix.m[10]);
+
+			RealType l0 = vec3_length(c0);
+			RealType l1 = vec3_length(c1);
+			RealType l2 = vec3_length(c2);
+			if (l0 > 1e-6 && l1 > 1e-6 && l2 > 1e-6)
+			{
+				c0 = VecType(c0.x / l0, c0.y / l0, c0.z / l0);
+				c2 = vec3_cross(c0, c1);
+				RealType lc2 = vec3_length(c2);
+				if (lc2 > 1e-6)
+				{
+					c2 = VecType(c2.x / lc2, c2.y / lc2, c2.z / lc2);
+					c1 = vec3_cross(c2, c0);
+					out.matrix.m[0] = c0.x; out.matrix.m[1] = c0.y; out.matrix.m[2] = c0.z;
+					out.matrix.m[4] = c1.x; out.matrix.m[5] = c1.y; out.matrix.m[6] = c1.z;
+					out.matrix.m[8] = c2.x; out.matrix.m[9] = c2.y; out.matrix.m[10] = c2.z;
+				}
+			}
+			out.Real(MAT_X) = px;
+			out.Real(MAT_Y) = py;
+			out.Real(MAT_Z) = pz;
+			return out;
+		}
+	}
+
 	void view_control_rotate(ScopeAny self, IntType view)
 	{
+		extern IntType g_setting_rot_space;
+		IntType rotSpace = (g_setting_rot_space == IntType(1)) ? IntType(1) : IntType(0);
 		RealType len;
-		MatrixType xrot, yrot, zrot;
+		MatrixType xrot, yrot, zrot, zrotRing;
+		RealType posX = 0.0, posY = 0.0, posZ = 0.0;
+		MatrixType parentPure = MAT_IDENTITY;
 		len = point3D_distance(global::cam_from, idVar(global::tl_edit, world_pos)) * view_3d_control_size * 0.6;
 		withOne (Object, global::tl_edit, global::_app->id)
 		{
-			zrot = array_copy_1d(sMat(matrix_parent));
-			zrot.Real(MAT_X) = sVar(matrix).Value(MAT_X);
-			zrot.Real(MAT_Y) = sVar(matrix).Value(MAT_Y);
-			zrot.Real(MAT_Z) = sVar(matrix).Value(MAT_Z);
-			matrix_remove_scale(VarType::CreateRef(zrot));
+			posX = sVar(matrix).Value(MAT_X);
+			posY = sVar(matrix).Value(MAT_Y);
+			posZ = sVar(matrix).Value(MAT_Z);
+			parentPure = BuildPureRotationAtPos(sMat(matrix_parent), 0.0, 0.0, 0.0);
+			zrot = BuildPureRotationAtPos(sMat(matrix_parent), posX, posY, posZ);
 		}
-		
-		xrot = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, -90.0, idVar(global::tl_edit, value).Value(e_value_ROT_Z), 1.0, 1.0, 1.0), zrot);
-		yrot = matrix_multiply(matrix_build(0.0, 0.0, 0.0, idVar(global::tl_edit, value).Value(e_value_ROT_X) + 90.0, 0.0, idVar(global::tl_edit, value).Value(e_value_ROT_Z), 1.0, 1.0, 1.0), zrot);
+
+		RealType curRx = idVar(global::tl_edit, value).Value(e_value_ROT_X);
+		RealType curRy = idVar(global::tl_edit, value).Value(e_value_ROT_Y);
+		RealType curRz = idVar(global::tl_edit, value).Value(e_value_ROT_Z);
+
+		if (rotSpace == IntType(0))
+		{
+			// Local space: orient rings with the object's own local axes
+			MatrixType localBase = matrix_multiply(matrix_build(0.0, 0.0, 0.0, curRx, curRy, curRz, 1.0, 1.0, 1.0), zrot);
+			xrot = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, -90.0, 0.0, 1.0, 1.0, 1.0), localBase);
+			yrot = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 90.0, 0.0, 0.0, 1.0, 1.0, 1.0), localBase);
+			zrotRing = localBase;
+		}
+		else
+		{
+			// World space: align rings with global X, Y, Z axes at object position
+			MatrixType worldBase = MAT_IDENTITY;
+			worldBase.Real(MAT_X) = posX;
+			worldBase.Real(MAT_Y) = posY;
+			worldBase.Real(MAT_Z) = posZ;
+			xrot = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 0.0, -90.0, 0.0, 1.0, 1.0, 1.0), worldBase);
+			yrot = matrix_multiply(matrix_build(0.0, 0.0, 0.0, 90.0, 0.0, 0.0, 1.0, 1.0, 1.0), worldBase);
+			zrotRing = worldBase;
+		}
+
 		view_control_rotate_axis(self, view, e_view_control_ROT_X, e_value_ROT_X, global::c_control_red, xrot, len);
 		view_control_rotate_axis(self, view, e_view_control_ROT_Y, e_value_ROT_Y, ((sReal(setting_z_is_up) > 0) ? global::c_control_green : global::c_control_blue), yrot, len);
-		view_control_rotate_axis(self, view, e_view_control_ROT_Z, e_value_ROT_Z, ((sReal(setting_z_is_up) > 0) ? global::c_control_blue : global::c_control_green), zrot, len);
+		view_control_rotate_axis(self, view, e_view_control_ROT_Z, e_value_ROT_Z, ((sReal(setting_z_is_up) > 0) ? global::c_control_blue : global::c_control_green), zrotRing, len);
 		if (sVar(window_busy) == /*"rendercontrol"*/ STR(33) && sInt(view_control_edit_view) == view && sInt(view_control_edit) >= e_view_control_ROT_X && sInt(view_control_edit) <= e_view_control_ROT_Z)
 		{
 			sInt(mouse_cursor) = cr_handpoint;
 			if (!(sInt(mouse_still) > 0))
 			{
 				RealType ang, prevang, rot, snapval;
-				VarType axesang, newval;
 				global::axis_edit = sInt(view_control_edit) - e_view_control_ROT_X;
 				ang = point_direction(gmlGlobal::mouse_x - sVar(content_x), gmlGlobal::mouse_y - sVar(content_y), sVec(view_control_pos).Real(X_), sVec(view_control_pos).Real(Y_));
 				prevang = point_direction(sVar(mouse_previous_x) - sVar(content_x), sVar(mouse_previous_y) - sVar(content_y), sVec(view_control_pos).Real(X_), sVec(view_control_pos).Real(Y_));
 				rot = angle_difference_fix(ang, prevang) * negate(sReal(view_control_flip));
 				sReal(view_control_move_distance) += rot * sReal(dragger_multiplier);
 				snapval = ((sReal(dragger_snap) > 0) ? sReal(setting_snap_size_rotation) : snap_min);
-				axesang = sReal(view_control_move_distance);
-				if (!(sVar(setting_snap_absolute) > 0) && sReal(dragger_snap) > 0)
-					axesang = snap(axesang, snapval);
-				newval = sVar(view_control_value) + axesang;
-				newval = tl_value_clamp(e_value_ROT_X + global::axis_edit, newval);
-				if (sVar(setting_snap_absolute) > 0 || !(sReal(dragger_snap) > 0))
-					newval = snap(newval, snapval);
-				newval -= idVar(global::tl_edit, value).Value(e_value_ROT_X + global::axis_edit);
-				tl_value_set_start(self, ID_action_tl_frame_rot, true);
-				tl_value_set(self, { e_value_ROT_X + global::axis_edit, newval, true });
-				tl_value_set_done();
+
+				if (!g_rot_drag_active)
+				{
+					VarType axesang, newval;
+					axesang = sReal(view_control_move_distance);
+					if (!(sVar(setting_snap_absolute) > 0) && sReal(dragger_snap) > 0)
+						axesang = snap(axesang, snapval);
+					newval = sVar(view_control_value) + axesang;
+					newval = tl_value_clamp(e_value_ROT_X + global::axis_edit, newval);
+					if (sVar(setting_snap_absolute) > 0 || !(sReal(dragger_snap) > 0))
+						newval = snap(newval, snapval);
+					newval -= idVar(global::tl_edit, value).Value(e_value_ROT_X + global::axis_edit);
+					tl_value_set_start(self, ID_action_tl_frame_rot, !g_rot_drag_first_tick);
+					g_rot_drag_first_tick = false;
+					tl_value_set(self, { e_value_ROT_X + global::axis_edit, newval, true });
+					tl_value_set_done();
+				}
+				else
+				{
+					RealType axesang = sReal(view_control_move_distance);
+					if (!(sVar(setting_snap_absolute) > 0) && sReal(dragger_snap) > 0)
+						axesang = snap(axesang, snapval);
+					else if (!(sReal(dragger_snap) > 0))
+						axesang = snap(axesang, snap_min);
+					MatrixType rDelta;
+					if (global::axis_edit == X_)
+						rDelta = matrix_build(0.0, 0.0, 0.0, axesang, 0.0, 0.0, 1.0, 1.0, 1.0);
+					else if (global::axis_edit == Y_)
+						rDelta = matrix_build(0.0, 0.0, 0.0, 0.0, axesang, 0.0, 1.0, 1.0, 1.0);
+					else
+						rDelta = matrix_build(0.0, 0.0, 0.0, 0.0, 0.0, axesang, 1.0, 1.0, 1.0);
+
+					MatrixType rStart = matrix_build(0.0, 0.0, 0.0, g_rot_drag_start_euler.x, g_rot_drag_start_euler.y, g_rot_drag_start_euler.z, 1.0, 1.0, 1.0);
+					MatrixType rNew = (rotSpace == IntType(0))
+						? matrix_multiply(rDelta, rStart)
+						: matrix_multiply(matrix_multiply(matrix_multiply(rStart, g_rot_drag_parent_rot), rDelta), matrix_inverse(g_rot_drag_parent_rot));
+
+					VecType newEuler = DecomposeMineImatorEuler(rNew, g_rot_drag_last_euler);
+					g_rot_drag_last_euler = newEuler;
+
+					RealType dx = (RealType)tl_value_clamp(e_value_ROT_X, newEuler.x) - curRx;
+					RealType dy = (RealType)tl_value_clamp(e_value_ROT_Y, newEuler.y) - curRy;
+					RealType dz = (RealType)tl_value_clamp(e_value_ROT_Z, newEuler.z) - curRz;
+					tl_value_set_start(self, ID_action_tl_frame_rot_xyz, !g_rot_drag_first_tick);
+					g_rot_drag_first_tick = false;
+					tl_value_set(self, { e_value_ROT_X, dx, true });
+					tl_value_set(self, { e_value_ROT_Y, dy, true });
+					tl_value_set(self, { e_value_ROT_Z, dz, true });
+					tl_value_set_done();
+				}
 			}
 			if (!sBool(mouse_left))
 			{
@@ -982,6 +1178,8 @@ namespace CppProject
 				sVar(view_control_length) = null_;
 				sReal(view_control_move_distance) = IntType(0);
 				sVar(view_control_value) = IntType(0);
+				g_rot_drag_active = false;
+				g_rot_drag_first_tick = false;
 			}
 		}
 	}
@@ -1031,6 +1229,18 @@ namespace CppProject
 					sVec(view_control_pos) = pos2D;
 					sVar(view_control_matrix) = mat;
 					sVar(view_control_length) = len;
+					if (control >= e_view_control_ROT_X && control <= e_view_control_ROT_Z)
+					{
+						g_rot_drag_start_euler = VecType(
+							idVar(global::tl_edit, value).Value(e_value_ROT_X),
+							idVar(global::tl_edit, value).Value(e_value_ROT_Y),
+							idVar(global::tl_edit, value).Value(e_value_ROT_Z)
+						);
+						g_rot_drag_last_euler = g_rot_drag_start_euler;
+						g_rot_drag_parent_rot = BuildPureRotationAtPos(idMat(global::tl_edit, matrix_parent), 0.0, 0.0, 0.0);
+						g_rot_drag_active = true;
+						g_rot_drag_first_tick = true;
+					}
 				}
 				if (sBool(mouse_right_pressed) && keyboard_check(vk_shift))
 				{

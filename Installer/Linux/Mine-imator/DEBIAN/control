@@ -5,3 +5,4 @@ Maintainer: OmarDotContent <omardotcontent@users.noreply.github.com>
 Homepage: https://github.com/omardotcontent/Mine-Imator-Legacy-Reborn
 Description: Mine-Imator: Legacy Reborn Build - 3D Minecraft animation tool
 Depends: libc6, libstdc++6, libqt5widgets5, libqt5gui5, libqt5network5, libopenal1, libfreetype6, libzip4, libgl1
+Recommends: qtwayland5, libwayland-client0, libwayland-egl1, libwayland-cursor0

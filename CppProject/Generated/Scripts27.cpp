@@ -500,8 +500,11 @@ namespace CppProject
 			draw_switch(self, caption, sVar(dx), sVar(dy), active, script, tip);
 		else
 		{
-			draw_label(self, { text_get({ caption }), sVar(dx), sVar(dy) + sReal(tab_control_h) / 2.0, fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
-			draw_help_circle(self, tip, sVar(dx) + string_width(text_get({ caption })) + IntType(4), sVar(dy) + IntType(2), false);
+			draw_set_font(sInt(font_label));
+			VarType capshort = string_limit(text_get({ caption }), max({ RealType(16), (RealType)sVar(dw) - IntType(24) }));
+			draw_label(self, { capshort, sVar(dx), sVar(dy) + sReal(tab_control_h) / 2.0, fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
+			if (string_width(capshort) <= sVar(dw) - IntType(24))
+				draw_help_circle(self, tip, sVar(dx) + string_width(capshort) + IntType(4), sVar(dy) + IntType(2), false);
 		}
 		
 		if (mouseclick && ds_map_exists(global::collapse_map, name))

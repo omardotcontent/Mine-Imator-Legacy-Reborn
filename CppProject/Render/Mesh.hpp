@@ -2,6 +2,7 @@
 #include "Heap.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/Vertex.hpp"
+#include "Render/VulkanContext.hpp"
 #include "Bounds.hpp"
 
 namespace CppProject
@@ -13,6 +14,9 @@ namespace CppProject
 
 		// Create buffers from the stored vertex/index data, optionally releasing the data on the CPU side.
 		void CreateBuffers(BoolType freeCpuData = true);
+
+		// Upload updated CPU vertexData to the existing GPU vertex buffer.
+		void UpdateVertexBuffer();
 
 		// Returns whether the GPU buffers are loaded.
 		BoolType HasBuffers() const;
@@ -43,5 +47,6 @@ namespace CppProject
 		QOpenGLBuffer* glIndexBuffer = nullptr;
 		static QVector<QOpenGLBuffer*> deletedBuffers;
 	#endif
+		VkMeshBuffers vkBuffers;
 	};
 }

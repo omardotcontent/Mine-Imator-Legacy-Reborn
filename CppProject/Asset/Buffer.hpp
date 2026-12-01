@@ -15,7 +15,7 @@ namespace CppProject
 		Buffer(IntType size, BoolType grow, IntType align);
 
 		// Writes a value to the buffer at the given position and increments it.
-		BoolType WriteVar(int type, VarType var, IntType& pos);
+		BoolType WriteVar(int type, VarType var, IntType& pos, BoolType useAlign = true);
 
 		// Reads a value from the buffer at the given position and increments it.
 		VarType ReadVar(int type, IntType& pos);

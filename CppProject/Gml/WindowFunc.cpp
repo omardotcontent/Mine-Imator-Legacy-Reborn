@@ -3,21 +3,26 @@
 
 #include "AppHandler.hpp"
 #include "AppWindow.hpp"
+#include "Library/WaylandSupport.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 
 #include <QCursor>
 #include <QDesktopWidget>
+#include <QGuiApplication>
+#include <QScreen>
 
 namespace CppProject
 {
 	IntType display_get_dpi_x()
 	{
-		return qApp->desktop()->logicalDpiX();
+		QScreen* scr = (AppWin && AppWin->screen()) ? AppWin->screen() : QGuiApplication::primaryScreen();
+		return scr ? (IntType)std::llround(scr->logicalDotsPerInchX()) : IntType(96);
 	}
 
 	IntType display_get_dpi_y()
 	{
-		return qApp->desktop()->logicalDpiY();
+		QScreen* scr = (AppWin && AppWin->screen()) ? AppWin->screen() : QGuiApplication::primaryScreen();
+		return scr ? (IntType)std::llround(scr->logicalDotsPerInchY()) : IntType(96);
 	}
 
 	IntType display_mouse_get_x()
@@ -27,7 +32,11 @@ namespace CppProject
 			return QCursor::pos().x() / App->scale;
 	#endif
 		if (AppWin->mouseLocked)
+		{
+			if (AppWin->waylandPointerLocked)
+				return AppWin->mouseLockPos.x() + (IntType)std::llround(AppWin->waylandFrameDeltaX / App->scale);
 			return AppWin->mouseLockPos.x() + (IntType)std::llround((AppWin->mousePos.x() - AppWin->mouseLastPos.x()) / App->scale);
+		}
 		return (IntType)std::llround(AppWin->mousePos.x() / App->scale);
 	}
 
@@ -38,7 +47,11 @@ namespace CppProject
 			return QCursor::pos().y() / App->scale;
 	#endif
 		if (AppWin->mouseLocked)
+		{
+			if (AppWin->waylandPointerLocked)
+				return AppWin->mouseLockPos.y() + (IntType)std::llround(AppWin->waylandFrameDeltaY / App->scale);
 			return AppWin->mouseLockPos.y() + (IntType)std::llround((AppWin->mousePos.y() - AppWin->mouseLastPos.y()) / App->scale);
+		}
 		return (IntType)std::llround(AppWin->mousePos.y() / App->scale);
 	}
 
@@ -53,13 +66,47 @@ namespace CppProject
 			return;
 		}
 	#endif
+		const bool isWayland = WaylandSupport::IsWaylandSession();
+		const bool anyButtonDown = AppWin->mouseDown.value(mb_left) || AppWin->mouseDown.value(mb_right) || AppWin->mouseDown.value(mb_middle);
+		if (isWayland && !anyButtonDown)
+		{
+			if (AppWin->waylandPointerLocked)
+			{
+				double hintX = std::clamp((double)x * App->scale, 0.0, (double)std::max(0, AppWin->width() - 1));
+				double hintY = std::clamp((double)y * App->scale, 0.0, (double)std::max(0, AppWin->height() - 1));
+				WaylandSupport::UnlockPointer(AppWin, hintX, hintY);
+				AppWin->mousePos = AppWin->mouseLastPos = QPoint((int)std::llround(hintX), (int)std::llround(hintY));
+				AppWin->waylandPointerLocked = false;
+				AppWin->waylandVirtualWrap = false;
+				AppWin->waylandFrameDeltaX = 0.0;
+				AppWin->waylandFrameDeltaY = 0.0;
+				AppWin->waylandRemX = 0.0;
+				AppWin->waylandRemY = 0.0;
+			}
+			AppWin->mouseLocked = false;
+			return;
+		}
 		if (!AppWin->mouseLocked)
 		{
 			AppWin->mouseLocked = true;
 			AppWin->mouseLockPos = QPoint((int)x, (int)y);
-			AppWin->mouseLockWinPos = AppWin->mousePos;
+			AppWin->mouseLockWinPos = QPoint((int)std::llround(AppWin->mousePos.x() / App->scale), (int)std::llround(AppWin->mousePos.y() / App->scale));
+			if (AppWindow::mouseEnableLock && isWayland)
+			{
+				AppWin->waylandPointerLocked = WaylandSupport::LockPointer(AppWin);
+				AppWin->waylandVirtualWrap = false;
+				AppWin->waylandFrameDeltaX = 0.0;
+				AppWin->waylandFrameDeltaY = 0.0;
+				AppWin->waylandRemX = 0.0;
+				AppWin->waylandRemY = 0.0;
+			}
 		}
-		else if (AppWindow::mouseEnableLock && !AppWin->ignoreNextWarpJump)
+		else if (AppWin->waylandPointerLocked)
+		{
+			AppWin->mouseLockPos = QPoint((int)x, (int)y);
+			AppWin->waylandVirtualWrap = false;
+		}
+		else if (AppWindow::mouseEnableLock && !AppWin->ignoreNextWarpJump && !isWayland)
 		{
 			const int margin = 48;
 			QPoint p = AppWin->mousePos;
@@ -109,9 +156,52 @@ namespace CppProject
 
 	void window_mouse_set(IntType x, IntType y)
 	{
-		QPoint global = AppWin->mapToGlobal({ (int)x, (int)y });
-		display_mouse_set(global.x(), global.y());
-		AppWin->mouseLockWinPos = QPoint(x, y);
+		if (WaylandSupport::IsWaylandSession())
+		{
+			if (AppWin->waylandPointerLocked && AppWin->waylandVirtualWrap)
+			{
+				AppWin->waylandVirtualX = (double)x * App->scale;
+				AppWin->waylandVirtualY = (double)y * App->scale;
+				return;
+			}
+			display_mouse_set(x, y);
+			AppWin->mouseLockWinPos = QPoint((int)x, (int)y);
+			return;
+		}
+		QPoint global = AppWin->mapToGlobal({ (int)std::llround(x * App->scale), (int)std::llround(y * App->scale) });
+		display_mouse_set((IntType)std::llround(global.x() / App->scale), (IntType)std::llround(global.y() / App->scale));
+		AppWin->mouseLockWinPos = QPoint((int)x, (int)y);
+	}
+
+	BoolType wayland_engage_virtual_wrap()
+	{
+		if (!AppWin || !AppWindow::mouseEnableLock || !WaylandSupport::IsWaylandSession())
+			return false;
+		const bool anyButtonDown = AppWin->mouseDown.value(mb_left) || AppWin->mouseDown.value(mb_right) || AppWin->mouseDown.value(mb_middle);
+		if (!anyButtonDown)
+			return false;
+		if (AppWin->waylandPointerLocked)
+		{
+			if (!AppWin->waylandVirtualWrap)
+			{
+				AppWin->waylandVirtualWrap = true;
+				AppWin->waylandVirtualX = (double)AppWin->mousePos.x();
+				AppWin->waylandVirtualY = (double)AppWin->mousePos.y();
+			}
+			return true;
+		}
+		if (!WaylandSupport::LockPointer(AppWin))
+			return false;
+		AppWin->mouseLocked = true;
+		AppWin->waylandPointerLocked = true;
+		AppWin->waylandVirtualWrap = true;
+		AppWin->waylandVirtualX = (double)AppWin->mousePos.x();
+		AppWin->waylandVirtualY = (double)AppWin->mousePos.y();
+		AppWin->waylandFrameDeltaX = 0.0;
+		AppWin->waylandFrameDeltaY = 0.0;
+		AppWin->waylandRemX = 0.0;
+		AppWin->waylandRemY = 0.0;
+		return true;
 	}
 
 	void window_set_caption(StringType caption)
@@ -135,7 +225,7 @@ namespace CppProject
 
 	void window_set_min_width(IntType width)
 	{
-		AppWin->setMinimumHeight(width);
+		AppWin->setMinimumWidth(width);
 	}
 
 	void window_set_rectangle(IntType, IntType, IntType, IntType)
@@ -205,13 +295,38 @@ namespace CppProject
 		json_save_var_bool("maximized", saveWin->isMaximized());
 	}
 
+	static QRect EnsureRectOnScreen(const QRect& rect)
+	{
+		QScreen* primary = QGuiApplication::primaryScreen();
+		const QRect fallbackAvail = primary ? primary->availableGeometry() : QRect(0, 0, 1280, 720);
+		if (rect.width() <= 0 || rect.height() <= 0)
+			return fallbackAvail;
+
+		if (WaylandSupport::IsWaylandSession())
+		{
+			QSize clampedSize(std::clamp(rect.width(), 320, fallbackAvail.width()),
+				std::clamp(rect.height(), 240, fallbackAvail.height()));
+			return QRect(QPoint(0, 0), clampedSize);
+		}
+
+		for (QScreen* screen : QGuiApplication::screens())
+		{
+			QRect inter = rect.intersected(screen->availableGeometry());
+			if (inter.width() >= 100 && inter.height() >= 60)
+				return rect;
+		}
+		QSize clampedSize(std::min(rect.width(), fallbackAvail.width()), std::min(rect.height(), fallbackAvail.height()));
+		QPoint center = fallbackAvail.center() - QPoint(clampedSize.width() / 2, clampedSize.height() / 2);
+		return QRect(center, clampedSize);
+	}
+
 	void window_state_restore(IntType window, IntType mapId)
 	{
 		ds_list_add({ global::window_list, window });
 
 		const Map& map = DsMap(mapId);
 		const List& rectList = DsList(map.Value("rect"));
-		QRect rect = QRect(rectList.Value(0), rectList.Value(1), rectList.Value(2), rectList.Value(3));
+		QRect rect = EnsureRectOnScreen(QRect(rectList.Value(0), rectList.Value(1), rectList.Value(2), rectList.Value(3)));
 		BoolType maximized = map.Value("maximized").Int();
 		App->addedWindows.append({ window, rect, nullptr, maximized });
 	}
@@ -223,9 +338,21 @@ namespace CppProject
 
 		else
 		{
-			App->mainWindow->setGeometry(QRect(rect[0], rect[1], rect[2], rect[3]));
-			if (maximize)
-				App->mainWindow->Maximize();
+			QRect safeRect = EnsureRectOnScreen(QRect(rect[0], rect[1], rect[2], rect[3]));
+			if (WaylandSupport::IsWaylandSession())
+			{
+				App->mainWindow->resize(safeRect.size());
+				if (maximize)
+					App->mainWindow->Maximize();
+				else
+					App->mainWindow->ShowNormal();
+			}
+			else
+			{
+				App->mainWindow->setGeometry(safeRect);
+				if (maximize)
+					App->mainWindow->Maximize();
+			}
 		}
 	}
 }

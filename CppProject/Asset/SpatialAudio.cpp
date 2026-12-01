@@ -750,14 +750,25 @@ namespace CppProject
 		Shutdown();
 	}
 
-	void SpatialAudioEngine::Init()
+	bool SpatialAudioEngine::Init()
 	{
 		std::lock_guard<std::mutex> lock(mtx);
 		if (initialized.load())
-			return;
+			return true;
 
+		alGetError();
 		alGenSources(1, &streamSource);
 		alGenBuffers(kNumStreamBuffers, streamBuffers);
+		if (alGetError() != AL_NO_ERROR || streamSource == 0)
+		{
+			WARNING("SpatialAudioEngine failed to initialize OpenAL streaming source/buffers");
+			if (streamSource)
+			{
+				alDeleteSources(1, &streamSource);
+				streamSource = 0;
+			}
+			return false;
+		}
 
 		alSourcei(streamSource, AL_SOURCE_RELATIVE, AL_TRUE);
 		alSource3f(streamSource, AL_POSITION, 0.0f, 0.0f, 0.0f);
@@ -778,6 +789,7 @@ namespace CppProject
 		initialized.store(true);
 		running.store(true);
 		mixerThread = std::thread(&SpatialAudioEngine::MixerThreadLoop, this);
+		return true;
 	}
 
 	void SpatialAudioEngine::Shutdown()
@@ -986,6 +998,8 @@ namespace CppProject
 			{
 				ALuint bufId = 0;
 				alSourceUnqueueBuffers(streamSource, 1, &bufId);
+				if (bufId == 0)
+					break;
 				FillBuffer(bufId);
 				alSourceQueueBuffers(streamSource, 1, &bufId);
 				processed--;

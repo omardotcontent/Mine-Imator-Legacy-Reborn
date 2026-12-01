@@ -6,7 +6,9 @@
 #include "Generated/GmlFunc.hpp"
 #include "GLWidget.hpp"
 #include "PrimitiveRenderer.hpp"
+#include "RendererBackend.hpp"
 #include "VertexBufferRenderer.hpp"
+#include "VulkanContext.hpp"
 
 #if API_D3D11
 #include <comdef.h>
@@ -26,6 +28,16 @@ namespace CppProject
 
 	void GraphicsApiHandler::Init()
 	{
+		if (VK_ACTIVE)
+		{
+			static bool vkInited = false;
+			if (vkInited)
+				return;
+			vkInited = true;
+			App->LoadResources();
+			return;
+		}
+
 		// Create device
 		D3D_FEATURE_LEVEL featureLevels[] = { D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0 };
 		UINT creationFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -180,6 +192,11 @@ namespace CppProject
 
 	void GraphicsApiHandler::SetMRTIndex(IntType index, FrameBuffer* frameBuffer)
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetMRTIndex(index, frameBuffer);
+			return;
+		}
 		if (!d3dMrtDSV)
 			d3dMrtDSV = frameBuffer->d3dDSV;
 
@@ -205,6 +222,11 @@ namespace CppProject
 
 	void GraphicsApiHandler::ResetMRT()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ResetMRT();
+			return;
+		}
 		if (!d3dMrtRTVs.size())
 			return;
 
@@ -217,6 +239,11 @@ namespace CppProject
 
 	void GraphicsApiHandler::ClearColor(QColor color)
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ClearColor(color);
+			return;
+		}
 		if (!surface->frameBuffer->d3dRTV)
 			return;
 
@@ -226,6 +253,11 @@ namespace CppProject
 
 	void GraphicsApiHandler::ClearDepth()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ClearDepth();
+			return;
+		}
 		if (surface->frameBuffer->d3dDSV)
 			D3DContext->ClearDepthStencilView(surface->frameBuffer->d3dDSV, D3D11_CLEAR_DEPTH, 1.0, 0);
 	}
@@ -237,6 +269,11 @@ namespace CppProject
 
 		SubmitBatch();
 		culling = enabled;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetCulling(enabled);
+			return;
+		}
 		D3DContext->RSSetState(d3dRasterizerStateMap[culling ? D3D11_CULL_BACK : D3D11_CULL_NONE]);
 	}
 
@@ -247,6 +284,11 @@ namespace CppProject
 
 		SubmitBatch();
 		cullFront = enabled;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetCullFrontFace(enabled);
+			return;
+		}
 		D3DContext->RSSetState(d3dRasterizerStateMap[cullFront ? D3D11_CULL_FRONT : D3D11_CULL_BACK]);
 	}
 
@@ -257,6 +299,11 @@ namespace CppProject
 
 		SubmitBatch();
 		depthTest = enabled;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetDepthTest(enabled);
+			return;
+		}
 		DepthStencilState dss = depthTest ? (depthMask ? DEPTH_TEST_WRITE : DEPTH_TEST_NO_WRITE) : DEPTH_NO_TEST_NO_WRITE;
 		D3DContext->OMSetDepthStencilState(d3dDepthStencilStateMap[dss], 1);
 
@@ -269,6 +316,11 @@ namespace CppProject
 
 		SubmitBatch();
 		depthMask = enabled;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetDepthWrite(enabled);
+			return;
+		}
 		DepthStencilState dss = depthTest ? (depthMask ? DEPTH_TEST_WRITE : DEPTH_TEST_NO_WRITE) : DEPTH_NO_TEST_NO_WRITE;
 		D3DContext->OMSetDepthStencilState(d3dDepthStencilStateMap[dss], 1);
 	}
@@ -284,6 +336,12 @@ namespace CppProject
 		blendDstFactor = dest;
 		blendAlphaSrcFactor = alphasrc;
 		blendAlphaDstFactor = alphadest;
+
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetBlendingFuncs(src, dest, alphasrc, alphadest);
+			return;
+		}
 
 		// Find previously created state
 		ID3D11BlendState* state = nullptr;
@@ -327,6 +385,8 @@ namespace CppProject
 
 		SubmitBatch();
 		lodBias = bias;
+		if (VK_ACTIVE)
+			return;
 
 		for (D3D11_FILTER filter : d3dSamplerStateMap.keys())
 		{
@@ -340,6 +400,8 @@ namespace CppProject
 
 	IntType GraphicsApiHandler::GetMaxSize()
 	{
+		if (VK_ACTIVE)
+			return VulkanContext::GetMaxSize();
 		if (d3dDevice->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
 			return D3D10_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 
@@ -349,6 +411,22 @@ namespace CppProject
 	void GraphicsApiHandler::ClipBegin(QRect rect)
 	{
 		SubmitBatch();
+
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ClearStencil();
+			VulkanContext::SetColorMask(false);
+			VulkanContext::SetStencilMode(1);
+
+			clipEnabled = true;
+			clipRect = rect;
+			draw_rectangle(rect.x(), rect.y(), rect.right() + 1, rect.bottom() + 1, false);
+			SubmitBatch();
+
+			VulkanContext::SetColorMask(true);
+			VulkanContext::SetStencilMode(2);
+			return;
+		}
 
 		D3DContext->ClearDepthStencilView(surface->frameBuffer->d3dDSV, D3D11_CLEAR_STENCIL, 1.0, 0);
 		D3DContext->OMSetDepthStencilState(d3dDepthStencilStateMap[STENCIL_WRITE], 1);
@@ -365,9 +443,17 @@ namespace CppProject
 
 	void GraphicsApiHandler::ClipEnd()
 	{
+		if (!clipEnabled)
+			return;
+
 		SubmitBatch();
 
 		clipEnabled = false;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetStencilMode(0);
+			return;
+		}
 		D3DContext->OMSetDepthStencilState(d3dDepthStencilStateMap[DEPTH_NO_TEST_NO_WRITE], 1);
 	}
 #else
@@ -392,6 +478,16 @@ namespace CppProject
 
 	void GraphicsApiHandler::Init()
 	{
+		if (VK_ACTIVE)
+		{
+			static bool vkInited = false;
+			if (vkInited)
+				return;
+			vkInited = true;
+			App->LoadResources();
+			return;
+		}
+
 		if (isInitialized())
 			return;
 
@@ -407,6 +503,7 @@ namespace CppProject
 		DEBUG("GL_VENDOR: " + QString((char*)glGetString(GL_VENDOR)));
 
 		glEnable(GL_BLEND);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		glFrontFace(GL_CW);
 		glDepthMask(true);
 		glDepthFunc(GL_LEQUAL);
@@ -432,8 +529,11 @@ namespace CppProject
 			DEBUG("Could not initialize OpenGL debugger");
 	#endif
 
-		// Create off-screen surface
+		// Create off-screen surface matching the OpenGL context format & screen (required on Wayland EGL)
 		glOffScreenSurface = new QOffscreenSurface;
+		glOffScreenSurface->setFormat(glContext->format());
+		if (glContext->screen())
+			glOffScreenSurface->setScreen(glContext->screen());
 		glOffScreenSurface->create();
 
 		// Map source/dest modes
@@ -480,6 +580,9 @@ namespace CppProject
 
 	BoolType GraphicsApiHandler::StartOffScreenRender()
 	{
+		if (VK_ACTIVE)
+			return true;
+
 		glCurrentVboId = AppWin->glWidget->glVboId;
 		if (!glContext->makeCurrent(glOffScreenSurface))
 		{
@@ -492,6 +595,12 @@ namespace CppProject
 
 	void GraphicsApiHandler::SetMRTIndex(IntType index, FrameBuffer* frameBuffer)
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetMRTIndex(index, frameBuffer);
+			return;
+		}
+
 		glMrtCount = index + 1;
 		if (index == 0)
 			return;
@@ -511,6 +620,12 @@ namespace CppProject
 
 	void GraphicsApiHandler::ResetMRT()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ResetMRT();
+			return;
+		}
+
 		if (!glMrtCount)
 			return;
 
@@ -524,6 +639,12 @@ namespace CppProject
 
 	void GraphicsApiHandler::ClearColor(QColor color)
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ClearColor(color);
+			return;
+		}
+
 		glClearColor(color.redF(), color.greenF(), color.blueF(), color.alphaF());
 		glClear(GL_COLOR_BUFFER_BIT);
 		GL_CHECK_ERROR();
@@ -531,6 +652,12 @@ namespace CppProject
 
 	void GraphicsApiHandler::ClearDepth()
 	{
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ClearDepth();
+			return;
+		}
+
 		if (!depthMask)
 		{
 			glDepthMask(GL_TRUE);
@@ -552,6 +679,12 @@ namespace CppProject
 		SubmitBatch();
 		culling = enabled;
 
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetCulling(enabled);
+			return;
+		}
+
 		if (enabled)
 			glEnable(GL_CULL_FACE);
 		else
@@ -566,6 +699,11 @@ namespace CppProject
 
 		SubmitBatch();
 		cullFront = enabled;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetCullFrontFace(enabled);
+			return;
+		}
 		glCullFace(enabled ? GL_FRONT : GL_BACK);
 		GL_CHECK_ERROR();
 	}
@@ -577,6 +715,12 @@ namespace CppProject
 
 		SubmitBatch();
 		depthTest = enabled;
+
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetDepthTest(enabled);
+			return;
+		}
 
 		if (enabled)
 			glEnable(GL_DEPTH_TEST);
@@ -592,6 +736,12 @@ namespace CppProject
 
 		SubmitBatch();
 		depthMask = enabled;
+
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetDepthWrite(enabled);
+			return;
+		}
 
 		glDepthMask(enabled);
 		GL_CHECK_ERROR();
@@ -609,6 +759,12 @@ namespace CppProject
 		blendAlphaSrcFactor = alphasrc;
 		blendAlphaDstFactor = alphadest;
 
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetBlendingFuncs(src, dest, alphasrc, alphadest);
+			return;
+		}
+
 		glBlendFuncSeparate(glBlendMap[src], glBlendMap[dest], glBlendMap[alphasrc], glBlendMap[alphadest]);
 		GL_CHECK_ERROR();
 	}
@@ -625,6 +781,22 @@ namespace CppProject
 	void GraphicsApiHandler::ClipBegin(QRect rect)
 	{
 		SubmitBatch();
+
+		if (VK_ACTIVE)
+		{
+			VulkanContext::ClearStencil();
+			VulkanContext::SetColorMask(false);
+			VulkanContext::SetStencilMode(1);
+
+			clipEnabled = true;
+			clipRect = rect;
+			draw_rectangle(rect.x(), rect.y(), rect.right() + 1, rect.bottom() + 1, false);
+			SubmitBatch();
+
+			VulkanContext::SetColorMask(true);
+			VulkanContext::SetStencilMode(2);
+			return;
+		}
 
 		// Render to stencil mask
 		glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
@@ -658,11 +830,18 @@ namespace CppProject
 
 		// Disable stencil mask
 		clipEnabled = false;
+		if (VK_ACTIVE)
+		{
+			VulkanContext::SetStencilMode(0);
+			return;
+		}
 		glDisable(GL_STENCIL_TEST);
 	}
 
 	IntType GraphicsApiHandler::GetMaxSize()
 	{
+		if (VK_ACTIVE)
+			return VulkanContext::GetMaxSize();
 		return 16384;
 	}
 #endif

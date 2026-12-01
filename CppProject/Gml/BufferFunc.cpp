@@ -10,10 +10,20 @@ namespace CppProject
 	{
 		Buffer* srcBuf = FindBuffer(src);
 		Buffer* dstBuf = FindBuffer(dst);
-		if (!srcBuf || !dstBuf)
+		if (!srcBuf || !dstBuf || size <= 0 || srcOffset < 0 || dstOffset < 0)
 			return;
-
-		dstBuf->data.Copy(srcBuf->data, size, srcOffset, dstOffset);
+		if (srcOffset > srcBuf->data.Size())
+			return;
+		IntType copySize = std::min(size, srcBuf->data.Size() - srcOffset);
+		if (dstOffset + copySize > dstBuf->data.Size())
+		{
+			if (dstBuf->grow)
+				dstBuf->data.Alloc(dstOffset + copySize);
+			else
+				copySize = std::max<IntType>(0, dstBuf->data.Size() - dstOffset);
+		}
+		if (copySize > 0)
+			dstBuf->data.Copy(srcBuf->data, copySize, srcOffset, dstOffset);
 	}
 
 	IntType buffer_create(IntType size, IntType type, IntType align)
@@ -83,10 +93,10 @@ namespace CppProject
 		return VarType();
 	}
 
-	void buffer_poke(IntType id, IntType offset, VarType type, IntType value)
+	void buffer_poke(IntType id, IntType offset, VarType type, VarType value)
 	{
 		if (Buffer* buf = FindBuffer(id))
-			buf->WriteVar(type, value, offset);
+			buf->WriteVar(type, value, offset, false);
 	}
 
 	VarType buffer_read(IntType id, IntType type)
@@ -140,40 +150,46 @@ namespace CppProject
 	IntType buffer_fast_peek_u8(IntType id, IntType offset)
 	{
 		if (Buffer* buf = FindBuffer(id))
-			return CAST_BITS(uchar, buf->data[offset]);
+			if (offset >= 0 && offset < buf->data.Size())
+				return CAST_BITS(uchar, buf->data[offset]);
 		return 0;
 	}
 
 	IntType buffer_fast_peek_s32(IntType id, IntType offset)
 	{
 		if (Buffer* buf = FindBuffer(id))
-			return CAST_BITS(int32_t, buf->data[offset]);
+			if (offset >= 0 && offset + 4 <= buf->data.Size())
+				return CAST_BITS(int32_t, buf->data[offset]);
 		return 0;
 	}
 
 	void buffer_fast_poke_u8(IntType id, IntType offset, IntType value)
 	{
 		if (Buffer* buf = FindBuffer(id))
-			CAST_BITS(uchar, buf->data[offset]) = (uchar)value;
+			if (offset >= 0 && offset < buf->data.Size())
+				CAST_BITS(uchar, buf->data[offset]) = (uchar)value;
 	}
 
 	void buffer_fast_poke_s32(IntType id, IntType offset, IntType value)
 	{
 		if (Buffer* buf = FindBuffer(id))
-			CAST_BITS(int32_t, buf->data[offset]) = (int32_t)value;
+			if (offset >= 0 && offset + 4 <= buf->data.Size())
+				CAST_BITS(int32_t, buf->data[offset]) = (int32_t)value;
 	}
 
 	void buffer_write_string(StringType arg)
 	{
 		if (Buffer* buf = FindBuffer(global::buffer_current))
 		{
-			QString str = arg.QStr();
-			IntType len = str.length();
-			if (buf->pos + len > buf->data.Size()) // Allocate data
-				buf->data.Alloc(buf->data.Size() + len);
+			QByteArray utf8 = arg.ToUtf8();
+			IntType len = utf8.size();
+			if (buf->pos < 0 || len == 0)
+				return;
+			if (buf->pos + len > buf->data.Size()) // Allocate data exponentially to avoid O(N^2) growth
+				buf->data.Alloc(std::max(buf->data.Size() * 2, buf->pos + len));
 
-			for (QChar c : str)
-				buf->data[buf->pos++] = (uchar)c.unicode();
+			memcpy(buf->data.data + buf->pos, utf8.constData(), (size_t)len);
+			buf->pos += len;
 		}
 	}
 }

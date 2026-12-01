@@ -147,16 +147,21 @@ namespace CppProject
 			av_channel_layout_default(&outChLayout, STREAM_AUDIO_CHANNELS);
 			if (codecContext->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
 				av_channel_layout_default(&codecContext->ch_layout, codecContext->ch_layout.nb_channels > 0 ? codecContext->ch_layout.nb_channels : 2);
-			if (swr_alloc_set_opts2(&swrContext, &outChLayout, STREAM_AUDIO_SAMPLE_FORMAT, STREAM_AUDIO_SAMPLE_RATE,
-				&codecContext->ch_layout, codecContext->sample_fmt, codecContext->sample_rate, 0, nullptr) < 0 || !swrContext)
+			const int swrAllocRet = swr_alloc_set_opts2(&swrContext, &outChLayout, STREAM_AUDIO_SAMPLE_FORMAT, STREAM_AUDIO_SAMPLE_RATE,
+				&codecContext->ch_layout, codecContext->sample_fmt, codecContext->sample_rate, 0, nullptr);
+			av_channel_layout_uninit(&outChLayout);
+			if (swrAllocRet < 0 || !swrContext)
 				throw "swr_alloc failed";
 		#else
 			swrContext = swr_alloc();
 			if (!swrContext)
 				throw "swr_alloc failed";
 
+			const int64_t inChLayout = codecContext->channel_layout
+				? (int64_t)codecContext->channel_layout
+				: av_get_default_channel_layout(codecContext->channels > 0 ? codecContext->channels : 2);
 			av_opt_set_int(swrContext, "in_channel_count", codecContext->channels, 0);
-			av_opt_set_int(swrContext, "in_channel_layout", codecContext->channel_layout, 0);
+			av_opt_set_int(swrContext, "in_channel_layout", inChLayout, 0);
 			av_opt_set_int(swrContext, "in_sample_rate", codecContext->sample_rate, 0);
 			av_opt_set_sample_fmt(swrContext, "in_sample_fmt", codecContext->sample_fmt, 0);
 
@@ -179,12 +184,21 @@ namespace CppProject
 			if (!decodedFrame)
 				throw "av_frame_alloc failed";
 
-			if (av_samples_alloc(&convertedData, nullptr, STREAM_AUDIO_CHANNELS, STREAM_AUDIO_FRAME_SIZE, STREAM_AUDIO_SAMPLE_FORMAT, 0) < 0)
-				throw "av_samples_alloc failed";
-
+			int convertedCapacity = 0;
 			auto convert = [&](const uint8_t** input, int inputSamples)
 			{
-				const int outSamples = swr_convert(swrContext, &convertedData, STREAM_AUDIO_FRAME_SIZE, input, inputSamples);
+				const int maxOut = swr_get_out_samples(swrContext, inputSamples);
+				if (maxOut <= 0)
+					return 0;
+				if (maxOut > convertedCapacity)
+				{
+					if (convertedData)
+						av_freep(&convertedData);
+					if (av_samples_alloc(&convertedData, nullptr, STREAM_AUDIO_CHANNELS, maxOut, STREAM_AUDIO_SAMPLE_FORMAT, 0) < 0)
+						throw "av_samples_alloc failed";
+					convertedCapacity = maxOut;
+				}
+				const int outSamples = swr_convert(swrContext, &convertedData, convertedCapacity, input, inputSamples);
 				if (outSamples < 0)
 					throw "swr_convert failed";
 				if (outSamples > 0)
@@ -207,8 +221,17 @@ namespace CppProject
 			};
 			while (av_read_frame(formatContext, inPacket) >= 0)
 			{
-				if (inPacket->stream_index == audioIndex && avcodec_send_packet(codecContext, inPacket) >= 0)
-					drainDecoder();
+				if (inPacket->stream_index == audioIndex)
+				{
+					int sendRet = avcodec_send_packet(codecContext, inPacket);
+					if (sendRet == AVERROR(EAGAIN))
+					{
+						drainDecoder();
+						sendRet = avcodec_send_packet(codecContext, inPacket);
+					}
+					if (sendRet >= 0)
+						drainDecoder();
+				}
 				av_packet_unref(inPacket);
 			}
 			if (avcodec_send_packet(codecContext, nullptr) >= 0)
@@ -264,8 +287,38 @@ namespace CppProject
 	Sound::~Sound()
 	{
 		SpatialAudioEngine::Instance().StopBySoundAsset(this);
+		auto insts = SoundInstance::sounds;
+		for (SoundInstance* inst : insts)
+			if (inst->sound == this)
+				delete inst;
 		if (alBuffer)
 			alDeleteBuffers(1, &alBuffer);
+	}
+
+	static void CleanupMovieEncoder()
+	{
+		if (videoSwsContext)
+		{
+			sws_freeContext(videoSwsContext);
+			videoSwsContext = nullptr;
+		}
+		if (videoCodecContext)
+			avcodec_free_context(&videoCodecContext);
+		if (audioCodecContext)
+			avcodec_free_context(&audioCodecContext);
+		for (MovieSound* snd : movieSounds)
+			delete snd;
+		movieSounds.clear();
+		if (outContext)
+		{
+			if (outContext->pb && !(outContext->oformat && (outContext->oformat->flags & AVFMT_NOFILE)))
+				avio_closep(&outContext->pb);
+			avformat_free_context(outContext);
+			outContext = nullptr;
+		}
+		videoStream = nullptr;
+		audioStream = nullptr;
+		deleteArrayAndReset(videoFrameData);
 	}
 
 	RealType lib_movie_set(RealType width, RealType height, RealType bitRate, RealType frameRate, RealType audio)
@@ -318,39 +371,30 @@ namespace CppProject
 				audioEnabled = false;
 
 			AVPixelFormat streamPixFmt = STREAM_VIDEO_PIXEL_FORMAT;
+			auto pickSupportedPixFmt = [](const AVPixelFormat* fmts, int count) -> AVPixelFormat {
+				if (!fmts)
+					return STREAM_VIDEO_PIXEL_FORMAT;
+				AVPixelFormat fallback = AV_PIX_FMT_NONE;
+				for (int p = 0; (count < 0 ? fmts[p] != AV_PIX_FMT_NONE : p < count); p++)
+				{
+					if (fmts[p] == AV_PIX_FMT_YUV420P)
+						return AV_PIX_FMT_YUV420P;
+					if (fallback == AV_PIX_FMT_NONE && fmts[p] != AV_PIX_FMT_PAL8)
+						fallback = fmts[p];
+				}
+				return (fallback != AV_PIX_FMT_NONE) ? fallback : STREAM_VIDEO_PIXEL_FORMAT;
+			};
 		#if LIBAVCODEC_VERSION_MAJOR >= 62
 			const AVPixelFormat* supportedPixFmts = nullptr;
 			int numSupportedPixFmts = 0;
 			if (avcodec_get_supported_config(nullptr, videoCodec, AV_CODEC_CONFIG_PIX_FORMAT, 0,
 				(const void**)&supportedPixFmts, &numSupportedPixFmts) >= 0 && supportedPixFmts && numSupportedPixFmts > 0)
 			{
-				bool hasYuv420p = false;
-				for (int p = 0; p < numSupportedPixFmts; p++)
-				{
-					if (supportedPixFmts[p] == AV_PIX_FMT_YUV420P)
-					{
-						hasYuv420p = true;
-						break;
-					}
-				}
-				if (!hasYuv420p)
-					streamPixFmt = supportedPixFmts[0];
+				streamPixFmt = pickSupportedPixFmt(supportedPixFmts, numSupportedPixFmts);
 			}
 		#else
 			if (videoCodec->pix_fmts)
-			{
-				bool hasYuv420p = false;
-				for (int p = 0; videoCodec->pix_fmts[p] != AV_PIX_FMT_NONE; p++)
-				{
-					if (videoCodec->pix_fmts[p] == AV_PIX_FMT_YUV420P)
-					{
-						hasYuv420p = true;
-						break;
-					}
-				}
-				if (!hasYuv420p)
-					streamPixFmt = videoCodec->pix_fmts[0];
-			}
+				streamPixFmt = pickSupportedPixFmt(videoCodec->pix_fmts, -1);
 		#endif
 
 			DEBUG("Encoder: " + QString(videoCodec->long_name));
@@ -369,7 +413,9 @@ namespace CppProject
 			
 			// Setup context
 			videoCodecContext = avcodec_alloc_context3(videoCodec);
-			videoCodecContext->bit_rate = videoBitRate * 5;
+			if (!videoCodecContext)
+				throw "avcodec_alloc_context3 failed";
+			videoCodecContext->bit_rate = videoBitRate;
 			videoCodecContext->width = videoWidth;
 			videoCodecContext->height = videoHeight;
 			videoCodecContext->time_base = { 1, (int)videoFrameRate };
@@ -386,10 +432,11 @@ namespace CppProject
 				av_dict_set(&opt, "preset", "fast", 0);
 				int crf = (videoBitRate >= 5000000) ? 16 : ((videoBitRate >= 2500000) ? 18 : ((videoBitRate >= 1200000) ? 21 : 24));
 				av_dict_set_int(&opt, "crf", crf, 0);
-			}
-			else
 				av_dict_set(&opt, "tune", "zerolatency", 0);
-			if (avcodec_open2(videoCodecContext, videoCodec, &opt) < 0)
+			}
+			int openVideoRet = avcodec_open2(videoCodecContext, videoCodec, &opt);
+			av_dict_free(&opt);
+			if (openVideoRet < 0)
 				throw "avcodec_open2 failed";
 
 			videoFrameNum = 0;
@@ -414,8 +461,12 @@ namespace CppProject
 
 			if (audioEnabled)
 			{
-				// Find audio encoder
-				const AVCodec* audioCodec = avcodec_find_encoder(outContext->oformat->audio_codec);
+				// Find audio encoder (prefer Vorbis over Opus for WebM since export mix buffer is 44.1 kHz)
+				const AVCodec* audioCodec = nullptr;
+				if (outFormatStd == "webm")
+					audioCodec = avcodec_find_encoder(AV_CODEC_ID_VORBIS);
+				if (!audioCodec)
+					audioCodec = avcodec_find_encoder(outContext->oformat->audio_codec);
 				if (!audioCodec)
 					throw "avcodec_find_encoder failed";
 
@@ -494,6 +545,7 @@ namespace CppProject
 		}
 		catch (const char* err)
 		{
+			CleanupMovieEncoder();
 			log({ err });
 			WARNING(err);
 			return -1;
@@ -546,7 +598,10 @@ namespace CppProject
 
 		// Send in a frame, a nullptr will enable flush mode
 		if (avcodec_send_frame(context, frame) < 0)
+		{
+			av_packet_free(&packet);
 			throw "avcodec_send_frame failed";
+		}
 
 		// Encode a submitted video or audio frame to the stream
 		while (true)
@@ -559,7 +614,10 @@ namespace CppProject
 					packet->stream_index = stream->index;
 
 					if (av_interleaved_write_frame(outContext, packet) < 0)
+					{
+						av_packet_free(&packet);
 						throw "av_interleaved_write_frame failed";
+					}
 					break;
 				}
 				case AVERROR(EAGAIN):
@@ -568,6 +626,7 @@ namespace CppProject
 					return;
 
 				default:
+					av_packet_free(&packet);
 					throw "avcodec_receive_packet failed";
 			}
 		}
@@ -577,10 +636,12 @@ namespace CppProject
 
 	RealType lib_movie_frame(StringType)
 	{
+		AVFrame* videoFrame = nullptr;
+		AVFrame* audioFrame = nullptr;
 		try
 		{
 			// Allocate and init frame
-			AVFrame* videoFrame = av_frame_alloc();
+			videoFrame = av_frame_alloc();
 			if (!videoFrame)
 				throw "av_frame_alloc failed";
 
@@ -650,7 +711,7 @@ namespace CppProject
 				int outChannels = (exportAudioChannels == 6) ? 6 : 2;
 
 				// Allocate frame
-				AVFrame* audioFrame = av_frame_alloc();
+				audioFrame = av_frame_alloc();
 				if (!audioFrame)
 					throw "av_frame_alloc failed";
 
@@ -692,6 +753,17 @@ namespace CppProject
 											 (sound->endSec > 0.0), sound->totalDurSec, sound->initElapsedSec);
 						sound->dspVoice.SetTrackPositionSec(trackPos);
 						sound->voiceInitialized = true;
+					}
+					if (sound->tlId >= 0 && instance_exists(sound->tlId))
+					{
+						if (obj_timeline* tlObj = ObjType(obj_timeline, sound->tlId))
+						{
+							bool hiddenMute = (tlObj->hide > 0) && !global::render_hidden;
+							double vol = hiddenMute ? 0.0 : (double)tlObj->value.Value(e_value_SOUND_VOLUME);
+							double pit = (double)tlObj->value.Value(e_value_SOUND_PITCH);
+							sound->dspVoice.SetVolume(vol);
+							sound->dspVoice.SetPitch(pit);
+						}
 					}
 
 					if (sound->dspVoice.IsFinished())
@@ -755,6 +827,10 @@ namespace CppProject
 		}
 		catch (const char* err)
 		{
+			if (videoFrame)
+				av_frame_free(&videoFrame);
+			if (audioFrame)
+				av_frame_free(&audioFrame);
 			log({ err });
 			WARNING(err);
 			return -1;
@@ -766,49 +842,21 @@ namespace CppProject
 		try
 		{
 			// Flush video & audio
-			Encode(videoCodecContext, nullptr, videoStream);
-			if (audioEnabled)
+			if (videoCodecContext && videoStream)
+				Encode(videoCodecContext, nullptr, videoStream);
+			if (audioEnabled && audioCodecContext && audioStream)
 				Encode(audioCodecContext, nullptr, audioStream);
 
 			// Write the trailer
-			if (av_write_trailer(outContext) < 0)
+			if (outContext && av_write_trailer(outContext) < 0)
 				throw "av_write_trailer failed";
 
-			// Close video
-			sws_freeContext(videoSwsContext);
-		#if LIBAVCODEC_VERSION_MAJOR >= 61
-			avcodec_free_context(&videoCodecContext);
-		#else
-			avcodec_close(videoCodecContext);
-		#endif
-
-			// Close audio
-			if (audioEnabled)
-			{
-			#if LIBAVCODEC_VERSION_MAJOR >= 61
-				avcodec_free_context(&audioCodecContext);
-			#else
-				avcodec_close(audioCodecContext);
-			#endif
-
-				for (MovieSound* snd : movieSounds)
-					delete snd;
-				movieSounds.clear();
-			}
-
-			// Close the output file.
-			if (avio_close(outContext->pb) < 0)
-				throw "avio_close failed";
-
-			// Free the stream
-			avformat_free_context(outContext);
-
-			deleteArrayAndReset(videoFrameData);
-
+			CleanupMovieEncoder();
 			return 0;
 		}
 		catch (const char* err)
 		{
+			CleanupMovieEncoder();
 			log({ err });
 			WARNING(err);
 			return -1;

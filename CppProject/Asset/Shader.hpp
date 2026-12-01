@@ -36,6 +36,7 @@ namespace CppProject
 		// Loads the vertex & fragment shader from filesystem or memory.
 		void Load(BoolType useCache = true);
 		void LoadCode(QString vsCode, QString fsCode, BoolType useCache);
+		void LoadCodeVulkan(QString vsCode, QString fsCode, BoolType useCache);
 		void LoadCodeCommon(QString& code);
 
 		// Returns whether the shader is successfully loaded.
@@ -138,6 +139,8 @@ namespace CppProject
 		QOpenGLShaderProgram* program = nullptr;
 		GLuint glSsboId, glSsboBlockIndex;
 	#endif
+		void* vkVertModule = nullptr;
+		void* vkFragModule = nullptr;
 
 		// Whether batching is supported for objects (requires Direct3D 11/OpenGL 4.3+)
 		BoolType useBatching = false;

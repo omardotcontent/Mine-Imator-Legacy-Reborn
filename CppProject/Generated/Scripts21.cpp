@@ -98,7 +98,7 @@ namespace CppProject
 					extern IntType g_bench_mirror_preset;
 					self->shape_type = g_bench_mirror_preset == 2 ? e_shape_type_CUBE : (g_bench_mirror_preset == 3 ? e_shape_type_SPHERE : e_shape_type_SURFACE);
 				}
-				else if (bt == IntType(992) && self->shape_type != e_shape_type_SURFACE && self->shape_type != e_shape_type_CUBE)
+				else if (bt == IntType(992) && (self->shape_type < 0 || self->shape_type >= e_shape_type_amount))
 					self->shape_type = e_shape_type_SURFACE;
 				temp_update_shape(ScopeAny(self));
 			}
@@ -170,7 +170,7 @@ namespace CppProject
 			sVar(window_busy) = /*""*/ STR(0);
 		ani = ease(func, sVar(bench_show_ani));
 		sVar(content_x) = ObjType(obj_bench_settings, sInt(bench_settings))->posx - (IntType(8) - (IntType(8) * ani));
-		sVar(content_y) = ObjType(obj_bench_settings, sInt(bench_settings))->posy;
+		sVar(content_y) = min({ (RealType)ObjType(obj_bench_settings, sInt(bench_settings))->posy, max({ RealType(8), sReal(window_height) - (RealType)ObjType(obj_bench_settings, sInt(bench_settings))->height - RealType(8) }) });
 		sVar(content_width) = IntType(534);
 		sVar(content_height) = ObjType(obj_bench_settings, sInt(bench_settings))->height;
 		sBool(content_mouseon) = !sBool(popup_mouseon);
@@ -295,9 +295,9 @@ namespace CppProject
 					else
 						if (ObjType(obj_bench_settings, sInt(bench_settings))->type == e_tl_type_AUDIO)
 						{
-							draw_sprite(ID_spr_bench_example, IntType(2), (IntType)(sVar(dx)), (IntType)(sVar(dy)));
-							sVar(dy) += IntType(144) + IntType(8);
 							const BoolType spatial = ObjType(obj_bench_settings, sInt(bench_settings))->audio_spatial;
+							draw_sprite(ID_spr_bench_example, spatial ? IntType(6) : IntType(2), (IntType)(sVar(dx)), (IntType)(sVar(dy)));
+							sVar(dy) += IntType(144) + IntType(8);
 							tab_control_togglebutton(self);
 							togglebutton_add(self, { StringType("benchaudiostandard"), null_, IntType(0), !spatial, IntType(3014) });
 							togglebutton_add(self, { StringType("benchaudiodirectional"), null_, IntType(1), spatial, IntType(3014) });
@@ -319,7 +319,10 @@ namespace CppProject
 		}
 		else
 		{
-			preview_draw(self, ObjType(obj_bench_settings, sInt(bench_settings))->preview, sVar(dx), sVar(dy), sVar(dw), IntType(144));
+			if (ObjType(obj_bench_settings, sInt(bench_settings))->type == IntType(990))
+				draw_sprite(ID_spr_bench_example, IntType(7), (IntType)(sVar(dx)), (IntType)(sVar(dy)));
+			else
+				preview_draw(self, ObjType(obj_bench_settings, sInt(bench_settings))->preview, sVar(dx), sVar(dy), sVar(dw), IntType(144));
 			sVar(dy) += IntType(144) + IntType(8);
 			sBool(menu_bench) = true;
 			switch ((IntType)ObjType(obj_bench_settings, sInt(bench_settings))->type)
@@ -692,47 +695,58 @@ namespace CppProject
 					{
 						extern IntType g_bench_mirror_preset;
 						static const char* names[] = { "Wall / Plane (Surface)", "Floor / Ceiling (Horizontal)", "Reflective Cube", "Reflective Sphere" };
-						selected = g_bench_mirror_preset;
-						text = StringType(names[g_bench_mirror_preset]);
+						const IntType preset = std::clamp(g_bench_mirror_preset, IntType(0), IntType(3));
+						selected = preset;
+						text = StringType(names[preset]);
 						action = IntType(2939);
 					}
 					else if (video)
-						text = StringType(bench->shape_type == e_shape_type_CUBE ? "Monitor / TV (Cube)" : "Flat Screen (Surface)");
+					{
+						IntType vst = (IntType)bench->shape_type;
+						text = StringType(vst == e_shape_type_CUBE ? "Monitor / TV (Cube)"
+							: (vst == e_shape_type_CYLINDER ? "Cylinder Screen (Cylinder)"
+							: (vst == e_shape_type_SPHERE ? "Sphere (360 Dome)"
+							: (vst == e_shape_type_CONE ? "Cone"
+							: "Flat Screen (Surface)"))));
+					}
 					else
 						text = text_get({ /*"type"*/ STR(898) + DsList(global::tl_type_name_list).Value(e_tl_type_CUBE + bench->shape_type) });
 					draw_button_menu(self, { shapeMenu, e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), selected, text, action, false, null_, null_, /*""*/ STR(0), null_, null_, capwid });
 					sVar(dy) += IntType(32);
-					VarType tex;
-					text = text_get({ /*"listnone"*/ STR(880) });
-					tex = null_;
-					if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex > 0)
+					if (!mirror)
 					{
-						text = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, display_name);
-						if (idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, type) != e_tl_type_CAMERA)
-							tex = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, texture);
-					}
-					draw_button_menu(self, { /*"benchshapetex"*/ STR(895), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, text, ID_action_bench_shape_tex, false, tex, null_, /*""*/ STR(0), null_, null_, capwid });
-					sVar(dy) += (sReal(ui_large_height) + IntType(8));
-					if (sVar(project_render_material_maps) > 0)
-					{
+						VarType tex;
 						text = text_get({ /*"listnone"*/ STR(880) });
 						tex = null_;
-						if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material > 0)
+						if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex > 0)
 						{
-							text = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material, display_name);
-							tex = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material, texture);
+							text = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, display_name);
+							if (idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, type) != e_tl_type_CAMERA)
+								tex = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, texture);
 						}
-						draw_button_menu(self, { /*"benchshapetexmaterial"*/ STR(896), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material, text, ID_action_bench_shape_tex_material, false, tex, null_, /*""*/ STR(0), null_, null_, capwid });
+						draw_button_menu(self, { /*"benchshapetex"*/ STR(895), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex, text, ID_action_bench_shape_tex, false, tex, null_, /*""*/ STR(0), null_, null_, capwid });
 						sVar(dy) += (sReal(ui_large_height) + IntType(8));
-						text = text_get({ /*"listnone"*/ STR(880) });
-						tex = null_;
-						if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal > 0)
+						if (sVar(project_render_material_maps) > 0)
 						{
-							text = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal, display_name);
-							tex = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal, texture);
+							text = text_get({ /*"listnone"*/ STR(880) });
+							tex = null_;
+							if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material > 0)
+							{
+								text = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material, display_name);
+								tex = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material, texture);
+							}
+							draw_button_menu(self, { /*"benchshapetexmaterial"*/ STR(896), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_material, text, ID_action_bench_shape_tex_material, false, tex, null_, /*""*/ STR(0), null_, null_, capwid });
+							sVar(dy) += (sReal(ui_large_height) + IntType(8));
+							text = text_get({ /*"listnone"*/ STR(880) });
+							tex = null_;
+							if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal > 0)
+							{
+								text = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal, display_name);
+								tex = idVar(ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal, texture);
+							}
+							draw_button_menu(self, { /*"benchshapetexnormal"*/ STR(897), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal, text, ID_action_bench_shape_tex_normal, false, tex, null_, /*""*/ STR(0), null_, null_, capwid });
+							sVar(dy) += (sReal(ui_large_height) + IntType(8));
 						}
-						draw_button_menu(self, { /*"benchshapetexnormal"*/ STR(897), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), sReal(ui_large_height), ObjType(obj_bench_settings, sInt(bench_settings))->shape_tex_normal, text, ID_action_bench_shape_tex_normal, false, tex, null_, /*""*/ STR(0), null_, null_, capwid });
-						sVar(dy) += (sReal(ui_large_height) + IntType(8));
 					}
 					if (ObjType(obj_bench_settings, sInt(bench_settings))->shape_type == e_shape_type_CUBE || ObjType(obj_bench_settings, sInt(bench_settings))->shape_type == e_shape_type_CYLINDER || ObjType(obj_bench_settings, sInt(bench_settings))->shape_type == e_shape_type_CONE)
 					{

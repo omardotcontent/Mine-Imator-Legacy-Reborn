@@ -611,6 +611,9 @@ namespace CppProject
 			}
 			else
 			{
+				extern BoolType anim_layers_is_active_locked();
+				if (anim_layers_is_active_locked())
+					return;
 				IntType hobj = history_set(self, ID_action_tl_keyframes_create);
 				withOne (obj_history, hobj, global::_app->id)
 				{
@@ -620,7 +623,7 @@ namespace CppProject
 				
 				withAll (obj_timeline, global::_app->id)
 				{
-					if (!(self->selected > 0) || (self->keyframe_current > 0 && ObjType(obj_keyframe, self->keyframe_current)->position == global::_app->timeline_marker))
+					if (!(self->selected > 0) || self->lock > 0 || (self->keyframe_current > 0 && ObjType(obj_keyframe, self->keyframe_current)->position == global::_app->timeline_marker))
 						continue;
 					IntType kf = tl_keyframe_add(ScopeAny(self), global::_app->timeline_marker);
 					ObjType(obj_history, hobj)->tl_create_save_id[ObjType(obj_history, hobj)->tl_create_amount] = self->save_id;
@@ -639,6 +642,9 @@ namespace CppProject
 	
 	void action_tl_keyframes_cut(ScopeAny self)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked() && !(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			return;
 		if (sReal(history_undo) > 0)
 		{
 			withOne (obj_history, global::history_data, self->id)
@@ -652,6 +658,17 @@ namespace CppProject
 		{
 			if (!(sReal(history_redo) > 0))
 			{
+				BoolType hasSelKf = false;
+				withAll (obj_keyframe, self->id)
+				{
+					if (self->selected > 0)
+					{
+						hasSelKf = true;
+						break;
+					}
+				}
+				if (!hasSelKf)
+					return;
 				withOne (obj_history, history_set(self, ID_action_tl_keyframes_cut), self->id)
 				{
 					history_save_keyframes(self);
@@ -702,6 +719,9 @@ namespace CppProject
 			}
 			else
 			{
+				extern BoolType anim_layers_is_active_locked();
+				if (anim_layers_is_active_locked())
+					return IntType(0);
 				if (!file_exists_lib(fn))
 					return IntType(0);
 				if (!(global::tl_edit > 0))
@@ -921,6 +941,7 @@ namespace CppProject
 	
 	void action_tl_keyframes_move_done(ScopeAny self)
 	{
+		QVector<IntType> movedKfs;
 		if (sReal(history_undo) > 0)
 		{
 			withOne (obj_history, global::history_data, self->id)
@@ -933,6 +954,7 @@ namespace CppProject
 						self->new_position = ObjType(obj_history, self.otherId)->kf_move_old_pos.Value(k);
 						if (self->position == self->new_position)
 							continue;
+						movedKfs.append(self->id);
 						IntType index = ds_list_find_index(idInt(self->timeline, keyframe_list), self->id);
 						ds_list_delete_value(idInt(self->timeline, keyframe_list), self->id);
 						for (IntType a = IntType(0); a < ObjType(obj_history, self.otherId)->kf_move_amount; a++)
@@ -957,6 +979,7 @@ namespace CppProject
 							self->new_position = ObjType(obj_history, self.otherId)->kf_move_new_pos.Value(k);
 							if (self->position == self->new_position)
 								continue;
+							movedKfs.append(self->id);
 							IntType index = ds_list_find_index(idInt(self->timeline, keyframe_list), self->id);
 							ds_list_delete_value(idInt(self->timeline, keyframe_list), self->id);
 							for (IntType a = IntType(0); a < ObjType(obj_history, self.otherId)->kf_move_amount; a++)
@@ -993,18 +1016,19 @@ namespace CppProject
 		
 		if (sReal(history_undo) > 0 || sReal(history_redo) > 0)
 		{
-			withAll (obj_keyframe, self->id)
+			for (IntType kfId : movedKfs)
 			{
-				if (!(self->selected > 0) || self->position == self->new_position)
+				if (!instance_exists(kfId))
 					continue;
-				withOne (Object, self->timeline, self->id)
+				withOne (obj_keyframe, kfId, self->id)
 				{
-					tl_keyframe_add(self, ObjType(obj_keyframe, self.otherId)->new_position, self.otherId);
-					sBool(update_matrix) = true;
+					withOne (Object, self->timeline, self->id)
+					{
+						tl_keyframe_add(self, ObjType(obj_keyframe, self.otherId)->new_position, self.otherId);
+						sBool(update_matrix) = true;
+					}
 				}
-				
 			}
-			
 		}
 		tl_update_length();
 	}

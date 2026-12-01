@@ -1,5 +1,6 @@
 #include "Sprite.hpp"
 
+#include "Render/Displacement.hpp"
 #include "Render/Texture.hpp"
 #include "Render/TexturePage.hpp"
 #include "Shader.hpp"
@@ -35,8 +36,10 @@ namespace CppProject
 		int width = 0;
 		int height = 0;
 		double timeBase = 1.0 / 30.0;
+		double startTimeSec = 0.0;
 		double fps = 30.0;
 		double durationSec = 0.0;
+		int64_t nbFrames = 0;
 		double currentSec = -1.0;
 		double lastRequestedSec = -1.0;
 
@@ -85,6 +88,8 @@ namespace CppProject
 				return false;
 
 			timeBase = av_q2d(st->time_base);
+			startTimeSec = (st->start_time != AV_NOPTS_VALUE && timeBase > 0.0) ? (st->start_time * timeBase) : 0.0;
+			nbFrames = st->nb_frames;
 			if (st->avg_frame_rate.den > 0 && st->avg_frame_rate.num > 0)
 				fps = av_q2d(st->avg_frame_rate);
 			else if (st->r_frame_rate.den > 0 && st->r_frame_rate.num > 0)
@@ -132,48 +137,91 @@ namespace CppProject
 			// Seek if going backwards or jumping more than 0.75s ahead
 			if (currentSec < 0.0 || targetSec < currentSec - 0.04 || targetSec > currentSec + 0.75)
 			{
-				int64_t seekTs = (timeBase > 0.0) ? (int64_t)(targetSec / timeBase) : 0;
+				int64_t seekTs = (timeBase > 0.0) ? (int64_t)((targetSec + startTimeSec) / timeBase) : 0;
 				av_seek_frame(fmtCtx, streamIndex, std::max<int64_t>(0, seekTs), AVSEEK_FLAG_BACKWARD);
 				avcodec_flush_buffers(codecCtx);
 				currentSec = -1.0;
 			}
 
 			bool gotFrame = false;
-			int safetyPackets = 0;
-			while (safetyPackets++ < 180)
+			bool flushed = false;
+			bool looped = false;
+			bool hasPendingPkt = false;
+			int videoOps = 0;
+			int totalReads = 0;
+			while (videoOps < 2000 && totalReads++ < 8000)
 			{
 				int ret = avcodec_receive_frame(codecCtx, frame);
 				if (ret == 0)
 				{
 					int64_t pts = (frame->best_effort_timestamp != AV_NOPTS_VALUE) ? frame->best_effort_timestamp : frame->pts;
-					double ptsSec = (pts != AV_NOPTS_VALUE && timeBase > 0.0) ? (pts * timeBase) : (currentSec < 0.0 ? 0.0 : currentSec + frameStep);
+					double ptsSec = (pts != AV_NOPTS_VALUE && timeBase > 0.0) ? std::max(0.0, pts * timeBase - startTimeSec) : (currentSec < 0.0 ? 0.0 : currentSec + frameStep);
 					currentSec = ptsSec;
 					av_frame_unref(lastFrame);
 					av_frame_move_ref(lastFrame, frame);
 					gotFrame = true;
+					videoOps++;
 					if (ptsSec >= targetSec - frameStep * 0.5)
 						break;
 				}
-				else
+				else if (ret == AVERROR(EAGAIN))
 				{
-					if (av_read_frame(fmtCtx, pkt) < 0)
+					if (!hasPendingPkt)
 					{
-						// EOF: loop back to start if we didn't get a frame yet
-						if (!gotFrame)
+						if (av_read_frame(fmtCtx, pkt) < 0)
 						{
-							av_seek_frame(fmtCtx, streamIndex, 0, AVSEEK_FLAG_BACKWARD);
-							avcodec_flush_buffers(codecCtx);
-							if (av_read_frame(fmtCtx, pkt) < 0)
-								break;
-						}
-						else
+							if (!flushed)
+							{
+								flushed = true;
+								avcodec_send_packet(codecCtx, nullptr);
+								continue;
+							}
+							// EOF after flush: loop back to start if we didn't get a frame yet
+							if (!gotFrame && !looped)
+							{
+								looped = true;
+								flushed = false;
+								av_seek_frame(fmtCtx, streamIndex, 0, AVSEEK_FLAG_BACKWARD);
+								avcodec_flush_buffers(codecCtx);
+								continue;
+							}
 							break;
+						}
+						if (pkt->stream_index != streamIndex)
+						{
+							av_packet_unref(pkt);
+							continue;
+						}
+						hasPendingPkt = true;
 					}
-					if (pkt->stream_index == streamIndex)
-						avcodec_send_packet(codecCtx, pkt);
+
+					int sendRet = avcodec_send_packet(codecCtx, pkt);
+					if (sendRet == AVERROR(EAGAIN))
+						continue;
+					videoOps++;
+					hasPendingPkt = false;
 					av_packet_unref(pkt);
 				}
+				else // AVERROR_EOF or fatal decoder error
+				{
+					if (hasPendingPkt)
+					{
+						hasPendingPkt = false;
+						av_packet_unref(pkt);
+					}
+					if (!gotFrame && !looped)
+					{
+						looped = true;
+						flushed = false;
+						av_seek_frame(fmtCtx, streamIndex, 0, AVSEEK_FLAG_BACKWARD);
+						avcodec_flush_buffers(codecCtx);
+						continue;
+					}
+					break;
+				}
 			}
+			if (hasPendingPkt)
+				av_packet_unref(pkt);
 
 			if (gotFrame && lastFrame->data[0] != nullptr && lastFrame->width > 0 && lastFrame->height > 0 && lastFrame->format != AV_PIX_FMT_NONE)
 			{
@@ -220,6 +268,112 @@ namespace CppProject
 			
 			frames.append(new Frame(copy, false));
 		}
+	}
+
+	static QImage DecodeTgaFromBytes(const QByteArray& raw)
+	{
+		if (raw.size() < 18)
+			return {};
+		const unsigned char* b = reinterpret_cast<const unsigned char*>(raw.constData());
+		int idLen = b[0];
+		int cmapType = b[1];
+		int imgType = b[2];
+		int cmapLen = b[5] | (b[6] << 8);
+		int cmapEntryBits = b[7];
+		int w = b[12] | (b[13] << 8);
+		int h = b[14] | (b[15] << 8);
+		int bpp = b[16];
+		int desc = b[17];
+		if (w <= 0 || h <= 0 || w > 16384 || h > 16384 || cmapType > 1)
+			return {};
+		if ((imgType != 2 && imgType != 3 && imgType != 10 && imgType != 11) ||
+			(bpp != 8 && bpp != 24 && bpp != 32))
+			return {};
+
+		int bytesPerPx = bpp / 8;
+		int cmapBytes = (cmapType != 0) ? (cmapLen * ((cmapEntryBits + 7) / 8)) : 0;
+		int pos = 18 + idLen + cmapBytes;
+		if (pos >= raw.size())
+			return {};
+
+		QImage img(w, h, QImage::Format_RGBA8888);
+		const bool topOrigin = (desc & 0x20) != 0;
+		const size_t totalPx = (size_t)w * (size_t)h;
+		QVector<unsigned char> pxBuf((int)totalPx * 4, 255);
+
+		auto writePx = [&](size_t idx, unsigned char r, unsigned char g, unsigned char bb, unsigned char a) {
+			size_t off = idx * 4;
+			pxBuf[(int)off + 0] = r;
+			pxBuf[(int)off + 1] = g;
+			pxBuf[(int)off + 2] = bb;
+			pxBuf[(int)off + 3] = a;
+		};
+		auto readPx = [&](int& curPos, unsigned char& r, unsigned char& g, unsigned char& bb, unsigned char& a) -> bool {
+			if (curPos + bytesPerPx > raw.size())
+				return false;
+			if (bytesPerPx == 1)
+			{
+				r = g = bb = b[curPos];
+				a = 255;
+			}
+			else if (bytesPerPx == 3)
+			{
+				bb = b[curPos + 0]; g = b[curPos + 1]; r = b[curPos + 2]; a = 255;
+			}
+			else
+			{
+				bb = b[curPos + 0]; g = b[curPos + 1]; r = b[curPos + 2]; a = b[curPos + 3];
+			}
+			curPos += bytesPerPx;
+			return true;
+		};
+
+		size_t pxWritten = 0;
+		if (imgType == 2 || imgType == 3)
+		{
+			for (; pxWritten < totalPx; pxWritten++)
+			{
+				unsigned char r = 255, g = 255, bb = 255, a = 255;
+				if (!readPx(pos, r, g, bb, a))
+					break;
+				writePx(pxWritten, r, g, bb, a);
+			}
+		}
+		else
+		{
+			while (pxWritten < totalPx && pos < raw.size())
+			{
+				unsigned char hdr = b[pos++];
+				int count = (hdr & 0x7F) + 1;
+				if (hdr & 0x80)
+				{
+					unsigned char r = 255, g = 255, bb = 255, a = 255;
+					if (!readPx(pos, r, g, bb, a))
+						break;
+					for (int k = 0; k < count && pxWritten < totalPx; k++, pxWritten++)
+						writePx(pxWritten, r, g, bb, a);
+				}
+				else
+				{
+					for (int k = 0; k < count && pxWritten < totalPx; k++, pxWritten++)
+					{
+						unsigned char r = 255, g = 255, bb = 255, a = 255;
+						if (!readPx(pos, r, g, bb, a))
+							break;
+						writePx(pxWritten, r, g, bb, a);
+					}
+				}
+			}
+		}
+		if (pxWritten < totalPx / 2)
+			return {};
+
+		for (int y = 0; y < h; y++)
+		{
+			int dstY = topOrigin ? y : (h - 1 - y);
+			std::memcpy(img.scanLine(dstY), pxBuf.constData() + (size_t)y * (size_t)w * 4, (size_t)w * 4);
+		}
+		return img;
 	}
 
 	QImage LoadImageFromDataQuiet(const QByteArray& rawBytes)
@@ -276,7 +430,10 @@ namespace CppProject
 					return decoded;
 			}
 		}
-		return QImage::fromData(rawBytes);
+		QImage decoded = QImage::fromData(rawBytes);
+		if (!decoded.isNull())
+			return decoded;
+		return DecodeTgaFromBytes(rawBytes);
 	}
 
 	QImage LoadImageQuiet(const QString& path)
@@ -326,7 +483,7 @@ namespace CppProject
 		if (isVideoExt)
 		{
 			VideoSpriteStream* stream = new VideoSpriteStream();
-			if (stream->Open(qfn, image) && (ext != "gif" || stream->durationSec > 0.05))
+			if (stream->Open(qfn, image) && (ext != "gif" || stream->durationSec > 0.05 || stream->nbFrames > 1))
 			{
 				useTexturePage = false;
 				g_videoSprites[this] = stream;
@@ -371,6 +528,7 @@ namespace CppProject
 
 	Sprite::~Sprite()
 	{
+		DisplacementOnSpriteDestroyed(id);
 		allSprites.removeOne(this);
 		if (g_videoSprites.contains(this))
 		{

@@ -305,7 +305,7 @@ namespace CppProject
 				StringType fn = /*""*/ STR(0);
 				if (res == e_option_BROWSE)
 				{
-					StringType fn = file_dialog_open_image();
+					fn = file_dialog_open_image();
 					if (!file_exists_lib(fn))
 						return IntType(0);
 					res = new_res(self, fn, e_res_type_TEXTURE);
@@ -334,7 +334,7 @@ namespace CppProject
 				StringType fn = /*""*/ STR(0);
 				if (res == e_option_BROWSE)
 				{
-					StringType fn = file_dialog_open_image();
+					fn = file_dialog_open_image();
 					if (!file_exists_lib(fn))
 						return IntType(0);
 					res = new_res(self, fn, e_res_type_TEXTURE);
@@ -590,7 +590,10 @@ namespace CppProject
 			
 			case e_context_group_BEND:
 			{
-				action_tl_frame_bend_angle_xyz(self, idVec(idVar(global::tl_edit, model_part), bend_default_angle));
+				VecType bendDef = (idVar(global::tl_edit, model_part) != null_ && idInt(idVar(global::tl_edit, model_part), bend_part) != null_)
+					? idVec(idVar(global::tl_edit, model_part), bend_default_angle)
+					: vec3(IntType(0));
+				action_tl_frame_bend_angle_xyz(self, bendDef);
 				return;
 			}
 			

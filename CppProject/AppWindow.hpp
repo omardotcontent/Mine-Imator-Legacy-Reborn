@@ -12,6 +12,8 @@ namespace CppProject
 {
 	struct GLWidget;
 	struct FrameBuffer;
+	struct KeyChecker;
+	struct VulkanSwapchain;
 
 	// An application window
 	struct AppWindow : QMainWindow
@@ -38,13 +40,16 @@ namespace CppProject
 		void dragMoveEvent(QDragMoveEvent* event) override;
 		void dropEvent(QDropEvent* event) override;
 
-		// Mouse events
+		// Mouse & keyboard fallback events
 		void mousePressEvent(QMouseEvent* event) override;
 		void mouseReleaseEvent(QMouseEvent* event) override;
 		void mouseMoveEvent(QMouseEvent* event) override;
 		void wheelEvent(QWheelEvent* event) override;
+		void keyPressEvent(QKeyEvent* event) override;
+		void keyReleaseEvent(QKeyEvent* event) override;
 
 		bool closing = false;
+		bool forceClose = false;
 		IntType id = 0;
 		QSize newSize = { 0, 0 };
 	#if API_D3D11
@@ -55,11 +60,20 @@ namespace CppProject
 	#else
 		GLWidget* glWidget = nullptr;
 	#endif
+		QWidget* vkWidget = nullptr;
+		Surface* vkSurface = nullptr;
+		VulkanSwapchain* vkSwapchain = nullptr;
+		KeyChecker* keyChecker = nullptr;
 
 		QHash<IntType, BoolType> mouseDown;
 		int mouseWheel = 0;
 		QPoint mousePos, mouseLastPos, mouseLockPos, mouseLockWinPos;
-		BoolType mouseLocked = false, mouseUnlock = true;
+		BoolType mouseLocked = false, mouseUnlock = false;
+		BoolType waylandPointerLocked = false;
+		BoolType waylandVirtualWrap = false;
+		double waylandVirtualX = 0.0, waylandVirtualY = 0.0;
+		double waylandFrameDeltaX = 0.0, waylandFrameDeltaY = 0.0;
+		double waylandRemX = 0.0, waylandRemY = 0.0;
 		QPoint warpTarget;
 		BoolType ignoreNextWarpJump = false;
 

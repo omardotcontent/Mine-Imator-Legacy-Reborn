@@ -8,6 +8,8 @@
 
 #include "Scripts.hpp"
 #include "Asset/Shader.hpp"
+#include "Render/RendererBackend.hpp"
+#include "Render/VulkanContext.hpp"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -725,11 +727,17 @@ namespace CppProject
 			}
 		}
 
+		uintptr_t cur_ctx = 0;
+		if (VK_ACTIVE)
+			cur_ctx = VulkanContext::GetDeviceHandle();
+		else
+		{
 #if API_D3D11
-		uintptr_t cur_ctx = (uintptr_t)GFX->d3dDevice;
+			cur_ctx = (uintptr_t)GFX->d3dDevice;
 #else
-		uintptr_t cur_ctx = (uintptr_t)GFX->glContext;
+			cur_ctx = (uintptr_t)GFX->glContext;
 #endif
+		}
 		if (cur_ctx != g_render_shadow_cache_ctx)
 		{
 			render_invalidate_shadow_cache();

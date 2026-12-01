@@ -7,6 +7,8 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/ExternalRig.hpp"
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 
@@ -81,6 +83,7 @@ namespace CppProject
 			global::shader_texture_filter_linear = false;
 			render_set_uniform_color(/*"uBlendColor"*/ STR(2075), sVar(background_fog_color_final), IntType(1));
 			render_set_texture(sInt(background_fog_texture));
+			gpu_set_texrepeat(false);
 			RealType fogscalemath = (((RealType)sVar(background_fog_height) / 1000.0) + (((RealType)sVar(background_fog_height) / 1000.0) * max({ sReal(background_sunrise_alpha), sReal(background_sunset_alpha) })));
 			RealType fogscalexy = fogscalemath < IntType(1) ? dis : dis / fogscalemath;
 			RealType fogscalez = fogscalemath > IntType(1) ? dis : dis * fogscalemath;
@@ -441,6 +444,8 @@ namespace CppProject
 			{
 				case e_tl_type_BODYPART:
 				{
+					if (ext_rig_render_bone_tl(self->id))
+						break;
 					if (sVar(model_part) == null_ || sVar(render_res_diffuse) == null_)
 						break;
 					render_world_model_part(self, sVar(model_part), sVar(render_res_diffuse), idInt(sVar(temp), model_texture_name_map), sInt(model_shape_vbuffer_map), idInt(sVar(temp), model_color_map), idInt(sVar(temp), model_shape_hide_list), idInt(sVar(temp), model_shape_texture_name_map), self->id);
@@ -494,7 +499,8 @@ namespace CppProject
 							res = idVar(sVar(temp), model);
 						extern void tl_ext_set_active_mesh_tl(IntType tlId);
 						tl_ext_set_active_mesh_tl(self->id);
-						render_world_block_map(idInt(idVar(sVar(temp), model), model_block_map), res);
+						if (!ext_rig_render_root_tl(self->id, idInt(idVar(sVar(temp), model), model_block_map), res))
+							render_world_block_map(idInt(idVar(sVar(temp), model), model_block_map), res);
 						tl_ext_set_active_mesh_tl(null_);
 					}
 					break;
@@ -610,6 +616,8 @@ namespace CppProject
 		render_set_uniform_color(/*"uMixColor"*/ STR(2273), global::shader_uniform_mix_color, global::shader_uniform_mix_percent);
 		render_set_uniform_vec2(/*"uTextureOffset"*/ STR(2074), IntType(0), IntType(0));
 		render_set_uniform_int(StringType("uIsPlanarMirror"), IntType(0));
+		extern void tl_ext_reset_pbr_render_state();
+		tl_ext_reset_pbr_render_state();
 		render_set_uniform_int(/*"uMaterialFormat"*/ STR(2857), e_material_FORMAT_NONE);
 		global::shader_uniform_emissive = IntType(0);
 		global::shader_uniform_roughness = 0.5;
@@ -763,14 +771,25 @@ namespace CppProject
 	
 	void res_event_destroy(ScopeAny self)
 	{
-		if (sInt(model_texture) != null_)
-			texture_free(sInt(model_texture));
+		QSet<IntType> freedTextures;
+		auto freeTexOnce = [&](const VarType& texVar) {
+			if (texVar.IsUndefined() || texVar == null_)
+				return;
+			IntType texId = texVar.ToInt();
+			if (texId > 0 && !freedTextures.contains(texId))
+			{
+				freedTextures.insert(texId);
+				texture_free(texId);
+			}
+		};
+
+		freeTexOnce(sInt(model_texture));
 		if (sInt(model_texture_map) != null_)
 		{
 			VarType key = ds_map_find_first(sInt(model_texture_map));
 			while (!is_undefined(key))
 			{
-				texture_free(DsMap(sInt(model_texture_map)).Value(key));
+				freeTexOnce(DsMap(sInt(model_texture_map)).Value(key));
 				key = ds_map_find_next(sInt(model_texture_map), key);
 			}
 			
@@ -781,7 +800,7 @@ namespace CppProject
 			VarType key = ds_map_find_first(sInt(model_texture_material_map));
 			while (!is_undefined(key))
 			{
-				texture_free(DsMap(sInt(model_texture_material_map)).Value(key));
+				freeTexOnce(DsMap(sInt(model_texture_material_map)).Value(key));
 				key = ds_map_find_next(sInt(model_texture_material_map), key);
 			}
 			
@@ -792,7 +811,7 @@ namespace CppProject
 			VarType key = ds_map_find_first(sInt(model_tex_normal_map));
 			while (!is_undefined(key))
 			{
-				texture_free(DsMap(sInt(model_tex_normal_map)).Value(key));
+				freeTexOnce(DsMap(sInt(model_tex_normal_map)).Value(key));
 				key = ds_map_find_next(sInt(model_tex_normal_map), key);
 			}
 			
@@ -847,9 +866,9 @@ namespace CppProject
 		if (sInt(colormap_dry_foliage_texture) != null_)
 			texture_free(sInt(colormap_dry_foliage_texture));
 		if (sArr(particles_texture).Value(IntType(0)) != null_)
-			texture_free(sArr(particles_texture).Value(IntType(0)));
+			freeTexOnce(sArr(particles_texture).Value(IntType(0)));
 		if (sArr(particles_texture).Value(IntType(1)) != null_)
-			texture_free(sArr(particles_texture).Value(IntType(1)));
+			freeTexOnce(sArr(particles_texture).Value(IntType(1)));
 		if (sVar(sun_texture) != null_)
 			texture_free(sVar(sun_texture));
 		for (IntType i = IntType(0); i < IntType(8); i++)
@@ -881,6 +900,8 @@ namespace CppProject
 			
 			ds_list_destroy(sInt(scenery_tl_list));
 		}
+		extern void ext_mesh_free_res(IntType resId);
+		ext_mesh_free_res(self->id);
 		if (sInt(model_block_map) != null_)
 		{
 			extern void ext_mesh_free_meta(IntType modelMapId);

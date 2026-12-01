@@ -147,8 +147,9 @@ namespace CppProject
 				while (readPos < maxPos)
 				{
 					uint8_t b = (uint8_t)buffer->data[readPos++];
-					val |= (IntType)(b & 0x7F) << shift;
-					if ((b & 0x80) == 0)
+					if (shift < 32)
+						val |= (IntType)(b & 0x7F) << shift;
+					if ((b & 0x80) == 0 || shift >= 32)
 						break;
 					shift += 7;
 				}
@@ -188,11 +189,14 @@ namespace CppProject
 					else if (self->sch_blockdata_ints) // Big endian indices
 					{
 						IntType off = blockDataArray + (bufferPos << 2); // array + pos * 4
-						uint8_t b1 = buffer->data[off];
-						uint8_t b2 = buffer->data[off + 1];
-						uint8_t b3 = buffer->data[off + 2];
-						uint8_t b4 = buffer->data[off + 3];
-						paletteIndex = (b1 << 24) + (b2 << 16) + (b3 << 8) + b4;
+						if (off >= 0 && off + 3 < (IntType)buffer->data.Size())
+						{
+							uint8_t b1 = buffer->data[off];
+							uint8_t b2 = buffer->data[off + 1];
+							uint8_t b3 = buffer->data[off + 2];
+							uint8_t b4 = buffer->data[off + 3];
+							paletteIndex = (b1 << 24) + (b2 << 16) + (b3 << 8) + b4;
+						}
 					}
 					else if (bufferPos >= 0 && bufferPos < (IntType)varintIndices.size())
 						paletteIndex = varintIndices[bufferPos];
@@ -208,12 +212,16 @@ namespace CppProject
 				else
 				{
 					// Get block from legacy id+data
-					uint8_t legacyId = buffer->data[legacyBlockArray + bufferPos];
-					if (legacyId > 0 && global::legacy_block_set[legacyId])
+					if (legacyBlockArray + bufferPos >= 0 && legacyBlockArray + bufferPos < (IntType)buffer->data.Size())
 					{
-						uint8_t legacyData = buffer->data[legacyDataArray + bufferPos] % 16;
-						block = ObjTypeOpt(obj_block, global::legacy_block_obj[legacyId][legacyData]);
-						state.stateId = global::legacy_block_state_id[legacyId][legacyData].ToInt();
+						uint8_t legacyId = buffer->data[legacyBlockArray + bufferPos];
+						if (legacyId > 0 && global::legacy_block_set[legacyId])
+						{
+							uint8_t legacyData = (legacyDataArray + bufferPos >= 0 && legacyDataArray + bufferPos < (IntType)buffer->data.Size())
+								? ((uint8_t)buffer->data[legacyDataArray + bufferPos] % 16) : 0;
+							block = ObjTypeOpt(obj_block, global::legacy_block_obj[legacyId][legacyData]);
+							state.stateId = global::legacy_block_state_id[legacyId][legacyData].ToInt();
+						}
 					}
 				}
 
@@ -239,6 +247,8 @@ namespace CppProject
 	{
 		IntType numTimelines = 0;
 		Buffer* buffer = FindBuffer(global::buffer_current);
+		if (!buffer)
+			return;
 
 		debug_timer_start();
 
@@ -246,6 +256,8 @@ namespace CppProject
 		self->build_size_y = buffer_read_short_be(); // Derp
 		self->build_size_x = buffer_read_short_be();
 		self->build_size_z = buffer_read_short_be();
+		if (self->build_size_x <= 0 || self->build_size_y <= 0 || self->build_size_z <= 0)
+			return;
 		IntType blockData = buffer->pos;
 
 		builder_start(self);
@@ -271,12 +283,15 @@ namespace CppProject
 
 				// Get block from legacy id+data
 				IntType off = blockData + bufferPos * 2;
-				uint8_t legacyId = CAST_BITS(uint8_t, buffer->data[off]);
-				uint8_t legacyData = CAST_BITS(uint8_t, buffer->data[off + 1]) & 15;
-				if (legacyId > 0)
+				if (off >= 0 && off + 1 < (IntType)buffer->data.Size())
 				{
-					block = ObjTypeOpt(obj_block, global::legacy_block_obj[legacyId][legacyData]);
-					state.stateId = global::legacy_block_state_id[legacyId][legacyData].ToInt();
+					uint8_t legacyId = CAST_BITS(uint8_t, buffer->data[off]);
+					uint8_t legacyData = CAST_BITS(uint8_t, buffer->data[off + 1]) & 15;
+					if (legacyId > 0 && global::legacy_block_set[legacyId])
+					{
+						block = ObjTypeOpt(obj_block, global::legacy_block_obj[legacyId][legacyData]);
+						state.stateId = global::legacy_block_state_id[legacyId][legacyData].ToInt();
+					}
 				}
 
 				if (block)
@@ -631,13 +646,16 @@ namespace CppProject
 			QFile outFile(outName);
 			QFile tempFile(tempName);
 			AddPerms(tempFile);
-			Gzip::Compress(data, tempName);
-			AddPerms(outFile);
-			outFile.remove();
-			tempFile.copy(outName);
+			if (Gzip::Compress(data, tempName))
+			{
+				AddPerms(outFile);
+				outFile.remove();
+				tempFile.copy(outName);
+			}
 			tempFile.remove();
 			tmr.Print("Compress block mesh cache");
 		});
+		QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
 		thread->start();
 	}
 
@@ -648,22 +666,25 @@ namespace CppProject
 	#endif
 		Timer tmr;
 		QByteArray data;
-		Gzip::Decompress(filename, data);
+		if (!Gzip::Decompress(filename, data))
+			return false;
 		tmr.Print("Unzip block mesh cache");
 		tmr.Reset();
 		QDataStream in(&data, QIODevice::ReadOnly);
 
 		// Check format
-		uchar format;
+		uchar format = 0;
 		in >> format;
-		if (format != BLOCK_MESH_CACHE_FORMAT)
+		if (in.status() != QDataStream::Ok || format != BLOCK_MESH_CACHE_FORMAT)
 			return false;
 
 		// Load size
-		qint64 sizeX, sizeY, sizeZ;
+		qint64 sizeX = 0, sizeY = 0, sizeZ = 0;
 		in >> sizeX;
 		in >> sizeY;
 		in >> sizeZ;
+		if (in.status() != QDataStream::Ok || sizeX < 0 || sizeY < 0 || sizeZ < 0)
+			return false;
 		self->scenery_size = { (RealType)sizeX, (RealType)sizeY, (RealType)sizeZ };
 
 		// Load vertex buffers
@@ -673,6 +694,8 @@ namespace CppProject
 			vertex_delete_buffer(self->block_vbuffer[d][vb]);
 			self->block_vbuffer[d][vb] = (new VertexBuffer(in))->id;
 		}
+		if (in.status() != QDataStream::Ok)
+			return false;
 
 		tmr.Print("Read block mesh cache");
 		return true;

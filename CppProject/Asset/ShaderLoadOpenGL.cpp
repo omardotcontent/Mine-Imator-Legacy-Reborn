@@ -4,12 +4,18 @@
 
 #include "Shader.hpp"
 #include "Render/GraphicsApiHandler.hpp"
+#include "Render/RendererBackend.hpp"
 #include "Render/Vertex.hpp"
 
 namespace CppProject
 {
 	void Shader::LoadCode(QString vsCode, QString fsCode, BoolType useCache)
 	{
+		if (VK_ACTIVE)
+		{
+			LoadCodeVulkan(vsCode, fsCode, useCache);
+			return;
+		}
 		// Batching requires SSBO (GL 4.3+ only)
 		if (!gl43Supported)
 			useBatching = false;
@@ -208,7 +214,9 @@ namespace CppProject
 			return;
 		}
 
-		// Find uniform locations
+		// Find uniform locations (preserve any previously active GL program on this context)
+		GLint prevProgram = 0;
+		GFX->glGetIntegerv(GL_CURRENT_PROGRAM, &prevProgram);
 		if (program->bind())
 		{
 			for (IntType i = 0; i < numUniforms; i++)
@@ -229,6 +237,8 @@ namespace CppProject
 		{
 			WARNING("Linking " + name + " shader failed\n\t" + program->log());
 			deleteAndReset(program);
+			if (prevProgram > 0)
+				GFX->glUseProgram((GLuint)prevProgram);
 			return;
 		}
 
@@ -277,6 +287,8 @@ namespace CppProject
 		}
 
 		program->release();
+		if (prevProgram > 0)
+			GFX->glUseProgram((GLuint)prevProgram);
 	}
 }
 #endif

@@ -156,6 +156,16 @@ namespace CppProject
 			draw_togglebutton(self, /*"resourcesmaterialformat"*/ STR(3874), sVar(dx), sVar(dy));
 			tab_next(self);
 		}
+		extern BoolType ext_mesh_res_is_external(IntType resId);
+		extern void action_ext_mesh_find_textures_folder(ScopeAny self, IntType resId);
+		if (ext_mesh_res_is_external(global::res_edit))
+		{
+			tab_control_button_label(self);
+			tip_set(self, text_get({ StringType("resourcesfindtexturesfoldertip") }), sVar(dx), sVar(dy), sVar(dw), IntType(32));
+			if (draw_button_label(self, StringType("resourcesfindtexturesfolder"), sVar(dx), sVar(dy), sVar(dw), icons_FOLDER, e_button_SECONDARY))
+				action_ext_mesh_find_textures_folder(self, global::res_edit);
+			tab_next(self);
+		}
 		if (idVar(global::res_edit, filename) != /*""*/ STR(0))
 		{
 			IntType wid = text_max_width({ /*"resourcesfilenameopen"*/ STR(3875) }) + IntType(20);
@@ -447,6 +457,27 @@ namespace CppProject
 			tab_control_switch(self);
 			draw_switch(self, /*"settingsshowfpshud"*/ STR(3937), sVar(dx), sVar(dy), sVar(setting_show_fps_hud), ID_action_setting_show_fps_hud, /*"settingsshowfpshudtip"*/ STR(3938));
 			tab_next(self);
+			{
+				extern IntType renderer_backend_get_preferred();
+				extern StringType renderer_backend_get_status_text();
+				IntType prefBackend = renderer_backend_get_preferred();
+				tab_control_togglebutton(self);
+				togglebutton_add(self, { StringType("settingsgraphicsbackendopengl"), null_, IntType(0), prefBackend == IntType(0), IntType(3058) });
+			#ifdef OS_WINDOWS
+				togglebutton_add(self, { StringType("settingsgraphicsbackenddx11"), null_, IntType(1), prefBackend == IntType(1), IntType(3058) });
+			#endif
+				togglebutton_add(self, { StringType("settingsgraphicsbackendvulkan"), null_, IntType(2), prefBackend == IntType(2), IntType(3058) });
+				draw_togglebutton(self, StringType("settingsgraphicsbackend"), sVar(dx), sVar(dy), true, true);
+				tab_next(self);
+
+				draw_set_font(sInt(font_caption));
+				StringType statusWrapped = string_wrap(renderer_backend_get_status_text(), (sVar(dw) - IntType(32)) + IntType(4));
+				sVar(dy) -= 8.0;
+				tab_control(self, IntType(24) + string_count(/*"\n"*/ STR(73), statusWrapped) * IntType(14));
+				draw_image({ ID_spr_icons, icons_INFO, sVar(dx) + IntType(12), sVar(dy) + (sReal(tab_control_h) / 2.0), IntType(1), IntType(1), ObjType(obj_theme, sInt(setting_theme))->toast_color.Value(e_toast_INFO), IntType(1) });
+				draw_label(self, { statusWrapped, sVar(dx) + IntType(32), sVar(dy) + (sReal(tab_control_h) / 2.0), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_caption) });
+				tab_next(self);
+			}
 			tab_collapse_end(self);
 		}
 		tab_control_switch(self);

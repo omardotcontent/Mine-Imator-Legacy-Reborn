@@ -55,7 +55,7 @@ namespace CppProject
 
 	StringType chr(IntType code)
 	{
-		return QString(QChar((char)code));
+		return QString(QChar((ushort)code));
 	}
 
 	RealType clamp(RealType value, RealType val1, RealType val2)
@@ -155,7 +155,8 @@ namespace CppProject
 			AddPerms(file);
 			if (!file.open(QIODevice::WriteOnly))
 			{
-				WARNING("Could not open targe file "+ targetFile + " for writing.");
+				WARNING("Could not open target file " + targetFile + " for writing.");
+				App->HttpResponse(request);
 				return;
 			}
 			file.write(request.data->readAll());
@@ -241,6 +242,8 @@ namespace CppProject
 
 	IntType ord(StringType ch)
 	{
+		if (ch.IsEmpty())
+			return 0;
 		return ch.At(0).unicode();
 	}
 

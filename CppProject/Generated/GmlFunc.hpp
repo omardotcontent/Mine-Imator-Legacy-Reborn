@@ -229,7 +229,7 @@ namespace CppProject
 	void buffer_get_surface(IntType, IntType, IntType);
 	IntType buffer_load(StringType);
 	VarType buffer_peek(IntType, IntType, IntType);
-	void buffer_poke(IntType, IntType, VarType, IntType);
+	void buffer_poke(IntType, IntType, VarType, VarType);
 	VarType buffer_read(IntType, IntType);
 	void buffer_resize(IntType, IntType);
 	void buffer_save(IntType, StringType);
@@ -386,6 +386,7 @@ namespace CppProject
 	void game_end();
 	void gc_collect();
 	void gc_target_frame_time(IntType);
+	StringType get_existing_directory(StringType, StringType);
 	StringType get_open_filename_ext(StringType, StringType, StringType, StringType);
 	StringType get_save_filename_ext(StringType, StringType, StringType, StringType);
 	void gml_pragma(VarArgs args = VarArgs());

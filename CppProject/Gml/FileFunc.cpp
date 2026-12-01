@@ -168,15 +168,17 @@ namespace CppProject
 
 		QStringList list;
 		QStringList strSplit = str.Split('|');
-		for (IntType i = 0; i < strSplit.size(); i += 2)
+		for (IntType i = 0; i + 1 < strSplit.size(); i += 2)
 		{
 			QString name = strSplit.at(i);
 			QString filter = strSplit.at(i + 1);
 			filter.replace(";", " ");
 
 			IntType parIndex = name.indexOf("(");
-			if (parIndex >= 0)
+			if (parIndex > 0)
 				name = name.left(parIndex - 1);
+			else if (parIndex == 0)
+				name = "";
 
 			list.append(name + " (" + filter + ")");
 		}
@@ -192,7 +194,7 @@ namespace CppProject
 		fd.setNameFilters(GetFilenameFilterList(filter));
 		if (file != "")
 		{
-			if (!file.Contains("/") && !dir.IsEmpty())
+			if (!file.Contains("/") && !file.Contains("\\") && !dir.IsEmpty())
 				file = dir + "/" + file;
 			fd.selectFile(file);
 		}
@@ -217,7 +219,7 @@ namespace CppProject
 		fd.setNameFilters(GetFilenameFilterList(filter));
 		if (file != "")
 		{
-			if (!file.Contains("/") && !dir.IsEmpty())
+			if (!file.Contains("/") && !file.Contains("\\") && !dir.IsEmpty())
 				file = dir + "/" + file;
 			fd.selectFile(file);
 		}
@@ -233,6 +235,25 @@ namespace CppProject
 		return "";
 	}
 
+	StringType get_existing_directory(StringType dir, StringType caption)
+	{
+		QFileDialog fd;
+		fd.setModal(true);
+		fd.setAcceptMode(QFileDialog::AcceptOpen);
+		fd.setFileMode(QFileDialog::Directory);
+		fd.setOption(QFileDialog::ShowDirsOnly, true);
+		if (!dir.IsEmpty())
+			fd.setDirectory(dir);
+		fd.setWindowTitle(caption);
+		if (!App->ExecDialog(&fd))
+			return "";
+
+		QStringList files = fd.selectedFiles();
+		if (files.size() > 0)
+			return files[0];
+		return "";
+	}
+
 	StringType get_save_filename_ext(StringType filter, StringType file, StringType dir, StringType caption)
 	{
 		QFileDialog fd;
@@ -242,7 +263,7 @@ namespace CppProject
 		fd.setNameFilters(GetFilenameFilterList(filter));
 		if (file != "")
 		{
-			if (!file.Contains("/") && !dir.IsEmpty())
+			if (!file.Contains("/") && !file.Contains("\\") && !dir.IsEmpty())
 				file = dir + "/" + file;
 			fd.selectFile(file);
 		}

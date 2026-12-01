@@ -187,8 +187,9 @@ namespace CppProject
 							self->timeline, self->id,
 							(self->value.Value(e_value_SOUND_END) > IntType(0) ? true : false),
 							clipDurSec, elapsedSec);
+						RealType sndPitch = max({ 0.01, (RealType)self->value.Value(e_value_SOUND_PITCH) });
 						audio_sound_pitch(self->sound_play_index, self->value.Value(e_value_SOUND_PITCH));
-						audio_sound_set_track_position(self->sound_play_index, (mod((self->value.Value(e_value_SOUND_START) + (global::_app->timeline_marker - self->position) / global::_app->project_tempo), ((idReal(self->value.Value(e_value_SOUND_OBJ), sound_samples) / self->value.Value(e_value_SOUND_PITCH)) / sample_rate_)) * self->value.Value(e_value_SOUND_PITCH)));
+						audio_sound_set_track_position(self->sound_play_index, (mod((self->value.Value(e_value_SOUND_START) + (global::_app->timeline_marker - self->position) / tempo), ((idReal(self->value.Value(e_value_SOUND_OBJ), sound_samples) / sndPitch) / sample_rate_)) * sndPitch));
 						audio_sound_gain(self->sound_play_index, self->value.Value(e_value_SOUND_VOLUME), 0.0);
 					}
 					
@@ -479,8 +480,6 @@ namespace CppProject
 	
 	void action_tl_search(ScopeAny self, VarType search)
 	{
-		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
-			history_set_var(self, ID_action_tl_search, sStr(timeline_search), search, true);
 		sStr(timeline_search) = search.Str();
 		tl_update_list(self);
 	}

@@ -111,11 +111,9 @@ namespace CppProject
 		}
 		else
 		{
-			IntType hobj, temp;
+			IntType hobj = null_, temp;
 			if (sReal(history_redo) > 0)
 				fn = ObjType(obj_history, global::history_data)->filename;
-			else
-				hobj = history_set(self, ID_action_res_model_load);
 			
 			IntType res = new_res(self, fn, e_res_type_MODEL);
 			ObjType(obj_resource, res)->loaded = !ObjType(obj_resource, res)->replaced;
@@ -127,6 +125,21 @@ namespace CppProject
 			else
 				withOne (obj_resource, res, self->id)
 					res_load(ScopeAny(self));
+
+			if (!(sReal(history_redo) > 0) && !ObjType(obj_resource, res)->replaced &&
+				ObjType(obj_resource, res)->model_block_map == null_ &&
+				ObjType(obj_resource, res)->model_file == null_ &&
+				ObjType(obj_resource, res)->model_shape_vbuffer_map == null_)
+			{
+				sortlist_remove(sInt(res_list), res);
+				withOne (obj_resource, res, self->id)
+					instance_destroy(ScopeAny(self));
+				project_reset_loaded(self);
+				return;
+			}
+
+			if (!(sReal(history_redo) > 0))
+				hobj = history_set(self, ID_action_res_model_load);
 			
 			
 			temp = (new obj_template)->id;
@@ -584,6 +597,7 @@ namespace CppProject
 	void action_setting_autosave(ScopeAny self, VarType val)
 	{
 		sVar(setting_autosave) = val;
+		project_reset_backup(self);
 	}
 	
 	void action_setting_backup(ScopeAny self, VarType copy)

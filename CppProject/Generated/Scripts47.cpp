@@ -142,6 +142,8 @@ namespace CppProject
 		render_free();
 		extern void tl_ext_reset_all();
 		tl_ext_reset_all();
+		extern void anim_layers_reset();
+		anim_layers_reset();
 		global::render_samples = -IntType(1);
 		ObjType(obj_preview, sInt(lib_preview))->update = true;
 		ObjType(obj_preview, sInt(res_preview))->update = true;
@@ -152,6 +154,11 @@ namespace CppProject
 		sVar(project_author) = /*""*/ STR(0);
 		sVar(project_description) = /*""*/ STR(0);
 		sVar(project_custom_thumbnail) = false;
+		if (sprite_exists(sInt(project_thumbnail_image)))
+		{
+			texture_free(sInt(project_thumbnail_image));
+			sInt(project_thumbnail_image) = null_;
+		}
 		sVar(project_video_width) = IntType(1280);
 		sVar(project_video_height) = IntType(720);
 		sVar(project_video_template) = find_videotemplate(sVar(project_video_width), sVar(project_video_height));
@@ -255,6 +262,8 @@ namespace CppProject
 		sVar(background_sky_clouds_size) = IntType(1536);
 		sVar(background_sky_clouds_thickness) = IntType(64);
 		sVar(background_sky_clouds_offset) = IntType(0);
+		extern void bg_sky_clouds_vol_reset_project();
+		bg_sky_clouds_vol_reset_project();
 		background_sky_update_clouds(self);
 		sVar(background_ground_show) = true;
 		sVar(background_ground_tex) = global::mc_res;
@@ -534,6 +543,10 @@ namespace CppProject
 			extern BoolType g_project_render_pbr_pom_enable;
 			extern RealType g_project_render_pbr_pom_depth;
 			extern IntType g_project_render_pbr_pom_samples;
+			extern IntType g_project_render_pbr_disp_mode;
+			extern IntType g_project_render_pbr_disp_res;
+			extern IntType g_project_render_pbr_disp_max_objects;
+			extern IntType g_project_render_pbr_disp_max_tris;
 			extern RealType g_project_render_pbr_emissive_strength;
 			extern RealType g_project_render_pbr_ao_strength;
 			g_project_render_mirror_bounces = IntType(2);
@@ -542,6 +555,10 @@ namespace CppProject
 			g_project_render_pbr_pom_enable = true;
 			g_project_render_pbr_pom_depth = 0.06;
 			g_project_render_pbr_pom_samples = IntType(12);
+			g_project_render_pbr_disp_mode = IntType(1);
+			g_project_render_pbr_disp_res = IntType(32);
+			g_project_render_pbr_disp_max_objects = IntType(64);
+			g_project_render_pbr_disp_max_tris = IntType(2000);
 			g_project_render_pbr_emissive_strength = 1.5;
 			g_project_render_pbr_ao_strength = 0.75;
 		}
@@ -627,6 +644,8 @@ namespace CppProject
 		json_save_var(/*"sky_clouds_size"*/ STR(2325), sVar(background_sky_clouds_size));
 		json_save_var(/*"sky_clouds_thickness"*/ STR(2323), sVar(background_sky_clouds_thickness));
 		json_save_var(/*"sky_clouds_offset"*/ STR(2327), sVar(background_sky_clouds_offset));
+		extern void bg_sky_clouds_vol_save_project();
+		bg_sky_clouds_vol_save_project();
 		json_save_var_bool(/*"ground_show"*/ STR(2328), sVar(background_ground_show));
 		json_save_var(/*"ground_name"*/ STR(2329), sVar(background_ground_name));
 		json_save_var(/*"ground_direction"*/ STR(2330), sVar(background_ground_direction));
@@ -921,6 +940,8 @@ namespace CppProject
 		json_save_var_nullable(/*"region_start"*/ STR(2538), sVar(timeline_region_start));
 		json_save_var_nullable(/*"region_end"*/ STR(2539), sVar(timeline_region_end));
 		json_save_var(/*"hide_color_tag"*/ STR(2540), sVar(timeline_hide_color_tag));
+		extern void anim_layers_save_project_json();
+		anim_layers_save_project_json();
 		json_save_object_done();
 		json_save_object_start({ /*"work_camera"*/ STR(2541) });
 		json_save_var_point3D(/*"focus"*/ STR(2542), sVar(cam_work_focus));
@@ -928,6 +949,8 @@ namespace CppProject
 		json_save_var(/*"angle_z"*/ STR(2544), sVar(cam_work_angle_z));
 		json_save_var(/*"roll"*/ STR(2545), sVar(cam_work_roll));
 		json_save_var(/*"zoom"*/ STR(2537), sVar(cam_work_zoom));
+		extern void tl_ext_save_work_bookmarks_json();
+		tl_ext_save_work_bookmarks_json();
 		json_save_object_done();
 		json_save_object_done();
 	}
@@ -1111,6 +1134,10 @@ namespace CppProject
 			extern BoolType g_project_render_pbr_pom_enable;
 			extern RealType g_project_render_pbr_pom_depth;
 			extern IntType g_project_render_pbr_pom_samples;
+			extern IntType g_project_render_pbr_disp_mode;
+			extern IntType g_project_render_pbr_disp_res;
+			extern IntType g_project_render_pbr_disp_max_objects;
+			extern IntType g_project_render_pbr_disp_max_tris;
 			extern RealType g_project_render_pbr_emissive_strength;
 			extern RealType g_project_render_pbr_ao_strength;
 			json_save_var(StringType("mirror_bounces"), g_project_render_mirror_bounces);
@@ -1119,6 +1146,10 @@ namespace CppProject
 			json_save_var_bool(StringType("pbr_pom_enable"), g_project_render_pbr_pom_enable);
 			json_save_var(StringType("pbr_pom_depth"), g_project_render_pbr_pom_depth);
 			json_save_var(StringType("pbr_pom_samples"), g_project_render_pbr_pom_samples);
+			json_save_var(StringType("pbr_disp_mode"), g_project_render_pbr_disp_mode);
+			json_save_var(StringType("pbr_disp_res"), g_project_render_pbr_disp_res);
+			json_save_var(StringType("pbr_disp_max_objects"), g_project_render_pbr_disp_max_objects);
+			json_save_var(StringType("pbr_disp_max_tris"), g_project_render_pbr_disp_max_tris);
 			json_save_var(StringType("pbr_emissive_strength"), g_project_render_pbr_emissive_strength);
 			json_save_var(StringType("pbr_ao_strength"), g_project_render_pbr_ao_strength);
 		}

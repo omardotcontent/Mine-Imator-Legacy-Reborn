@@ -7,4 +7,4 @@ Exec=/usr/local/bin/Mine-imator-Legacy-Reborn/Mine-imator
 Icon=mine-imator-legacy-reborn
 Terminal=false
 Categories=Graphics;3DGraphics;
-StartupWMClass=Mine-imator-Legacy-Reborn
+StartupWMClass=mine-imator-legacy-reborn

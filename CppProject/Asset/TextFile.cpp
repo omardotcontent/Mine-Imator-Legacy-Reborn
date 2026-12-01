@@ -11,8 +11,10 @@ namespace CppProject
 		if (read)
 		{
 			StringType text = stream->readAll();
-			lines = text.Split('\n');
-			lineWords = lines[0].split(" ");
+			text = text.Replaced("\r\n", "\n").Replaced("\r", "\n");
+			lines = text.QStr().isEmpty() ? QStringList() : text.Split('\n');
+			if (!lines.isEmpty())
+				lineWords = lines[0].split(" ");
 			currentLine = currentWord = 0;
 		}
 	}

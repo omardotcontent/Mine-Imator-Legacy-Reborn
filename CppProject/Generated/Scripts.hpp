@@ -4082,6 +4082,7 @@ namespace CppProject
 		VarType spawn_save_id;
 		VarType bench_timeline_save_id;
 		VarType bench_sound_save_id;
+		BoolType bench_sound_created = false;
 		IntType bench_save_obj;
 		BoolType open_editor;
 		ArrType value_default;

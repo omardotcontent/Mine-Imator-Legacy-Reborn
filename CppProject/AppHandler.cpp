@@ -8,19 +8,25 @@
 #include "Asset/Surface.hpp"
 #include "ErrorDialog.hpp"
 #include "Generated/Scripts.hpp"
+#include "Library/WaylandSupport.hpp"
 #include "Render/GLWidget.hpp"
+#include "Render/Displacement.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/PrimitiveRenderer.hpp"
+#include "Render/RendererBackend.hpp"
 #include "Render/TexturePage.hpp"
 #include "Render/VertexBufferRenderer.hpp"
+#include "Render/VulkanContext.hpp"
 
 #include <QDesktopWidget>
 #include <QEventLoop>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
 #include <QNetworkInterface>
 #include <QProgressDialog>
+#include <QScreen>
 #include <QStyle>
 #include <QTimer>
 #include <QStandardPaths>
@@ -53,6 +59,9 @@ namespace CppProject
 			// Disable DPI scaling
 			QCoreApplication::setAttribute(Qt::AA_DisableHighDpiScaling);
 
+			// Prefer native Wayland on Wayland Linux sessions (with automatic xcb fallback)
+			WaylandSupport::ConfigurePlatformEnv();
+
 			// Create graphics API handler
 			new GraphicsApiHandler;
 
@@ -62,9 +71,21 @@ namespace CppProject
 			QCoreApplication::setApplicationName(APP_STORAGE_NAME);
 			QApplication::setApplicationDisplayName(APP_DISPLAY_NAME);
 			QApplication::setDesktopFileName("mine-imator-legacy-reborn");
+			checkStartup = QCoreApplication::arguments().contains("--check-startup");
+			for (int ai = 1; ai < QCoreApplication::arguments().size(); ai++)
+			{
+				const QString arg = QCoreApplication::arguments().at(ai);
+				if (arg.startsWith("-"))
+					continue;
+				const QString ext = QFileInfo(arg).suffix().toLower();
+				if (QFileInfo::exists(arg) && (ext == "miproject" || ext == "mproj" || ext == "mani" || ext == "zip" || ext.startsWith("backup")))
+				{
+					pendingCliProject = arg;
+					break;
+				}
+			}
 		#if OS_WINDOWS
 			SetCurrentProcessExplicitAppUserModelID(L"OmarDotContent.MineImator.LegacyReborn");
-			checkStartup = QCoreApplication::arguments().contains("--check-startup");
 			prepareShaderCache = QCoreApplication::arguments().contains("--prepare-shader-cache");
 		#endif
 
@@ -99,9 +120,13 @@ namespace CppProject
 			DEBUG("Platform: Linux");
 		#endif
 			DEBUG("OS: " + os_get());
+			DEBUG("Qt platform: " + QGuiApplication::platformName());
 			DEBUG("working_directory: " + gmlGlobal::working_directory);
 			DEBUG("user_directory: " + user_directory_get());
-			DEBUG("DPI: " + NumStr(qApp->desktop()->logicalDpiX()));
+			renderer_backend_init_startup(user_directory_get());
+			QScreen* primaryScr = QGuiApplication::primaryScreen();
+			const int logicalDpi = primaryScr ? (int)std::llround(primaryScr->logicalDotsPerInchX()) : 96;
+			DEBUG("DPI: " + NumStr(logicalDpi));
 			omp_set_num_threads(std::min(omp_get_max_threads(), OPENMP_MAX_THREADS));
 			DEBUG("OpenMP max threads: " + NumStr(omp_get_max_threads()));
 
@@ -236,6 +261,20 @@ namespace CppProject
 				audioSupported = false;
 			}
 
+			// Initialize native Vulkan backend if selected (before creating windows)
+			if (renderer_backend_wants_vulkan())
+			{
+				if (VulkanContext::Init())
+				{
+					renderer_backend_set_active(e_gfx_VULKAN);
+					GFX->Init();
+				}
+				else
+				{
+					WARNING("Vulkan initialization failed; falling back to default graphics backend");
+				}
+			}
+
 			// Create main window
 			AddWindow();
 
@@ -264,6 +303,11 @@ namespace CppProject
 			alcDestroyContext(openALContext);
 			alcCloseDevice(openALDevice);
 		}
+
+		if (VK_ACTIVE)
+			VulkanContext::Shutdown();
+
+		WaylandSupport::Shutdown();
 	}
 
 	int AppHandler::Run()
@@ -273,7 +317,7 @@ namespace CppProject
 		return qApp->exec();
 	}
 
-	bool AppHandler::ShowGraphicsLoading()
+	bool AppHandler::ShowGraphicsLoading(const QString& detail)
 	{
 		if (!startingGraphics)
 			return false;
@@ -288,6 +332,11 @@ namespace CppProject
 			graphicsLoading->repaint();
 			QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 			DEBUG("Graphics loading screen shown after " + NumStr(GetMsec()) + " ms");
+		}
+		if (!detail.isEmpty())
+		{
+			graphicsLoading->setLabelText(tr("Preparing Mine-imator graphics…\n%1").arg(detail));
+			QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
 		}
 		return true;
 	}
@@ -334,17 +383,30 @@ namespace CppProject
 		if (!mainWindow)
 			mainWindow = win;
 
-		if (rect == QRect()) // Show minimized if no rect given
-			win->showMinimized();
-		
+		if (rect == QRect()) // Show minimized if no rect given (on Wayland, map normally so GL/Vulkan initializes)
+		{
+			if (WaylandSupport::IsWaylandSession())
+			{
+				win->resize(1280, 720);
+				win->ShowNormal();
+			}
+			else
+				win->showMinimized();
+		}
 		else if (from) // Show relative to a window
 		{
-			win->setGeometry(from->x() + rect.x(), from->y() + rect.y() + QApplication::style()->pixelMetric(QStyle::PM_TitleBarHeight) + 4, rect.width(), rect.height());
+			if (WaylandSupport::IsWaylandSession())
+				win->resize(rect.width(), rect.height());
+			else
+				win->setGeometry(from->x() + rect.x(), from->y() + rect.y() + QApplication::style()->pixelMetric(QStyle::PM_TitleBarHeight) + 4, rect.width(), rect.height());
 			win->ShowNormal();
 		}
 		else
 		{
-			win->setGeometry(rect);
+			if (WaylandSupport::IsWaylandSession())
+				win->resize(rect.width(), rect.height());
+			else
+				win->setGeometry(rect);
 			win->ShowNormal();
 		}
 
@@ -382,13 +444,42 @@ namespace CppProject
 			currentWindow = win;
 
 			// Set mouse to widget window
+			win->waylandFrameDeltaX = 0.0;
+			win->waylandFrameDeltaY = 0.0;
 			if (mouseWindow == win)
 			{
 				if (AppWin->mouseLocked)
 				{
-					QPoint winPos = AppWin->mouseLockWinPos + (AppWin->mousePos - AppWin->mouseLastPos) / scale;
-					gmlGlobal::mouse_x = winPos.x();
-					gmlGlobal::mouse_y = winPos.y();
+					double rawDx = 0.0, rawDy = 0.0;
+					if (AppWin->waylandPointerLocked && WaylandSupport::ConsumeRelativeDelta(rawDx, rawDy))
+					{
+						if (AppWin->waylandVirtualWrap)
+						{
+							AppWin->waylandVirtualX += rawDx;
+							AppWin->waylandVirtualY += rawDy;
+							gmlGlobal::mouse_x = (IntType)std::llround(AppWin->waylandVirtualX / scale);
+							gmlGlobal::mouse_y = (IntType)std::llround(AppWin->waylandVirtualY / scale);
+						}
+						else
+						{
+							double totalX = AppWin->waylandRemX + rawDx / scale;
+							double totalY = AppWin->waylandRemY + rawDy / scale;
+							IntType wholeX = (IntType)std::llround(totalX);
+							IntType wholeY = (IntType)std::llround(totalY);
+							AppWin->waylandRemX = totalX - (double)wholeX;
+							AppWin->waylandRemY = totalY - (double)wholeY;
+							AppWin->waylandFrameDeltaX = (double)wholeX * scale;
+							AppWin->waylandFrameDeltaY = (double)wholeY * scale;
+							gmlGlobal::mouse_x = AppWin->mouseLockWinPos.x() + wholeX;
+							gmlGlobal::mouse_y = AppWin->mouseLockWinPos.y() + wholeY;
+						}
+					}
+					else
+					{
+						QPoint winPos = AppWin->mouseLockWinPos + (AppWin->mousePos - AppWin->mouseLastPos) / scale;
+						gmlGlobal::mouse_x = winPos.x();
+						gmlGlobal::mouse_y = winPos.y();
+					}
 				}
 				else
 				{
@@ -419,6 +510,14 @@ namespace CppProject
 				}
 
 				app_event_step(global::_app->id);
+				if (!pendingCliProject.isEmpty() && global::_app && global::_app->window_state == "startup")
+				{
+					QString cliPath = pendingCliProject;
+					pendingCliProject.clear();
+					action_toolbar_open(ScopeAny(global::_app->id), { StringType(cliPath) });
+					if (global::_app->project_folder != "")
+						global::_app->window_state = "";
+				}
 				drewStartScreen = checkStartup && global::_app->window_state == "startup";
 				app_event_draw(global::_app->id);
 			}
@@ -434,7 +533,8 @@ namespace CppProject
 				GFX->shader->EndUse();
 				if (GFX->surface)
 					GFX->surface->EndUse();
-				mainWindow->closing = true;
+				stepTimer.stop();
+				mainWindow->forceClose = true;
 				mainWindow->close();
 				return;
 			}
@@ -445,8 +545,10 @@ namespace CppProject
 					qApp->exit(1);
 					return;
 				}
+				stepTimer.stop();
 				new ErrorDialog(ex);
 				qApp->exit(1);
+				return;
 			}
 
 			GFX->SubmitBatch();
@@ -457,19 +559,39 @@ namespace CppProject
 			win->mouseWheel = 0;
 			win->mouseLastPos = win->mousePos;
 			if (win->mouseUnlock)
+			{
 				win->mouseLocked = win->mouseUnlock = false;
+				if (win->waylandPointerLocked)
+				{
+					double hintX = std::clamp(win->waylandVirtualWrap ? win->waylandVirtualX : (double)win->mousePos.x(), 0.0, (double)std::max(0, win->width() - 1));
+					double hintY = std::clamp(win->waylandVirtualWrap ? win->waylandVirtualY : (double)win->mousePos.y(), 0.0, (double)std::max(0, win->height() - 1));
+					WaylandSupport::UnlockPointer(win, hintX, hintY);
+					win->mousePos = win->mouseLastPos = QPoint((int)std::llround(hintX), (int)std::llround(hintY));
+					win->waylandPointerLocked = false;
+					win->waylandVirtualWrap = false;
+					win->waylandFrameDeltaX = 0.0;
+					win->waylandFrameDeltaY = 0.0;
+					win->waylandRemX = 0.0;
+					win->waylandRemY = 0.0;
+				}
+			}
 
 			win->Present();
 			win->UpdateSize();
-			if (win == mainWindow && !loadingScreenPresented && global::_app && global::_app->window_state == "load_assets")
+			if (win == mainWindow && global::_app)
 			{
-				loadingScreenPresented = true;
-				graphicsLoading.reset();
-				DEBUG("Minecraft loading screen shown after " + NumStr(GetMsec()) + " ms");
+				if (!loadingScreenPresented && global::_app->window_state == "load_assets")
+				{
+					loadingScreenPresented = true;
+					DEBUG("Minecraft loading screen shown after " + NumStr(GetMsec()) + " ms");
+				}
+				if (graphicsLoading)
+					graphicsLoading.reset();
 			}
 		}
 
 		VB->EndFrame();
+		DisplacementEndFrame();
 		if (drewStartScreen)
 		{
 			DEBUG("Startup check passed");
@@ -610,7 +732,9 @@ namespace CppProject
 				{
 					IntType nvk = event->nativeVirtualKey();
 				#if defined(OS_UNIX)
-					// X11 KeySyms for lowercase letters 'a'..'z' (0x61..0x7A) -> uppercase GML ord('A'..'Z') (65..90)
+					if (nvk == 0 && qtKey > 0 && qtKey < 0x100)
+						nvk = qtKey;
+					// X11 / Wayland XKB KeySyms for lowercase letters 'a'..'z' (0x61..0x7A) -> uppercase GML ord('A'..'Z') (65..90)
 					if (nvk >= 0x61 && nvk <= 0x7A)
 						nvk -= 32;
 				#endif
@@ -727,5 +851,7 @@ namespace CppProject
 		}
 
 		app_event_http(ScopeAny(global::_app->id));
+		if (request.data)
+			request.data->deleteLater();
 	}
 }

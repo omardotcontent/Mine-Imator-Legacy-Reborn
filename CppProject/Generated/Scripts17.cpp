@@ -81,6 +81,42 @@ namespace CppProject
 	{
 		if (!window_mouse_get_permission())
 			return IntType(0);
+		if (QGuiApplication::platformName().contains(QStringLiteral("wayland"), Qt::CaseInsensitive))
+		{
+			extern BoolType wayland_engage_virtual_wrap();
+			if (!wayland_engage_virtual_wrap())
+				return IntType(0);
+			VarType setx = gmlGlobal::mouse_x;
+			VarType sety = gmlGlobal::mouse_y;
+			RealType size = IntType(8);
+			if ((gmlGlobal::mouse_x - (size / 2.0)) < xx)
+			{
+				setx = xx + w - size;
+				global::_app->mouse_wrap_x--;
+			}
+			if ((gmlGlobal::mouse_y - (size / 2.0)) < yy)
+			{
+				sety = yy + h - size;
+				global::_app->mouse_wrap_y--;
+			}
+			if (gmlGlobal::mouse_x > (xx + w - (size / 2.0)))
+			{
+				setx = xx + size;
+				global::_app->mouse_wrap_x++;
+			}
+			if (gmlGlobal::mouse_y > (yy + h - (size / 2.0)))
+			{
+				sety = yy + size;
+				global::_app->mouse_wrap_y++;
+			}
+			if (setx != gmlGlobal::mouse_x || sety != gmlGlobal::mouse_y)
+			{
+				window_mouse_set((IntType)(setx), (IntType)(sety));
+				global::_app->mouse_current_x = setx;
+				global::_app->mouse_current_y = sety;
+			}
+			return IntType(0);
+		}
 		VarType setx, sety;
 		RealType size;
 		setx = gmlGlobal::mouse_x;
@@ -689,6 +725,20 @@ namespace CppProject
 		collapse_register(/*"tl_glint"*/ STR(206));
 		collapse_register(StringType("ext_mesh_materials"));
 		DsMap(global::collapse_map)[StringType("ext_mesh_materials")] = true;
+		collapse_register(StringType("ext_rig"));
+		DsMap(global::collapse_map)[StringType("ext_rig")] = true;
+		collapse_register(StringType("ext_rig_morphs"));
+		DsMap(global::collapse_map)[StringType("ext_rig_morphs")] = true;
+		collapse_register(StringType("sky_clouds_vol_shape"));
+		DsMap(global::collapse_map)[StringType("sky_clouds_vol_shape")] = true;
+		collapse_register(StringType("sky_clouds_vol_noise"));
+		DsMap(global::collapse_map)[StringType("sky_clouds_vol_noise")] = true;
+		collapse_register(StringType("sky_clouds_vol_light"));
+		DsMap(global::collapse_map)[StringType("sky_clouds_vol_light")] = false;
+		collapse_register(StringType("sky_clouds_vol_quality"));
+		DsMap(global::collapse_map)[StringType("sky_clouds_vol_quality")] = false;
+		collapse_register(StringType("tl_pbr_override"));
+		DsMap(global::collapse_map)[StringType("tl_pbr_override")] = true;
 	}
 	
 	void action_lib_pc_type_color_mix_enabled(ScopeAny self, VarType enabled)

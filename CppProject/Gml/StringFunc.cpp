@@ -115,7 +115,10 @@ namespace CppProject
 
 	StringType string_replace(StringType str, StringType substr, StringType newstr)
 	{
-		return str.Replaced(str.IndexOf(substr), substr.GetLength(), newstr);
+		IntType idx = str.IndexOf(substr);
+		if (idx < 0)
+			return str;
+		return str.Replaced(idx, substr.GetLength(), newstr);
 	}
 
 	StringType string_upper(StringType str)

@@ -160,7 +160,7 @@ namespace CppProject
 		StringType fname = global::load_folder + "/" + res->filename;
 		IntType prec = sample_rate_ / sample_avg_per_sec;
 
-		if (res->sound_index)
+		if (res->sound_index > 0)
 			delete FindSound(res->sound_index);
 
 		res->sound_index = null_;
@@ -168,6 +168,7 @@ namespace CppProject
 
 		if (!file_exists_lib(fname))
 		{
+			error("errorloadaudio");
 			load_next(ScopeAny(global::_app->id));
 			return;
 		}
@@ -209,6 +210,7 @@ namespace CppProject
 			res->sound_min_sample.vec[s] = (RealType)minVal / sample_max;
 		}
 
+		snd->buffer.buffer().clear();
 		res->ready = true;
 		tl_update_length();
 		load_next(ScopeAny(global::_app->id));

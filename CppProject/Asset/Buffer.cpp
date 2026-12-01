@@ -1,6 +1,7 @@
 #include "Buffer.hpp"
 
 #include "Generated/GmlFunc.hpp"
+#include <QSaveFile>
 
 namespace CppProject
 {
@@ -18,12 +19,18 @@ namespace CppProject
 		this->align = align;
 	}
 
-	BoolType Buffer::WriteVar(int type, VarType var, IntType& pos)
+	BoolType Buffer::WriteVar(int type, VarType var, IntType& pos, BoolType useAlign)
 	{
-		if (pos % align != 0)
+		if (pos < 0)
+			return false;
+
+		if (useAlign && align > 1 && pos % align != 0)
 			pos = (std::ceil((RealType)pos / align)) * align;
 
 		IntType dataSize = GetDataSize(type);
+		if (dataSize <= 0)
+			return false;
+
 		if (pos > data.Size() - dataSize) // Not enough space
 		{
 			if (grow)
@@ -80,7 +87,7 @@ namespace CppProject
 			case buffer_f64:
 			{
 				CAST_BITS(double, data.data[pos]) = (double)var.ToReal();
-				pos += 4;
+				pos += 8;
 				break;
 			}
 		}
@@ -90,8 +97,11 @@ namespace CppProject
 	
 	VarType Buffer::ReadVar(int type, IntType& pos)
 	{
+		if (pos < 0)
+			return 0;
+
 		IntType dataSize = GetDataSize(type);
-		if (pos + dataSize > data.Size())
+		if (dataSize <= 0 || pos + dataSize > data.Size())
 			return 0;
 
 		switch (type)
@@ -151,12 +161,22 @@ namespace CppProject
 
 	void Buffer::Save(StringType filename)
 	{
-		QFile file(filename);
-		AddPerms(file);
-		if (file.open(QFile::WriteOnly))
-			file.write((char*)data.Data(), data.Size());
-		else
+		QSaveFile file(filename);
+		if (!file.open(QIODevice::WriteOnly))
+		{
 			WARNING("Could not save buffer to " + filename.QStr() + ": " + file.errorString());
+			return;
+		}
+		qint64 written = file.write((const char*)data.Data(), data.Size());
+		if (written != data.Size() || !file.commit())
+		{
+			WARNING("Could not commit buffer to " + filename.QStr() + ": " + file.errorString());
+			file.cancelWriting();
+			return;
+		}
+		QFile saved(filename);
+		if (saved.exists())
+			AddPerms(saved);
 	}
 
 	IntType Buffer::GetDataSize(int type)

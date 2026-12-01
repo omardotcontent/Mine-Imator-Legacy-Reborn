@@ -28,9 +28,10 @@ float volumeShadowOpacity(vec3 worldPos, vec3 lightDir, float lightDistance)
 		vec3 wind = uVolumeWind.xyz * medium.z;
 		const int shadowSteps = 8;
 		float stepLength = (end - start) / float(shadowSteps);
+		float jitter = 0.25 + 0.5 * hash31Vol(floor(worldPos * 8.0));
 		for (int stepIndex = 0; stepIndex < shadowSteps; ++stepIndex)
 		{
-			float t = start + stepLength * (float(stepIndex) + 0.5);
+			float t = start + stepLength * (float(stepIndex) + jitter);
 			vec3 localP = localOrigin + localDir * t;
 			vec3 noiseP = (worldPos + lightDir * t) * noiseScale + wind;
 			opticalDepth += volumeMediumDensity(localP, noiseP, shape.x, medium.x, edgeSoft, noiseSoft) * shape.w * stepLength;

@@ -118,15 +118,18 @@ namespace CppProject
 	void ds_list_insert(IntType id, IntType index, VarType value)
 	{
 		if (List* list = FindList(id))
-			list->vec.insert(std::min((IntType)list->vec.size(), index), { value, 0 });
+			list->vec.insert(std::clamp(index, (IntType)0, (IntType)list->vec.size()), { value, 0 });
 	}
 
 	IntType ds_list_mark_as_list(IntType id, IntType index)
 	{
 		if (List* list = FindList(id))
 		{
+			if (index < 0 || index >= (IntType)list->vec.size())
+				return -1;
+
 			// Set the dsType at the index, if value is a valid list id
-			const VarType& val = (*list)[index];
+			const VarType& val = list->vec[index].value;
 			if (!ds_exists(val, ds_type_list))
 				return -1;
 
@@ -141,8 +144,11 @@ namespace CppProject
 	{
 		if (List* list = FindList(id))
 		{
+			if (index < 0 || index >= (IntType)list->vec.size())
+				return -1;
+
 			// Set the dsType at the index, if value is a valid map id
-			const VarType& val = (*list)[index];
+			const VarType& val = list->vec[index].value;
 			if (!ds_exists(val, ds_type_map))
 				return -1;
 
@@ -194,8 +200,13 @@ namespace CppProject
 	BoolType ds_map_add(IntType id, VarType key, VarType value)
 	{
 		if (Map* map = FindMap(id))
+		{
 			if (!map->Contains(key))
+			{
 				map->Set(key, { value, 0 });
+				return true;
+			}
+		}
 
 		return false;
 	}

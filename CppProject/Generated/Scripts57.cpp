@@ -344,13 +344,14 @@ namespace CppProject
 		tab_control_menu(self);
 		draw_button_menu(self, { /*"exportmovievideosize"*/ STR(1579), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), sVar(project_video_template), text, ID_action_project_video_template });
 		tab_next(self);
-		BoolType badvideosize = (idStr(sInt(popup), format) == /*"mp4"*/ STR(58) || idStr(sInt(popup), format) == /*"mov"*/ STR(59)) && (mod(sVar(project_video_width), IntType(2)) == IntType(1) || mod(sVar(project_video_height), IntType(2)) == IntType(1));
+		BoolType isLossyVideo = (idStr(sInt(popup), format) == /*"mp4"*/ STR(58) || idStr(sInt(popup), format) == /*"mov"*/ STR(59) || idStr(sInt(popup), format) == StringType("webm"));
+		BoolType badvideosize = isLossyVideo && (mod(sVar(project_video_width), IntType(2)) == IntType(1) || mod(sVar(project_video_height), IntType(2)) == IntType(1));
 		if (sVar(project_video_template) == IntType(0))
 		{
-			textfield_group_add(self, { /*"exportmovievideosizecustomwidth"*/ STR(3171), sVar(project_video_width), IntType(1280), ID_action_project_video_width, X_, idInt(sInt(popup), tbx_video_size_custom_width), null_, IntType(1), (idStr(sInt(popup), format) == /*"mp4"*/ STR(58) || idStr(sInt(popup), format) == /*"mov"*/ STR(59)) ? IntType(2) : IntType(1), surface_get_max_size() });
-			textfield_group_add(self, { /*"exportmovievideosizecustomheight"*/ STR(3172), sVar(project_video_height), IntType(720), ID_action_project_video_height, X_, idInt(sInt(popup), tbx_video_size_custom_height), null_, IntType(1), (idStr(sInt(popup), format) == /*"mp4"*/ STR(58) || idStr(sInt(popup), format) == /*"mov"*/ STR(59)) ? IntType(2) : IntType(1), surface_get_max_size() });
+			textfield_group_add(self, { /*"exportmovievideosizecustomwidth"*/ STR(3171), sVar(project_video_width), IntType(1280), ID_action_project_video_width, X_, idInt(sInt(popup), tbx_video_size_custom_width), null_, IntType(1), isLossyVideo ? IntType(2) : IntType(1), surface_get_max_size() });
+			textfield_group_add(self, { /*"exportmovievideosizecustomheight"*/ STR(3172), sVar(project_video_height), IntType(720), ID_action_project_video_height, X_, idInt(sInt(popup), tbx_video_size_custom_height), null_, IntType(1), isLossyVideo ? IntType(2) : IntType(1), surface_get_max_size() });
 			tab_control_textfield_group(self);
-			draw_textfield_group(self, /*"exportmovievideosizecustom"*/ STR(3173), sVar(dx), sVar(dy), sVar(dw), IntType(1), (idStr(sInt(popup), format) == /*"mp4"*/ STR(58) || idStr(sInt(popup), format) == /*"mov"*/ STR(59)) ? IntType(2) : IntType(1), no_limit, (idStr(sInt(popup), format) == /*"mp4"*/ STR(58) || idStr(sInt(popup), format) == /*"mov"*/ STR(59)) ? IntType(2) : IntType(1));
+			draw_textfield_group(self, /*"exportmovievideosizecustom"*/ STR(3173), sVar(dx), sVar(dy), sVar(dw), IntType(1), isLossyVideo ? IntType(2) : IntType(1), no_limit, isLossyVideo ? IntType(2) : IntType(1));
 			tab_next(self);
 			if (badvideosize)
 				draw_tooltip_label(self, /*"exportmovievideosizecustomerror"*/ STR(3174), icons_WARNING_TRIANGLE, e_toast_NEGATIVE);
@@ -506,6 +507,11 @@ namespace CppProject
 						array_add(VarType::CreateRef(self->world_filter_array), DsList(filterlist).Value(i));
 			}
 			self->material_format = value_get_real(DsMap(map).Value(/*"material_format"*/ STR(2835)), self->material_format);
+			if (self->type == e_res_type_MODEL)
+			{
+				extern void ext_mesh_load_res_tex_dirs(IntType resId, VarType resMap);
+				ext_mesh_load_res_tex_dirs(self->id, map);
+			}
 			sortlist_add(global::_app->res_list, self->id);
 		}
 		
@@ -522,6 +528,9 @@ namespace CppProject
 		log({ /*"save_folder"*/ STR(838), global::save_folder });
 		log({ /*"load_folder"*/ STR(839), global::load_folder });
 		debug_timer_start();
+		extern void anim_layers_prepare_save();
+		extern void anim_layers_finish_save();
+		anim_layers_prepare_save();
 		project_save_start(fn, true);
 		project_save_project(self);
 		project_save_render(self);
@@ -529,6 +538,7 @@ namespace CppProject
 		project_save_objects(self);
 		project_save_markers(self);
 		project_save_done();
+		anim_layers_finish_save();
 		debug_timer_stop(/*"project_save"*/ STR(3185));
 		log({ /*"Project saved"*/ STR(3186) });
 		if (!string_contains(filename_ext(fn), /*"backup"*/ STR(132)))
@@ -1026,9 +1036,12 @@ namespace CppProject
 		
 		render_set_uniform(/*"uDiffuseBoost"*/ STR(3206), global::_app->background_sunlight_strength);
 		const BoolType volumetricClouds = SkyCloudsVolumetric();
-		const IntType cloudTexture = SkyCloudTexture();
+		const SkyCloudVolParams vol = SkyCloudVolEffective();
+		IntType cloudTexture = SkyCloudTexture();
+		if (volumetricClouds && vol.style == 1 && !sprite_exists(cloudTexture))
+			cloudTexture = idVar(global::mc_res, clouds_texture);
 		const BoolType cloudEnabled = global::_app->project_render_cloud_shadows > 0 && global::_app->background_sky_clouds_show > 0;
-		const BoolType cloudshow = cloudEnabled && sprite_exists(cloudTexture) && (!volumetricClouds || global::_app->background_sky_clouds_thickness > 0);
+		const BoolType cloudshow = cloudEnabled && (sprite_exists(cloudTexture) || (volumetricClouds && vol.style == 1)) && (!volumetricClouds || global::_app->background_sky_clouds_thickness > 0);
 		IntType cloudShadowMode = 0;
 		if (cloudshow)
 			cloudShadowMode = volumetricClouds ? 2 : 1;
@@ -1040,9 +1053,13 @@ namespace CppProject
 		render_set_uniform(/*"uCloudOffset"*/ STR(3211), SkyCloudOffset(cloudsize));
 		render_set_uniform(/*"uCloudHeight"*/ STR(3212), global::_app->background_sky_clouds_height);
 		render_set_uniform(StringType("uCloudThickness"), global::_app->background_sky_clouds_thickness);
+		if (volumetricClouds)
+			BindSkyCloudVolMediumUniforms(vol);
+		else
+			BindSkyCloudVolMediumUniforms(SkyCloudVolParams{});
 		const IntType cloudSampler = DsMap(sInt(sampler_map)).Value(/*"uCloudTexture"*/ STR(3213));
-		if (cloudshow)
-			BindSkyCloudTexture(cloudSampler, cloudTexture, !volumetricClouds);
+		if (cloudshow && sprite_exists(cloudTexture))
+			BindSkyCloudTexture(cloudSampler, cloudTexture, volumetricClouds ? vol.smooth_texture : true);
 		else
 			texture_set_stage(cloudSampler, surface_get_texture((IntType)(global::render_surface_sun_buffer)));
 		BoolType usecolsh = (global::_app->project_render_colored_shadows > 0 && surface_exists((IntType)(global::render_surface_sun_color)));

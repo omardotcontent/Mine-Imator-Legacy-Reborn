@@ -65,6 +65,17 @@ namespace CppProject
 		}
 		
 		seamlessloop = (global::_app->timeline_seamless_repeat > 0 && markerpos >= loopstart && markerpos < loopend);
+		if (!seamlessloop)
+		{
+			if (self->keyframe_current > 0 && self->keyframe_next > 0 && self->keyframe_current != self->keyframe_next)
+			{
+				kflength = (markerpos - ObjType(obj_keyframe, self->keyframe_current)->position);
+				kfprogress = (ObjType(obj_keyframe, self->keyframe_next)->position - ObjType(obj_keyframe, self->keyframe_current)->position);
+				if (kfprogress != IntType(0))
+					progress = kflength / kfprogress;
+			}
+			return progress;
+		}
 		IntType kflistsize;
 		RealType lastkf;
 		BoolType loopnext, loopprev;
@@ -72,7 +83,7 @@ namespace CppProject
 		lastkf = kflistsize - IntType(1);
 		loopnext = false;
 		loopprev = false;
-		if (self->keyframe_next == self->keyframe_current || ObjType(obj_keyframe, self->keyframe_next)->position > loopend)
+		if (self->keyframe_next == self->keyframe_current || (self->keyframe_next > 0 && ObjType(obj_keyframe, self->keyframe_next)->position > loopend))
 		{
 			for (IntType k = IntType(0); k < kflistsize; k++)
 			{
@@ -81,7 +92,7 @@ namespace CppProject
 					continue;
 				else
 				{
-					if (ObjType(obj_keyframe, kf)->position < ObjType(obj_keyframe, self->keyframe_next)->position)
+					if (!(self->keyframe_next > 0) || ObjType(obj_keyframe, kf)->position < ObjType(obj_keyframe, self->keyframe_next)->position)
 						self->keyframe_next = kf;
 				}
 				
@@ -172,7 +183,8 @@ namespace CppProject
 			sArr(value_type)[e_value_type_TRANSFORM_ROT] = true;
 		if (sVar(type) != e_tl_type_PARTICLE_SPAWNER && sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_TRANSFORM_SCA] = true;
-		if (sVar(type) == e_tl_type_BODYPART && sVar(model_part) != null_ && idInt(sVar(model_part), bend_part) != null_)
+		extern BoolType tl_ext_has_custom_bend_bone(IntType parentTl);
+		if ((sVar(type) == e_tl_type_BODYPART && sVar(model_part) != null_ && idInt(sVar(model_part), bend_part) != null_) || tl_ext_has_custom_bend_bone(self->id))
 			sArr(value_type)[e_value_type_TRANSFORM_BEND] = true;
 		if (sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_MATERIAL_COLOR] = true;
@@ -184,13 +196,15 @@ namespace CppProject
 			sArr(value_type)[e_value_type_SPOTLIGHT] = true;
 		if (sVar(type) == e_tl_type_CAMERA)
 			sArr(value_type)[e_value_type_CAMERA] = true;
-		if (sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT && sVar(type) != e_tl_type_FOLDER)
+		extern BoolType tl_ext_is_volume_obj(IntType tlId);
+		const BoolType isVol = tl_ext_is_volume_obj(self->id);
+		if (!isVol && sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT && sVar(type) != e_tl_type_FOLDER)
 			sArr(value_type)[e_value_type_MATERIAL_TEXTURE] = true;
 		if (sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_MATERIAL_COLOR] = true;
-		if (sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
+		if (!isVol && sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_MATERIAL_SURFACE] = true;
-		if (sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
+		if (!isVol && sVar(type) != e_tl_type_CAMERA && sVar(type) != e_tl_type_POINT_LIGHT && sVar(type) != e_tl_type_SPOT_LIGHT)
 			sArr(value_type)[e_value_type_MATERIAL_SUBSURFACE] = true;
 		if (sVar(type) == e_tl_type_TEXT)
 			sArr(value_type)[e_value_type_TEXT] = true;

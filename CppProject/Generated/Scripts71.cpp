@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/ExternalRig.hpp"
 
 namespace CppProject
 {
@@ -816,6 +817,19 @@ namespace CppProject
 								ds_list_add({ self->part_list, tl_new_part(self, part) });
 						}
 						tl_update_part_list(ScopeAny(self), idVar(self->temp, model_file), self->id);
+					}
+					else if (ext_rig_temp_has_rig(self->temp))
+					{
+						ext_rig_spawn_timeline_parts(ScopeAny(self), self->id, true);
+						if (!(global::_app->history_redo > 0) && !(global::_app->history_undo > 0))
+						{
+							auto rigPtr = ext_rig_get_model_for_temp(self->temp);
+							if (rigPtr && (rigPtr->format == "bbmodel" || rigPtr->format == "fbx") && !rigPtr->animations.isEmpty())
+							{
+								g_ext_rig_selected_anim[self->id] = IntType(0);
+								ext_rig_action_import_animation_for_tl(ScopeAny(self), self->id, IntType(0), IntType(1), false, false);
+							}
+						}
 					}
 					break;
 				}

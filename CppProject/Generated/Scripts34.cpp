@@ -1596,6 +1596,21 @@ namespace CppProject
 					menu_add_item({ IntType(1), text_get({ StringType("renderpbrformatlabpbr") }) });
 					menu_add_item({ IntType(2), text_get({ StringType("renderpbrformatseus") }) });
 				}
+				else if (name == StringType("renderpbrdispmode"))
+				{
+					menu_add_item({ IntType(0), text_get({ StringType("renderpbrdispmodeoff") }) });
+					menu_add_item({ IntType(1), text_get({ StringType("renderpbrdispmodevoxel") }) });
+					menu_add_item({ IntType(2), text_get({ StringType("renderpbrdispmodesmooth") }) });
+					menu_add_item({ IntType(3), text_get({ StringType("renderpbrdispmodepom") }) });
+				}
+				else if (name == StringType("tlextpbrdispmode"))
+				{
+					menu_add_item({ -IntType(1), StringType("Use render settings") });
+					menu_add_item({ IntType(0), text_get({ StringType("renderpbrdispmodeoff") }) });
+					menu_add_item({ IntType(1), text_get({ StringType("renderpbrdispmodevoxel") }) });
+					menu_add_item({ IntType(2), text_get({ StringType("renderpbrdispmodesmooth") }) });
+					menu_add_item({ IntType(3), text_get({ StringType("renderpbrdispmodepom") }) });
+				}
 				else if (name == StringType("tlextgobomode"))
 				{
 					menu_add_item({ IntType(0), StringType("None") });
@@ -1618,6 +1633,11 @@ namespace CppProject
 					menu_add_item({ IntType(1), StringType("50% (Balanced)") });
 					menu_add_item({ IntType(2), StringType("75% (High)") });
 					menu_add_item({ IntType(3), StringType("100% (Full)") });
+				}
+				else if (name == StringType("tlextmirrorcubemode"))
+				{
+					menu_add_item({ IntType(0), StringType("All 6 Faces") });
+					menu_add_item({ IntType(1), StringType("Single Face") });
 				}
 				else if (name == StringType("tlextvolumemode"))
 				{
@@ -1665,6 +1685,9 @@ namespace CppProject
 				{
 					menu_add_item({ e_shape_type_SURFACE, StringType("Flat Screen (Surface)") });
 					menu_add_item({ e_shape_type_CUBE, StringType("Monitor / TV (Cube)") });
+					menu_add_item({ e_shape_type_CYLINDER, StringType("Cylinder Screen (Cylinder)") });
+					menu_add_item({ e_shape_type_SPHERE, StringType("Sphere (360 Dome)") });
+					menu_add_item({ e_shape_type_CONE, StringType("Cone") });
 				}
 				else if (name == StringType("benchspotgobo"))
 				{
@@ -1680,6 +1703,21 @@ namespace CppProject
 				{
 					extern void tl_ext_populate_mat_slot_menu(ScopeAny self);
 					tl_ext_populate_mat_slot_menu(self);
+				}
+				else if (name == StringType("tlextrigselectanim"))
+				{
+					extern void tl_ext_populate_rig_anim_menu(ScopeAny self);
+					tl_ext_populate_rig_anim_menu(self);
+				}
+				else if (name == StringType("tlextrigmorphselect"))
+				{
+					extern void tl_ext_populate_rig_morph_menu(ScopeAny self);
+					tl_ext_populate_rig_morph_menu(self);
+				}
+				else if (name == StringType("tlextcustombendbone"))
+				{
+					extern void tl_ext_populate_custom_bend_bone_menu(ScopeAny self);
+					tl_ext_populate_custom_bend_bone_menu(self);
 				}
 				else if (name == StringType("tlextmatemissivemode"))
 				{

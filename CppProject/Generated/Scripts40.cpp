@@ -73,6 +73,8 @@ namespace CppProject
 			self->scale_link_drag = false;
 			self->scale_link_drag_val = IntType(0);
 			self->save_set_var = false;
+			extern void anim_layers_on_history_create(IntType histId);
+			anim_layers_on_history_create(self->id);
 			return self->id;
 		}
 		
@@ -189,7 +191,7 @@ namespace CppProject
 		newfn = sStr(project_folder) + /*"/"*/ STR(16) + filename_name(fn);
 		withAll (obj_resource, self->id)
 		{
-			if (ObjType(obj_resource, self->id)->type == type && self->filename == filename_name(fn))
+			if (ObjType(obj_resource, self->id)->type == type && filename_name(self->filename) == filename_name(fn))
 			{
 				res = self->id;
 				break;

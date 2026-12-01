@@ -24,6 +24,13 @@ namespace CppProject
 			IntType offset = dst.size();
 			dst.resize(dst.size() + bufferSize);
 			int bytesRead = gzread(gzIn, dst.data() + offset, bufferSize);
+			if (bytesRead < 0)
+			{
+				WARNING("Could not decompress file " + filename + ": gzread failed");
+				dst.clear();
+				gzclose(gzIn);
+				return false;
+			}
 			if (bytesRead < bufferSize)
 			{
 				dst.resize(offset + bytesRead);
@@ -36,14 +43,6 @@ namespace CppProject
 
 	BoolType Gzip::Decompress(const QString& src, const QString& dst)
 	{
-		QFile file(dst);
-		AddPerms(file);
-		if (!file.open(QFile::WriteOnly))
-		{
-			WARNING("Could not decompress file " + src + ": " + file.errorString());
-			return false;
-		}
-
 	#if OS_WINDOWS
 		gzFile gzIn = gzopen_w(src.toStdWString().c_str(), "rb8");
 	#else
@@ -51,14 +50,41 @@ namespace CppProject
 	#endif
 		if (!gzIn)
 		{
-			WARNING("gzopen failed");
+			WARNING("gzopen failed for " + src);
 			return false;
 		}
+
+		QFile file(dst);
+		AddPerms(file);
+		if (!file.open(QFile::WriteOnly))
+		{
+			WARNING("Could not decompress file " + src + ": " + file.errorString());
+			gzclose(gzIn);
+			return false;
+		}
+
 		char buf[1024];
-		while (int len = gzread(gzIn, buf, sizeof(buf)))
-			file.write(buf, len);
+		int len = 0;
+		bool ok = true;
+		while ((len = gzread(gzIn, buf, sizeof(buf))) > 0)
+		{
+			if (file.write(buf, len) != len)
+			{
+				ok = false;
+				break;
+			}
+		}
+		if (len < 0)
+			ok = false;
 
 		gzclose(gzIn);
+		file.close();
+		if (!ok)
+		{
+			WARNING("Could not decompress file " + src);
+			file.remove();
+			return false;
+		}
 		return true;
 	}
 

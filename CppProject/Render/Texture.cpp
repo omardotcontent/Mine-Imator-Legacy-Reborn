@@ -1,6 +1,8 @@
 #include "Texture.hpp"
 
 #include "GraphicsApiHandler.hpp"
+#include "RendererBackend.hpp"
+#include "VulkanContext.hpp"
 
 namespace CppProject
 {
@@ -12,6 +14,11 @@ namespace CppProject
 
 	Texture::Texture(const QImage& img)
 	{
+		if (VK_ACTIVE)
+		{
+			vkTexId = VulkanContext::CreateTexture(img);
+			return;
+		}
 		if (!img.width() || !img.height())
 			return;
 
@@ -61,6 +68,16 @@ namespace CppProject
 
 	Texture::~Texture()
 	{
+		if (VK_ACTIVE)
+		{
+			if (vkTexId)
+			{
+				VulkanContext::DestroyTexture(vkTexId);
+				hasMipMaps.remove(vkTexId);
+				vkTexId = 0;
+			}
+			return;
+		}
 		if (d3dSRVId)
 		{
 			d3dIdSRVMap.remove(d3dSRVId);
@@ -73,6 +90,15 @@ namespace CppProject
 
 	IntType Texture::GetId()
 	{
+		if (VK_ACTIVE)
+		{
+			if (vkTexId && GFX->mipMap && !hasMipMaps.contains(vkTexId))
+			{
+				VulkanContext::GenerateMipmaps(vkTexId);
+				hasMipMaps[vkTexId] = true;
+			}
+			return vkTexId;
+		}
 		// Generate mipmaps if needed
 		if (d3dSRVId && GFX->mipMap && !hasMipMaps.contains(d3dSRVId))
 		{
@@ -84,6 +110,12 @@ namespace CppProject
 #else
 	Texture::Texture(const QImage& img)
 	{
+		if (VK_ACTIVE)
+		{
+			vkTexId = VulkanContext::CreateTexture(img);
+			return;
+		}
+
 		// Flip incoming data vertically
 		IntType rowSize = img.width() * 4;
 		GLubyte* data = new GLubyte[rowSize * img.height()];
@@ -101,6 +133,17 @@ namespace CppProject
 
 	Texture::~Texture()
 	{
+		if (VK_ACTIVE)
+		{
+			if (vkTexId)
+			{
+				VulkanContext::DestroyTexture(vkTexId);
+				hasMipMaps.remove(vkTexId);
+				vkTexId = 0;
+			}
+			return;
+		}
+
 		GFX->glDeleteTextures(1, &glTexId);
 		GL_CHECK_ERROR();
 
@@ -109,6 +152,16 @@ namespace CppProject
 
 	IntType Texture::GetId()
 	{
+		if (VK_ACTIVE)
+		{
+			if (vkTexId && GFX->mipMap && !hasMipMaps.contains(vkTexId))
+			{
+				VulkanContext::GenerateMipmaps(vkTexId);
+				hasMipMaps[vkTexId] = true;
+			}
+			return vkTexId;
+		}
+
 		// Generate mipmaps if needed
 		if (GFX->mipMap && !hasMipMaps.contains(glTexId))
 		{

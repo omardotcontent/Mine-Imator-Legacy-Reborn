@@ -24,6 +24,7 @@ namespace CppProject
 	#else
 		GLuint glTexId = 0;
 	#endif
+		IntType vkTexId = 0;
 
 		static QHash<IntType, BoolType> hasMipMaps;
 	};

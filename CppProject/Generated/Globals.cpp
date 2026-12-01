@@ -505,6 +505,10 @@ namespace CppProject
 	BoolType g_project_render_pbr_pom_enable = true;
 	RealType g_project_render_pbr_pom_depth = 0.06;
 	IntType g_project_render_pbr_pom_samples = IntType(12);
+	IntType g_project_render_pbr_disp_mode = IntType(1);
+	IntType g_project_render_pbr_disp_res = IntType(32);
+	IntType g_project_render_pbr_disp_max_objects = IntType(64);
+	IntType g_project_render_pbr_disp_max_tris = IntType(2000);
 	RealType g_project_render_pbr_emissive_strength = 1.5;
 	RealType g_project_render_pbr_ao_strength = 0.75;
 
@@ -522,6 +526,7 @@ namespace CppProject
 	BoolType g_setting_view_guide_crosshair = false;
 	BoolType g_setting_view_guide_safe_area = false;
 	BoolType g_setting_onion_skinning = false;
+	IntType g_setting_rot_space = IntType(0); // 0 = Local, 1 = World
 	BoolType g_setting_gizmo_lights = true;
 	BoolType g_setting_gizmo_camera = true;
 	BoolType g_setting_gizmo_environment = true;
@@ -529,6 +534,7 @@ namespace CppProject
 	BoolType g_setting_gizmo_audio = true;
 	BoolType g_setting_gizmo_folder = true;
 	BoolType g_setting_gizmo_bones = true;
+	BoolType g_setting_gizmo_custom_bones = true;
 	BoolType g_setting_gizmo_mirror = true;
 	BoolType g_setting_gizmo_volume = true;
 	BoolType g_setting_gizmo_hdr_light = true;

@@ -545,7 +545,7 @@ namespace CppProject
 			action_lib_scenery_load(self, fn);
 			return true;
 		}
-		if (ext == StringType(".obj") || ext == StringType(".gltf") || ext == StringType(".glb") || ext == StringType(".bbmodel"))
+		if (ext == StringType(".obj") || ext == StringType(".gltf") || ext == StringType(".glb") || ext == StringType(".bbmodel") || ext == StringType(".fbx"))
 		{
 			log({ /*"Opening model"*/ STR(822), fn });
 			action_res_model_load(self, fn);

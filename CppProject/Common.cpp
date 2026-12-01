@@ -1,9 +1,13 @@
 #include "Common.hpp"
+#include <QMutex>
+#include <QMutexLocker>
 
 namespace CppProject
 {
 	void Printer::Line(QString text)
 	{
+		static QMutex logMutex;
+		QMutexLocker lock(&logMutex);
 	#if OS_WINDOWS
 	#if RELEASE_MODE
 		QString logFile = QCoreApplication::applicationDirPath() + "/Data/log.txt";

@@ -260,7 +260,7 @@ namespace CppProject
 			sVar(dy) += IntType(72);
 			RealType listheight;
 			if (sStr(recent_display_mode) == /*"list"*/ STR(1216))
-				listheight = IntType(28) + min({ sReal(window_height) - sVar(dy), (min({ ds_list_size(sInt(recent_list)), IntType(8) }) * IntType(44)) });
+				listheight = min({ sReal(window_height) - sVar(dy), IntType(28) + (min({ ds_list_size(sInt(recent_list)), IntType(8) }) * IntType(44)) });
 			else
 				listheight = min({ sReal(window_height) - sVar(dy), ceil(sReal(recent_list_amount) / 4.0) * IntType(256) });
 			

@@ -28,18 +28,48 @@ namespace CppProject
 		return validfile;
 	}
 	
+	static BoolType IsDropProjectExt(const StringType& ext)
+	{
+		StringType lex = string_lower(ext);
+		return (lex == /*".miproject"*/ STR(810) || lex == StringType(".mproj") || lex == StringType(".mani") || string_contains(lex, /*".backup"*/ STR(2282)) || string_contains(lex, StringType(".mbackup")));
+	}
+
 	RealType window_drop_enter(ScopeAny self, ArrType files)
 	{
 		if (sVar(window_busy) != /*""*/ STR(0))
 			return false;
-		if (array_length(VarType::CreateRef(files)) > IntType(1))
+		IntType cnt = array_length(VarType::CreateRef(files));
+		if (cnt <= IntType(0))
 			return false;
-		return string_contains(asset_exts, /*"*"*/ STR(1241) + filename_ext(files.Value(IntType(0))) + /*";"*/ STR(4336));
+		if (sStr(window_state) == /*"startup"*/ STR(29))
+			return (cnt == IntType(1) && IsDropProjectExt(filename_ext(files.Value(IntType(0)))));
+
+		StringType exts = asset_exts + StringType(";*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
+		for (IntType i = IntType(0); i < cnt; i++)
+		{
+			StringType ext = string_lower(filename_ext(files.Value(i)));
+			if (!IsDropProjectExt(ext) && !string_contains(exts, /*"*"*/ STR(1241) + ext + /*";"*/ STR(4336)))
+				return false;
+		}
+		return true;
 	}
 	
 	void window_drop(ScopeAny self, ArrType files)
 	{
-		asset_load(self, { files.Value(IntType(0)) });
+		IntType cnt = array_length(VarType::CreateRef(files));
+		if (cnt <= IntType(0))
+			return;
+		if (cnt == IntType(1) && IsDropProjectExt(filename_ext(files.Value(IntType(0)))))
+		{
+			action_toolbar_open(self, { files.Value(IntType(0)) });
+			if (file_exists_lib(files.Value(IntType(0))) && sStr(project_folder) != /*""*/ STR(0))
+				sStr(window_state) = /*""*/ STR(0);
+			return;
+		}
+		if (sStr(window_state) == /*"startup"*/ STR(29))
+			return;
+		for (IntType i = IntType(0); i < cnt; i++)
+			asset_load(self, { files.Value(i) });
 	}
 	
 	void window_event_closed(IntType window)

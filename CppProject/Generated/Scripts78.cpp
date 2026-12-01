@@ -8,6 +8,7 @@
 
 #include "Scripts.hpp"
 #include "Asset/Buffer.hpp"
+#include "Asset/ExternalRig.hpp"
 #include "Asset/MeshFiles.hpp"
 #include "Asset/Shader.hpp"
 #include "Asset/Sound.hpp"
@@ -18,6 +19,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QDirIterator>
 #include <QTextStream>
 #include <QTemporaryFile>
 #include <QJsonObject>
@@ -27,11 +29,16 @@
 #include <QImage>
 #include <QHash>
 #include <QSet>
+#include <map>
+#include <memory>
+#include <tuple>
 #include <type_traits>
 #include <chrono>
 #include <unordered_map>
 #include <vector>
 #include <cmath>
+#include <cstring>
+#include <ufbx.h>
 
 namespace CppProject
 {
@@ -1044,6 +1051,7 @@ namespace CppProject
 	extern BoolType g_setting_gizmo_audio;
 	extern BoolType g_setting_gizmo_folder;
 	extern BoolType g_setting_gizmo_bones;
+	extern BoolType g_setting_gizmo_custom_bones;
 	extern BoolType g_setting_gizmo_mirror;
 	extern BoolType g_setting_gizmo_volume;
 	extern BoolType g_setting_gizmo_hdr_light;
@@ -1084,6 +1092,10 @@ namespace CppProject
 	extern BoolType g_project_render_pbr_pom_enable;
 	extern RealType g_project_render_pbr_pom_depth;
 	extern IntType g_project_render_pbr_pom_samples;
+	extern IntType g_project_render_pbr_disp_mode;
+	extern IntType g_project_render_pbr_disp_res;
+	extern IntType g_project_render_pbr_disp_max_objects;
+	extern IntType g_project_render_pbr_disp_max_tris;
 	extern RealType g_project_render_pbr_emissive_strength;
 	extern RealType g_project_render_pbr_ao_strength;
 
@@ -1116,6 +1128,58 @@ namespace CppProject
 		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
 			history_set_var(self, IntType(2992), oldVal ? IntType(1) : IntType(0), nextVal ? IntType(1) : IntType(0), IntType(1));
 		g_project_render_pbr_pom_enable = nextVal;
+		g_project_render_pbr_disp_mode = nextVal ? IntType(1) : IntType(0);
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+		global::render_samples = -IntType(1);
+	}
+
+	void action_project_render_pbr_disp_mode(ScopeAny self, VarType val)
+	{
+		IntType oldVal = g_project_render_pbr_disp_mode;
+		IntType nextVal = (IntType)clamp((IntType)round((RealType)val), IntType(0), IntType(3));
+		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			history_set_var(self, IntType(3053), oldVal, nextVal, IntType(1));
+		g_project_render_pbr_disp_mode = nextVal;
+		g_project_render_pbr_pom_enable = (nextVal > IntType(0));
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+		global::render_samples = -IntType(1);
+	}
+
+	void action_project_render_pbr_disp_res(ScopeAny self, VarType val, VarType add)
+	{
+		IntType oldVal = g_project_render_pbr_disp_res;
+		IntType nextVal = (IntType)clamp((IntType)round((RealType)oldVal * (RealType)add + (RealType)val), IntType(8), IntType(512));
+		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			history_set_var(self, IntType(3054), oldVal, nextVal, IntType(1));
+		g_project_render_pbr_disp_res = nextVal;
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+		global::render_samples = -IntType(1);
+	}
+
+	void action_project_render_pbr_disp_max_objects(ScopeAny self, VarType val, VarType add)
+	{
+		IntType oldVal = g_project_render_pbr_disp_max_objects;
+		IntType nextVal = (IntType)clamp((IntType)round((RealType)oldVal * (RealType)add + (RealType)val), IntType(1), IntType(512));
+		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			history_set_var(self, IntType(3069), oldVal, nextVal, IntType(1));
+		g_project_render_pbr_disp_max_objects = nextVal;
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+		global::render_samples = -IntType(1);
+	}
+
+	void action_project_render_pbr_disp_max_tris(ScopeAny self, VarType val, VarType add)
+	{
+		IntType oldVal = g_project_render_pbr_disp_max_tris;
+		IntType nextVal = (IntType)clamp((IntType)round((RealType)oldVal * (RealType)add + (RealType)val), IntType(50), IntType(10000));
+		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+			history_set_var(self, IntType(3070), oldVal, nextVal, IntType(1));
+		g_project_render_pbr_disp_max_tris = nextVal;
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
 		global::render_samples = -IntType(1);
 	}
 
@@ -1128,6 +1192,8 @@ namespace CppProject
 		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
 			history_set_var(self, IntType(2993), oldVal, nextVal, IntType(1));
 		g_project_render_pbr_pom_depth = nextVal;
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
 		global::render_samples = -IntType(1);
 	}
 
@@ -1192,6 +1258,7 @@ namespace CppProject
 	void action_setting_gizmo_audio(ScopeAny self, VarType enable) { g_setting_gizmo_audio = (enable > 0); }
 	void action_setting_gizmo_folder(ScopeAny self, VarType enable) { g_setting_gizmo_folder = (enable > 0); }
 	void action_setting_gizmo_bones(ScopeAny self, VarType enable) { g_setting_gizmo_bones = (enable > 0); }
+	void action_setting_gizmo_custom_bones(ScopeAny self, VarType enable) { g_setting_gizmo_custom_bones = (enable > 0); }
 	void action_setting_gizmo_mirror(ScopeAny self, VarType enable) { g_setting_gizmo_mirror = (enable > 0); }
 	void action_setting_gizmo_volume(ScopeAny self, VarType enable) { g_setting_gizmo_volume = (enable > 0); }
 	void action_setting_gizmo_hdr_light(ScopeAny self, VarType enable) { g_setting_gizmo_hdr_light = (enable > 0); }
@@ -1209,6 +1276,7 @@ namespace CppProject
 			StringType("viewgizmoaudio"),
 			StringType("viewgizmofolder"),
 			StringType("viewgizmobones"),
+			StringType("viewgizmocustombones"),
 			StringType("viewgizmomirror"),
 			StringType("viewgizmovolume"),
 			StringType("viewgizmohdrlight"),
@@ -1219,7 +1287,7 @@ namespace CppProject
 		draw_label(self, { text_get({ StringType("viewgizmosettings") }), sVar(dx), sVar(dy), fa_left, fa_bottom, global::c_text_tertiary, global::a_text_tertiary, sInt(font_label) });
 		sVar(dy) += IntType(8);
 		struct GizmoToggleItem { const char* key; BoolType val; IntType scriptId; };
-		const GizmoToggleItem items[11] = {
+		const GizmoToggleItem items[12] = {
 			{ "viewgizmolights", g_setting_gizmo_lights, IntType(2963) },
 			{ "viewgizmocamera", g_setting_gizmo_camera, IntType(2964) },
 			{ "viewgizmoenvironment", g_setting_gizmo_environment, IntType(2965) },
@@ -1227,12 +1295,13 @@ namespace CppProject
 			{ "viewgizmoaudio", g_setting_gizmo_audio, IntType(2967) },
 			{ "viewgizmofolder", g_setting_gizmo_folder, IntType(2968) },
 			{ "viewgizmobones", g_setting_gizmo_bones, IntType(2969) },
+			{ "viewgizmocustombones", g_setting_gizmo_custom_bones, IntType(3030) },
 			{ "viewgizmomirror", g_setting_gizmo_mirror, IntType(2970) },
 			{ "viewgizmovolume", g_setting_gizmo_volume, IntType(2971) },
 			{ "viewgizmohdrlight", g_setting_gizmo_hdr_light, IntType(2972) },
 			{ "viewgizmomodifiers", g_setting_gizmo_modifiers, IntType(2973) }
 		};
-		for (int i = 0; i < 11; i++)
+		for (int i = 0; i < 12; i++)
 		{
 			tab_control_switch(self);
 			draw_switch(self, StringType(items[i].key), sVar(dx), sVar(dy), items[i].val, items[i].scriptId);
@@ -1243,6 +1312,9 @@ namespace CppProject
 
 	void action_tl_keyframes_scale(ScopeAny self, RealType factor)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked())
+			return;
 		RealType min_pos = no_limit;
 		RealType max_pos = -no_limit;
 		IntType count = IntType(0);
@@ -1329,6 +1401,12 @@ namespace CppProject
 
 		RealType ghost_positions[2] = { prev_pos, next_pos };
 		IntType ghost_colors[2] = { make_color_rgb(255, 85, 65), make_color_rgb(65, 215, 255) };
+		QHash<IntType, BoolType> savedSpawnerFire;
+		withAll (obj_timeline, global::_app->id)
+		{
+			if (self->type == e_temp_type_PARTICLE_SPAWNER)
+				savedSpawnerFire[self->id] = self->fire;
+		}
 
 		for (int g = 0; g < 2; g++)
 		{
@@ -1339,6 +1417,8 @@ namespace CppProject
 			withAll (obj_timeline, global::_app->id)
 			{
 				tl_update_values(ScopeAny(self));
+				if (self->type == e_temp_type_PARTICLE_SPAWNER)
+					self->fire = savedSpawnerFire.value(self->id, false);
 				self->update_matrix = true;
 			}
 			withOne (app, global::_app->id, self->id)
@@ -1373,6 +1453,8 @@ namespace CppProject
 		withAll (obj_timeline, global::_app->id)
 		{
 			tl_update_values(ScopeAny(self));
+			if (self->type == e_temp_type_PARTICLE_SPAWNER)
+				self->fire = savedSpawnerFire.value(self->id, false);
 			self->update_matrix = true;
 		}
 		withOne (app, global::_app->id, self->id)
@@ -1420,8 +1502,8 @@ namespace CppProject
 			return false;
 
 		// Pass 1: Compute bounding box across all regions in Minecraft coords (X, Y=up, Z=length)
-		IntType minX = 999999, minY = 999999, minZ = 999999;
-		IntType maxX = -999999, maxY = -999999, maxZ = -999999;
+		IntType minX = 0, minY = 0, minZ = 0;
+		IntType maxX = 0, maxY = 0, maxZ = 0;
 		IntType regionCount = 0;
 
 		VarType rkey = ds_map_find_first((IntType)regionsmap);
@@ -1445,15 +1527,23 @@ namespace CppProject
 						IntType rx0 = (sx < 0) ? (px + sx + 1) : px;
 						IntType ry0 = (sy < 0) ? (py + sy + 1) : py;
 						IntType rz0 = (sz < 0) ? (pz + sz + 1) : pz;
-						IntType rx1 = rx0 + std::abs((int)sx);
-						IntType ry1 = ry0 + std::abs((int)sy);
-						IntType rz1 = rz0 + std::abs((int)sz);
-						minX = std::min(minX, rx0);
-						minY = std::min(minY, ry0);
-						minZ = std::min(minZ, rz0);
-						maxX = std::max(maxX, rx1);
-						maxY = std::max(maxY, ry1);
-						maxZ = std::max(maxZ, rz1);
+						IntType rx1 = rx0 + std::abs(sx);
+						IntType ry1 = ry0 + std::abs(sy);
+						IntType rz1 = rz0 + std::abs(sz);
+						if (regionCount == 0)
+						{
+							minX = rx0; minY = ry0; minZ = rz0;
+							maxX = rx1; maxY = ry1; maxZ = rz1;
+						}
+						else
+						{
+							minX = std::min(minX, rx0);
+							minY = std::min(minY, ry0);
+							minZ = std::min(minZ, rz0);
+							maxX = std::max(maxX, rx1);
+							maxY = std::max(maxY, ry1);
+							maxZ = std::max(maxZ, rz1);
+						}
 						regionCount++;
 					}
 				}
@@ -1468,6 +1558,12 @@ namespace CppProject
 		self->build_size_x = maxX - minX;
 		self->build_size_y = maxZ - minZ; // Mine-imator Y = Minecraft Z
 		self->build_size_z = maxY - minY; // Mine-imator Z = Minecraft Y
+		if (self->build_size_x <= 0 || self->build_size_y <= 0 || self->build_size_z <= 0 ||
+			self->build_size_x > (256LL * 1024LL * 1024LL) / std::max<IntType>(1, self->build_size_y * self->build_size_z))
+		{
+			log({ StringType("Litematic error"), StringType("Schematic bounding volume exceeds safety limit") });
+			return false;
+		}
 		self->build_size_xy = self->build_size_x * self->build_size_y;
 		self->build_size_total = self->build_size_xy * self->build_size_z;
 		self->sch_blockdata_ints = false;
@@ -1620,6 +1716,141 @@ namespace CppProject
 		float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
 	};
 
+	struct WindingPos { double x, y, z; };
+
+	template <typename GetTriPosFn>
+	static BoolType CheckClosedManifoldNegativeVolume(IntType triCount, GetTriPosFn&& getTriPos, BoolType& outIsClosed)
+	{
+		outIsClosed = false;
+		if (triCount < 4)
+			return false;
+
+		std::map<std::tuple<int64_t, int64_t, int64_t>, int> vertIds;
+		std::map<std::pair<int, int>, int> edgeCounts;
+		auto getVertId = [&](const WindingPos& p) -> int {
+			auto key = std::make_tuple((int64_t)std::llround(p.x * 1e4), (int64_t)std::llround(p.y * 1e4), (int64_t)std::llround(p.z * 1e4));
+			auto it = vertIds.find(key);
+			if (it != vertIds.end())
+				return it->second;
+			int id = (int)vertIds.size();
+			vertIds.emplace(key, id);
+			return id;
+		};
+		auto addEdge = [&](int a, int b) {
+			if (a == b) return;
+			edgeCounts[std::make_pair(std::min(a, b), std::max(a, b))]++;
+		};
+
+		double sumX = 0.0, sumY = 0.0, sumZ = 0.0;
+		IntType validTris = 0;
+		for (IntType t = 0; t < triCount; t++)
+		{
+			WindingPos p0, p1, p2;
+			getTriPos(t, p0, p1, p2);
+			int id0 = getVertId(p0), id1 = getVertId(p1), id2 = getVertId(p2);
+			if (id0 == id1 || id1 == id2 || id0 == id2)
+				continue;
+			addEdge(id0, id1);
+			addEdge(id1, id2);
+			addEdge(id2, id0);
+			sumX += p0.x + p1.x + p2.x;
+			sumY += p0.y + p1.y + p2.y;
+			sumZ += p0.z + p1.z + p2.z;
+			validTris++;
+		}
+
+		IntType totalEdges = (IntType)edgeCounts.size();
+		if (validTris < 4 || totalEdges <= 0)
+			return false;
+
+		IntType manifoldEdges = 0;
+		for (const auto& kv : edgeCounts)
+			if (kv.second == 2)
+				manifoldEdges++;
+
+		if (manifoldEdges * 100 < totalEdges * 95)
+			return false;
+
+		outIsClosed = true;
+		double invDen = 1.0 / ((double)validTris * 3.0);
+		double cx = sumX * invDen, cy = sumY * invDen, cz = sumZ * invDen;
+		double vol6 = 0.0;
+		for (IntType t = 0; t < triCount; t++)
+		{
+			WindingPos p0, p1, p2;
+			getTriPos(t, p0, p1, p2);
+			double qx = p0.x - cx, qy = p0.y - cy, qz = p0.z - cz;
+			double ex1 = p1.x - p0.x, ey1 = p1.y - p0.y, ez1 = p1.z - p0.z;
+			double ex2 = p2.x - p0.x, ey2 = p2.y - p0.y, ez2 = p2.z - p0.z;
+			double crx = ey1 * ez2 - ez1 * ey2;
+			double cry = ez1 * ex2 - ex1 * ez2;
+			double crz = ex1 * ey2 - ey1 * ex2;
+			vol6 += qx * crx + qy * cry + qz * crz;
+		}
+		return (vol6 < 0.0);
+	}
+
+	static void FlipTriangleVerts(QVector<ObjTriangleVert>& tris, bool negateNormals)
+	{
+		for (int i = 0; i + 2 < tris.size(); i += 3)
+		{
+			std::swap(tris[i + 1], tris[i + 2]);
+			if (negateNormals)
+			{
+				for (int k = 0; k < 3; k++)
+				{
+					tris[i + k].nx = -tris[i + k].nx;
+					tris[i + k].ny = -tris[i + k].ny;
+					tris[i + k].nz = -tris[i + k].nz;
+				}
+			}
+		}
+	}
+
+	static void EnsureOutwardWinding(QVector<ObjTriangleVert>& tris, bool hasExplicitNormals)
+	{
+		if (tris.size() < 3)
+			return;
+
+		if (hasExplicitNormals)
+		{
+			double alignSum = 0.0;
+			for (int i = 0; i + 2 < tris.size(); i += 3)
+			{
+				const ObjTriangleVert& v0 = tris[i];
+				const ObjTriangleVert& v1 = tris[i + 1];
+				const ObjTriangleVert& v2 = tris[i + 2];
+				double ex1 = v1.x - v0.x, ey1 = v1.y - v0.y, ez1 = v1.z - v0.z;
+				double ex2 = v2.x - v0.x, ey2 = v2.y - v0.y, ez2 = v2.z - v0.z;
+				double gx = ey1 * ez2 - ez1 * ey2;
+				double gy = ez1 * ex2 - ex1 * ez2;
+				double gz = ex1 * ey2 - ey1 * ex2;
+				double nx = (double)v0.nx + v1.nx + v2.nx;
+				double ny = (double)v0.ny + v1.ny + v2.ny;
+				double nz = (double)v0.nz + v1.nz + v2.nz;
+				double gLen2 = gx * gx + gy * gy + gz * gz;
+				double nLen2 = nx * nx + ny * ny + nz * nz;
+				if (gLen2 > 1e-12 && nLen2 > 1e-12)
+					alignSum += gx * nx + gy * ny + gz * nz;
+			}
+			if (alignSum < 0.0)
+				FlipTriangleVerts(tris, false);
+		}
+		else
+		{
+			BoolType isClosed = false;
+			if (CheckClosedManifoldNegativeVolume(tris.size() / 3, [&](IntType t, WindingPos& p0, WindingPos& p1, WindingPos& p2) {
+				const int i = (int)t * 3;
+				p0 = { tris[i].x, tris[i].y, tris[i].z };
+				p1 = { tris[i + 1].x, tris[i + 1].y, tris[i + 1].z };
+				p2 = { tris[i + 2].x, tris[i + 2].y, tris[i + 2].z };
+			}, isClosed))
+			{
+				FlipTriangleVerts(tris, true);
+			}
+		}
+	}
+
 	struct ExternalSubmeshMeta
 	{
 		StringType key;
@@ -1633,6 +1864,12 @@ namespace CppProject
 		RealType roughness = 0.6;
 		RealType metallic = 0.0;
 		RealType emissive = 0.0;
+		QVector<IntType> animDiffuseFrames;
+		QVector<IntType> animMaterialFrames;
+		RealType animFrameTime = 1.0;
+		QVector<IntType> animFrameOrder;
+		IntType animOrderType = 0; // 0 = loop, 1 = backwards, 2 = back_and_forth
+		BoolType animInterpolate = false;
 	};
 
 	struct ExtMatOverride
@@ -1744,10 +1981,367 @@ namespace CppProject
 	extern RealType g_project_render_pbr_emissive_strength;
 	extern bool tl_ext_resolve_mesh_mat_override(IntType tlId, const QString& slotKey, ExtMatOverride& outOv);
 
+	static int ResolveExternalAnimFrameIndex(const ExternalSubmeshMeta& meta)
+	{
+		const int n = meta.animDiffuseFrames.size();
+		if (n <= 1)
+			return 0;
+		double tempo = (global::_app && global::_app->project_tempo > 0) ? (double)global::_app->project_tempo : 24.0;
+		double marker = global::_app ? (double)global::_app->timeline_marker : 0.0;
+		double elapsedSec = std::max(0.0, marker / tempo);
+		double ticks = elapsedSec * 20.0; // Blockbench / Minecraft animated texture tick rate (20 TPS)
+		double ft = std::max(0.05, (double)meta.animFrameTime);
+		int64_t stepIdx = (int64_t)std::floor(ticks / ft);
+
+		const int seqLen = meta.animFrameOrder.isEmpty() ? n : meta.animFrameOrder.size();
+		if (seqLen <= 0)
+			return 0;
+		auto seqAt = [&](int s) -> int {
+			int f = meta.animFrameOrder.isEmpty() ? s : (int)meta.animFrameOrder[s];
+			return std::clamp(f, 0, n - 1);
+		};
+		if (meta.animOrderType == 2 && seqLen >= 2)
+		{
+			int64_t period = (int64_t)(2 * seqLen - 2);
+			int64_t pos = ((stepIdx % period) + period) % period;
+			int sIdx = (pos < seqLen) ? (int)pos : (int)(period - pos);
+			return seqAt(sIdx);
+		}
+		int64_t pos = ((stepIdx % seqLen) + seqLen) % seqLen;
+		if (meta.animOrderType == 1)
+			pos = (seqLen - 1) - pos;
+		return seqAt((int)pos);
+	}
+
+	static void ClearExtMatHintsForBlockMap(IntType modelMapId);
+
 	void ext_mesh_free_meta(IntType modelMapId)
 	{
 		if (modelMapId != null_)
+		{
+			if (g_ext_mesh_meta.contains(modelMapId))
+			{
+				const QVector<ExternalSubmeshMeta>& metas = g_ext_mesh_meta[modelMapId];
+				for (const ExternalSubmeshMeta& m : metas)
+				{
+					if (m.key.QStr().endsWith("__blend"))
+						continue;
+					IntType baseDiff = m.animDiffuseFrames.isEmpty() ? null_ : m.animDiffuseFrames[0];
+					for (int i = 1; i < m.animDiffuseFrames.size(); i++)
+					{
+						IntType spr = m.animDiffuseFrames[i];
+						if (spr > 0 && spr != baseDiff)
+							texture_free(spr);
+					}
+					IntType baseMat = m.animMaterialFrames.isEmpty() ? null_ : m.animMaterialFrames[0];
+					for (int i = 1; i < m.animMaterialFrames.size(); i++)
+					{
+						IntType spr = m.animMaterialFrames[i];
+						if (spr > 0 && spr != baseMat)
+							texture_free(spr);
+					}
+				}
+			}
 			g_ext_mesh_meta.remove(modelMapId);
+			ClearExtMatHintsForBlockMap(modelMapId);
+			ext_rig_free_model(modelMapId);
+		}
+	}
+
+	static IntType BuildSubmeshVbufFromTris(const QVector<ObjTriangleVert>& verts)
+	{
+		if (verts.size() < 3)
+			return null_;
+		IntType vbuf = vbuffer_start();
+		global::vertex_emissive = IntType(0);
+		global::vertex_wave = e_vertex_wave_NONE;
+		global::vertex_subsurface = IntType(0);
+		global::vertex_rgb = c_white;
+		global::vertex_alpha = 1.0;
+
+		for (int i = 0; i + 2 < verts.size(); i += 3)
+		{
+			for (int k = 0; k < 3; k++)
+			{
+				const ObjTriangleVert& tv = verts[i + k];
+				global::vertex_rgb = make_color_rgb(
+					std::clamp((int)std::round(tv.r * 255.0f), 0, 255),
+					std::clamp((int)std::round(tv.g * 255.0f), 0, 255),
+					std::clamp((int)std::round(tv.b * 255.0f), 0, 255));
+				global::vertex_alpha = std::clamp((double)tv.a, 0.0, 1.0);
+				vertex_add({ tv.x, tv.y, tv.z, tv.nx, tv.ny, tv.nz, tv.u, tv.v });
+			}
+		}
+		global::vertex_rgb = c_white;
+		global::vertex_alpha = 1.0;
+		vertex_end(vbuf);
+		vbuf = vbuffer_generate_tangents(vbuf);
+		vertex_freeze(vbuf);
+		return vbuf;
+	}
+
+	BoolType ext_mesh_render_vbuf_with_meta(IntType vbufId, IntType modelMapId, const QString& matKey, VarType res, IntType activeTlId, int passFilter)
+	{
+		if (modelMapId == null_ || !g_ext_mesh_meta.contains(modelMapId) || vbufId <= 0 || vbuffer_is_empty(vbufId))
+			return false;
+
+		const QVector<ExternalSubmeshMeta>& metas = g_ext_mesh_meta[modelMapId];
+		const ExternalSubmeshMeta* matchedMeta = nullptr;
+		for (const ExternalSubmeshMeta& m : metas)
+		{
+			if (m.key.QStr() == matKey)
+			{
+				matchedMeta = &m;
+				break;
+			}
+		}
+		ExternalSubmeshMeta fallbackMeta;
+		if (!matchedMeta)
+		{
+			fallbackMeta.key = StringType(matKey);
+			matchedMeta = &fallbackMeta;
+		}
+		const ExternalSubmeshMeta& meta = *matchedMeta;
+
+		IntType resolvedRes = (res != null_) ? (IntType)res : null_;
+		if (resolvedRes == null_ || idInt(resolvedRes, model_texture_map) == null_)
+		{
+			withAll (obj_resource, noone)
+			{
+				if (self->model_block_map == modelMapId && self->model_texture_map != null_)
+				{
+					resolvedRes = self->id;
+					break;
+				}
+			}
+		}
+
+		ExtMatOverride effOv;
+		tl_ext_resolve_mesh_mat_override(activeTlId, matKey, effOv);
+		auto effAlphaMode = [&]() -> int {
+			if (effOv.alpha_mode == 1) return 0;
+			if (effOv.alpha_mode == 2) return 1;
+			if (effOv.alpha_mode == 3) return 2;
+			if (effOv.opacity < 0.99) return 2;
+			return meta.alphaMode;
+		};
+		int effAlpha = effAlphaMode();
+		bool transparentPass = (effAlpha == 2);
+		if (passFilter == 0 && transparentPass)
+			return false;
+		if (passFilter == 1 && !transparentPass)
+			return false;
+
+		BoolType isDepthShadowPass = (global::render_mode == e_render_mode_HIGH_LIGHT_SUN_DEPTH ||
+		                              global::render_mode == e_render_mode_HIGH_LIGHT_SPOT_DEPTH ||
+		                              global::render_mode == e_render_mode_HIGH_LIGHT_POINT_DEPTH);
+		if (isDepthShadowPass && effOv.cast_shadows_mode == 1)
+			return false;
+
+		IntType origBlendColor = (IntType)global::shader_blend_color;
+		RealType origBlendAlpha = (RealType)global::shader_blend_alpha;
+		RealType baseMetaAlpha = (effAlpha == 2 || (effOv.alpha_mode == 0 && meta.alpha < 0.99)) ? meta.alpha : 1.0;
+		RealType drawAlpha = std::clamp((double)(origBlendAlpha * baseMetaAlpha * effOv.opacity), 0.0, 1.0);
+		if (drawAlpha < 0.01)
+			return false;
+
+		BoolType isGbufDepthPass = (global::render_mode == e_render_mode_HIGH_SSAO_DEPTH_NORMAL ||
+		                            global::render_mode == e_render_mode_DEPTH ||
+		                            global::render_mode == e_render_mode_DEPTH_NO_SKY);
+		BoolType isSunColorPass = (global::render_mode == e_render_mode_HIGH_SUN_COLOR);
+		if (transparentPass)
+		{
+			if (isDepthShadowPass && effOv.cast_shadows_mode != 2 && drawAlpha < 0.85)
+				return false;
+			if (global::render_mode == e_render_mode_DEPTH_NO_SKY && (effAlpha == 2 || drawAlpha < 0.96))
+				return false;
+			if (isGbufDepthPass && drawAlpha < 0.5)
+				return false;
+			if (isSunColorPass && (effOv.cast_shadows_mode == 1 || drawAlpha < 0.05 || drawAlpha > 0.96))
+				return false;
+		}
+
+		IntType origCullMode = gpu_get_cullmode();
+		RealType origBrightness = (global::shader_uniform_emissive >= 0.0) ? (RealType)global::shader_uniform_emissive
+		                          : ((activeTlId != null_ && instance_exists(activeTlId)) ? (RealType)idArr(activeTlId, value_inherit).Value(e_value_EMISSIVE) : 0.0);
+		RealType origRough = (global::shader_uniform_roughness >= 0.0) ? (RealType)global::shader_uniform_roughness
+		                     : ((activeTlId != null_ && instance_exists(activeTlId)) ? (RealType)idArr(activeTlId, value_inherit).Value(e_value_ROUGHNESS) : 0.5);
+		RealType origMetal = (global::shader_uniform_metallic >= 0.0) ? (RealType)global::shader_uniform_metallic
+		                     : ((activeTlId != null_ && instance_exists(activeTlId)) ? (RealType)idArr(activeTlId, value_inherit).Value(e_value_METALLIC) : 0.0);
+		VarType origGlow = (global::shader_uniform_glow != -IntType(1)) ? global::shader_uniform_glow
+		                   : ((activeTlId != null_ && instance_exists(activeTlId)) ? idVar(activeTlId, glow) : VarType(IntType(0)));
+		VarType origGlowTex = (activeTlId != null_ && instance_exists(activeTlId)) ? idVar(activeTlId, glow_texture) : global::shader_uniform_glow_texture;
+		VarType origGlowCol = (activeTlId != null_ && instance_exists(activeTlId)) ? idArr(activeTlId, value_inherit).Value(e_value_GLOW_COLOR) : global::shader_uniform_glow_color;
+
+		VarType tex = null_, texMat = null_, texNorm = null_;
+		if (resolvedRes != null_)
+		{
+			withOne (Object, resolvedRes, noone)
+			{
+				tex = res_get_model_texture(self, meta.key);
+				texMat = res_get_model_texture_material(self, meta.key);
+				texNorm = res_get_model_tex_normal(self, meta.key);
+			}
+		}
+
+		if (effOv.diffuse_mode == 1)
+		{
+			IntType wSpr = GetSolidWhiteExtSprite();
+			if (wSpr > 0) tex = wSpr;
+		}
+		else if (effOv.diffuse_mode == 2 && effOv.diffuse_tex_sprite > 0 && sprite_exists(effOv.diffuse_tex_sprite))
+		{
+			tex = effOv.diffuse_tex_sprite;
+		}
+		else if (meta.animDiffuseFrames.size() > 1 && (tex == null_ || tex.ToInt() == meta.animDiffuseFrames[0]))
+		{
+			int af = ResolveExternalAnimFrameIndex(meta);
+			if (af >= 0 && af < meta.animDiffuseFrames.size() && meta.animDiffuseFrames[af] > 0)
+				tex = meta.animDiffuseFrames[af];
+		}
+		if (tex == null_)
+			return false;
+
+		bool hasEffNorm = meta.hasNormalMap;
+		if (effOv.normal_mode == 1) { texNorm = null_; hasEffNorm = false; }
+		else if (effOv.normal_mode == 2 && effOv.normal_tex_sprite > 0 && sprite_exists(effOv.normal_tex_sprite)) { texNorm = effOv.normal_tex_sprite; hasEffNorm = true; }
+
+		bool hasEffMat = meta.hasMaterialMap;
+		if (effOv.material_mode == 1) { texMat = null_; hasEffMat = false; }
+		else if (effOv.material_mode == 2 && effOv.material_tex_sprite > 0 && sprite_exists(effOv.material_tex_sprite)) { texMat = effOv.material_tex_sprite; hasEffMat = true; }
+		else if (meta.animMaterialFrames.size() > 1 && (texMat == null_ || texMat.ToInt() == meta.animMaterialFrames[0]))
+		{
+			int af = ResolveExternalAnimFrameIndex(meta);
+			if (af >= 0 && af < meta.animMaterialFrames.size() && meta.animMaterialFrames[af] > 0)
+			{
+				texMat = meta.animMaterialFrames[af];
+				hasEffMat = true;
+			}
+		}
+
+		render_set_uniform_vec2(StringType("uPbrTileGrid"), -1.0, -1.0);
+		IntType bCol = (meta.baseColor == c_white) ? origBlendColor : (IntType)color_multiply(origBlendColor, meta.baseColor);
+		if (effOv.tint_color != c_white)
+			bCol = (IntType)color_multiply(bCol, effOv.tint_color);
+		render_set_uniform_color(/*"uBlendColor"*/ STR(2075), bCol, drawAlpha);
+
+		double ovRough = effOv.use_roughness_override ? (double)effOv.roughness : -1.0;
+		double ovMetal = effOv.use_metallic_override ? (double)effOv.metallic : -1.0;
+		double ovFlipY = effOv.normal_flip_y ? 1.0 : 0.0;
+		double ovNormStr = (effOv.normal_mode == 1) ? 0.0 : (double)effOv.normal_strength;
+		render_set_uniform(StringType("uPbrMatOverride"), ArrType::From({ ovRough, ovMetal, ovFlipY, ovNormStr }));
+		if (effOv.use_roughness_override) render_set_uniform(/*"uRoughness"*/ STR(2861), effOv.roughness);
+		if (effOv.use_metallic_override) render_set_uniform(/*"uMetallic"*/ STR(2860), effOv.metallic);
+
+		if (global::_app->project_render_material_maps > 0 && (hasEffMat || hasEffNorm))
+		{
+			g_ext_mesh_format_lock = true;
+			render_set_uniform_int(/*"uMaterialFormat"*/ STR(2857), e_material_FORMAT_LABPBR);
+			g_ext_mesh_format_lock = false;
+			render_set_texture(tex);
+			render_set_texture((texMat != null_) ? texMat : VarType(ID_spr_default_material), /*"Material"*/ STR(2858));
+			render_set_texture((texNorm != null_) ? texNorm : VarType(ID_spr_default_normal), /*"Normal"*/ STR(2859));
+		}
+		else
+		{
+			render_set_uniform_int(/*"uMaterialFormat"*/ STR(2857), e_material_FORMAT_NONE);
+			render_set_texture(tex);
+			render_set_texture(ID_spr_default_material, /*"Material"*/ STR(2858));
+			render_set_texture(ID_spr_default_normal, /*"Normal"*/ STR(2859));
+		}
+
+		bool customEmissive = (effOv.emissive_mode != 0 || std::abs((double)effOv.emissive_strength - 1.0) > 1e-4);
+		if (customEmissive)
+		{
+			GFX->SubmitBatch();
+			if (effOv.emissive_mode == 1)
+			{
+				render_set_uniform(StringType("uPbrEmissiveStrength"), 0.0);
+				render_set_uniform(/*"uBrightness"*/ STR(2872), 0.0);
+				render_set_uniform(/*"uEmissive"*/ STR(2862), 0.0);
+				if (global::render_mode == e_render_mode_COLOR_GLOW)
+				{
+					render_set_uniform_int(/*"uGlow"*/ STR(2878), IntType(0));
+					render_set_uniform_int(/*"uGlowTexture"*/ STR(2867), IntType(0));
+					render_set_uniform_color(/*"uGlowColor"*/ STR(2866), c_black, IntType(0));
+				}
+			}
+			else
+			{
+				render_set_uniform(StringType("uPbrEmissiveStrength"), g_project_render_pbr_emissive_strength * effOv.emissive_strength);
+				if (effOv.emissive_mode == 2)
+				{
+					RealType forcedBright = std::clamp((double)effOv.emissive_strength, 0.0, 1.0);
+					RealType newBright = std::max((double)origBrightness, (double)forcedBright);
+					render_set_uniform(/*"uBrightness"*/ STR(2872), newBright);
+					render_set_uniform(/*"uEmissive"*/ STR(2862), std::clamp((double)effOv.emissive_strength, 0.0, 4.0));
+					if (global::render_mode == e_render_mode_COLOR_GLOW && forcedBright > 0.01)
+					{
+						render_set_uniform_int(/*"uGlow"*/ STR(2878), IntType(1));
+						render_set_uniform_int(/*"uGlowTexture"*/ STR(2867), IntType(1));
+						render_set_uniform_color(/*"uGlowColor"*/ STR(2866), merge_color(c_black, c_white, forcedBright), IntType(1));
+					}
+				}
+			}
+		}
+
+		static auto renderVbufChecked = [](const VarType& vb, bool wantCull, bool transparentPass) {
+			const RealType* mm = GFX->matrixM.m;
+			const double mDet = mm[0] * (mm[5] * mm[10] - mm[6] * mm[9])
+			                  - mm[4] * (mm[1] * mm[10] - mm[2] * mm[9])
+			                  + mm[8] * (mm[1] * mm[6]  - mm[2] * mm[5]);
+			const BoolType flipCull = (wantCull && mDet < 0.0);
+			const BoolType prevCullFront = GFX->cullFront;
+			if (flipCull)
+				GFX->SetCullFrontFace(!prevCullFront);
+			if (transparentPass)
+				gpu_set_zwriteenable(false);
+			render_set_culling(wantCull);
+			vbuffer_render({ vb });
+			if (transparentPass)
+				gpu_set_zwriteenable(true);
+			if (flipCull)
+				GFX->SetCullFrontFace(prevCullFront);
+		};
+
+		bool wantCull = (effOv.double_sided_mode == 1) ? (origCullMode == cull_counterclockwise)
+		              : ((effOv.double_sided_mode == 2) ? false : ((origCullMode == cull_counterclockwise) && !meta.doubleSided && !transparentPass));
+		renderVbufChecked(vbufId, wantCull, transparentPass);
+
+		if (customEmissive)
+		{
+			GFX->SubmitBatch();
+			render_set_uniform(StringType("uPbrEmissiveStrength"), g_project_render_pbr_emissive_strength);
+			render_set_uniform(/*"uBrightness"*/ STR(2872), origBrightness);
+			render_set_uniform(/*"uEmissive"*/ STR(2862), origBrightness);
+			if (global::render_mode == e_render_mode_COLOR_GLOW)
+			{
+				if (origGlow > 0)
+				{
+					render_set_uniform_int(/*"uGlow"*/ STR(2878), IntType(1));
+					render_set_uniform_int(/*"uGlowTexture"*/ STR(2867), origGlowTex);
+					render_set_uniform_color(/*"uGlowColor"*/ STR(2866), origGlowCol, IntType(1));
+				}
+				else
+				{
+					render_set_uniform_int(/*"uGlow"*/ STR(2878), IntType(0));
+					render_set_uniform_int(/*"uGlowTexture"*/ STR(2867), IntType(0));
+					render_set_uniform_color(/*"uGlowColor"*/ STR(2866), c_black, IntType(0));
+				}
+			}
+		}
+
+		render_set_uniform_color(/*"uBlendColor"*/ STR(2075), origBlendColor, origBlendAlpha);
+		render_set_uniform(StringType("uPbrMatOverride"), ArrType::From({ -1.0, -1.0, 0.0, 1.0 }));
+		render_set_uniform(/*"uRoughness"*/ STR(2861), origRough);
+		render_set_uniform(/*"uMetallic"*/ STR(2860), origMetal);
+		render_set_uniform_int(/*"uMaterialFormat"*/ STR(2857), e_material_FORMAT_NONE);
+		render_set_texture(ID_spr_default_material, /*"Material"*/ STR(2858));
+		render_set_texture(ID_spr_default_normal, /*"Normal"*/ STR(2859));
+		render_set_uniform_vec2(StringType("uPbrTileGrid"), 1.0, 1.0);
+		gpu_set_cullmode(origCullMode);
+		gpu_set_zwriteenable(true);
+		return true;
 	}
 
 	BoolType ext_mesh_render_block_map(IntType modelmap, VarType res)
@@ -1848,7 +2442,7 @@ namespace CppProject
 				}
 			}
 
-			// Diffuse texture override
+			// Diffuse texture override (or animated sprite-sheet frame)
 			if (effOv.diffuse_mode == 1)
 			{
 				IntType wSpr = GetSolidWhiteExtSprite();
@@ -1858,6 +2452,12 @@ namespace CppProject
 			else if (effOv.diffuse_mode == 2 && effOv.diffuse_tex_sprite > 0 && sprite_exists(effOv.diffuse_tex_sprite))
 			{
 				tex = effOv.diffuse_tex_sprite;
+			}
+			else if (meta.animDiffuseFrames.size() > 1 && (tex == null_ || tex.ToInt() == meta.animDiffuseFrames[0]))
+			{
+				int af = ResolveExternalAnimFrameIndex(meta);
+				if (af >= 0 && af < meta.animDiffuseFrames.size() && meta.animDiffuseFrames[af] > 0)
+					tex = meta.animDiffuseFrames[af];
 			}
 			if (tex == null_)
 				return;
@@ -1875,7 +2475,7 @@ namespace CppProject
 				hasEffNorm = true;
 			}
 
-			// Material (PBR) map override
+			// Material (PBR) map override (or animated emissive frame)
 			bool hasEffMat = meta.hasMaterialMap;
 			if (effOv.material_mode == 1)
 			{
@@ -1886,6 +2486,15 @@ namespace CppProject
 			{
 				texMat = effOv.material_tex_sprite;
 				hasEffMat = true;
+			}
+			else if (meta.animMaterialFrames.size() > 1 && (texMat == null_ || texMat.ToInt() == meta.animMaterialFrames[0]))
+			{
+				int af = ResolveExternalAnimFrameIndex(meta);
+				if (af >= 0 && af < meta.animMaterialFrames.size() && meta.animMaterialFrames[af] > 0)
+				{
+					texMat = meta.animMaterialFrames[af];
+					hasEffMat = true;
+				}
 			}
 
 			IntType bCol = (meta.baseColor == c_white) ? origBlendColor : (IntType)color_multiply(origBlendColor, meta.baseColor);
@@ -1958,17 +2567,23 @@ namespace CppProject
 
 			bool wantCull = (effOv.double_sided_mode == 1) ? (origCullMode == cull_counterclockwise)
 			              : ((effOv.double_sided_mode == 2) ? false : ((origCullMode == cull_counterclockwise) && !meta.doubleSided && !transparentPass));
-			if (transparentPass)
 			{
-				gpu_set_zwriteenable(false);
+				const RealType* mm = GFX->matrixM.m;
+				const double mDet = mm[0] * (mm[5] * mm[10] - mm[6] * mm[9])
+				                  - mm[4] * (mm[1] * mm[10] - mm[2] * mm[9])
+				                  + mm[8] * (mm[1] * mm[6]  - mm[2] * mm[5]);
+				const BoolType flipCull = (wantCull && mDet < 0.0);
+				const BoolType prevCullFront = GFX->cullFront;
+				if (flipCull)
+					GFX->SetCullFrontFace(!prevCullFront);
+				if (transparentPass)
+					gpu_set_zwriteenable(false);
 				render_set_culling(wantCull);
 				vbuffer_render({ vbuffer });
-				gpu_set_zwriteenable(true);
-			}
-			else
-			{
-				render_set_culling(wantCull);
-				vbuffer_render({ vbuffer });
+				if (transparentPass)
+					gpu_set_zwriteenable(true);
+				if (flipCull)
+					GFX->SetCullFrontFace(prevCullFront);
 			}
 
 			if (customEmissive)
@@ -2050,7 +2665,119 @@ namespace CppProject
 		int explicitAlphaMode = -1; // -1 = auto, 0 = OPAQUE, 1 = MASK, 2 = BLEND
 		float alphaCutoff = 0.5f;
 		bool doubleSided = false;
+		bool hasVertexAlpha = false;
 	};
+
+	struct ExtMatScalarState
+	{
+		float kdR = 1.0f, kdG = 1.0f, kdB = 1.0f, kdA = 1.0f;
+		bool hasKd = false;
+		bool hasDiffuseMap = false;
+		float keR = 0.0f, keG = 0.0f, keB = 0.0f;
+		float emissiveStrength = 0.0f;
+		float roughnessVal = 0.6f;
+		float metallicVal = 0.0f;
+		int explicitAlphaMode = -1;
+		float alphaCutoff = 0.5f;
+		bool doubleSided = false;
+		bool hasVertexAlpha = false;
+		RealType bumpStrength = 1.0;
+	};
+
+	struct ExtMatTexHints
+	{
+		QString matKey;
+		QString rawMatName;
+		QStringList meshNames;
+		QStringList diffuseHints;
+		QStringList normalHints;
+		QStringList bumpHints;
+		QStringList roughnessHints;
+		QStringList glossinessHints;
+		QStringList metallicHints;
+		QStringList metallicRoughnessHints;
+		QStringList emissiveHints;
+		QStringList opacityHints;
+		QStringList occlusionHints;
+
+		ExtMatScalarState scalars;
+		bool hadDiffuseTexture = false;
+
+		QString loadedDiffusePath;
+		QString loadedOpacityPath;
+		QString loadedNormalPath;
+		QString loadedBumpPath;
+		QString loadedMetallicRoughnessPath;
+		QString loadedLabPbrMatPath;
+		QString loadedRoughnessPath;
+		QString loadedGlossinessPath;
+		QString loadedMetallicPath;
+		QString loadedEmissivePath;
+		QString loadedOcclusionPath;
+		bool loadedNormalFlipY = false;
+		int loadedPackedLayout = 0; // 0=ORM/MR(G=R,B=M), 1=RMA(R=R,G=M,B=AO), 2=MRA(R=M,G=R,B=AO)
+	};
+
+	static QHash<IntType, QHash<QString, ExtMatTexHints>> g_ext_mesh_mat_hints;
+	static QHash<IntType, QString> g_ext_mesh_source_stem;
+	static QHash<IntType, QString> g_ext_mesh_source_dir;
+	static QHash<IntType, QStringList> g_res_ext_tex_dirs;
+	static QString g_ext_tex_last_search_dir;
+
+	static void ClearExtMatHintsForBlockMap(IntType modelMapId)
+	{
+		g_ext_mesh_mat_hints.remove(modelMapId);
+		g_ext_mesh_source_stem.remove(modelMapId);
+		g_ext_mesh_source_dir.remove(modelMapId);
+	}
+
+	void ext_mesh_free_res(IntType resId)
+	{
+		g_res_ext_tex_dirs.remove(resId);
+	}
+
+	static void AppendUniqueHint(QStringList& list, const QString& s)
+	{
+		QString t = s.trimmed();
+		if (t.isEmpty() || t.startsWith("data:", Qt::CaseInsensitive) || t.startsWith("*"))
+			return;
+		if (!list.contains(t))
+			list.append(t);
+	}
+
+	static ExtMatScalarState CopyScalarsFromLoadedMat(const LoadedExtMaterial& lm)
+	{
+		ExtMatScalarState s;
+		s.kdR = lm.kdR; s.kdG = lm.kdG; s.kdB = lm.kdB; s.kdA = lm.kdA;
+		s.hasKd = lm.hasKd;
+		s.hasDiffuseMap = lm.hasDiffuseMap;
+		s.keR = lm.keR; s.keG = lm.keG; s.keB = lm.keB;
+		s.emissiveStrength = lm.emissiveStrength;
+		s.roughnessVal = lm.roughnessVal;
+		s.metallicVal = lm.metallicVal;
+		s.explicitAlphaMode = lm.explicitAlphaMode;
+		s.alphaCutoff = lm.alphaCutoff;
+		s.doubleSided = lm.doubleSided;
+		s.hasVertexAlpha = lm.hasVertexAlpha;
+		s.bumpStrength = lm.bumpStrength;
+		return s;
+	}
+
+	static void ApplyScalarsToLoadedMat(const ExtMatScalarState& s, LoadedExtMaterial& lm)
+	{
+		lm.kdR = s.kdR; lm.kdG = s.kdG; lm.kdB = s.kdB; lm.kdA = s.kdA;
+		lm.hasKd = s.hasKd;
+		lm.hasDiffuseMap = s.hasDiffuseMap;
+		lm.keR = s.keR; lm.keG = s.keG; lm.keB = s.keB;
+		lm.emissiveStrength = s.emissiveStrength;
+		lm.roughnessVal = s.roughnessVal;
+		lm.metallicVal = s.metallicVal;
+		lm.explicitAlphaMode = s.explicitAlphaMode;
+		lm.alphaCutoff = s.alphaCutoff;
+		lm.doubleSided = s.doubleSided;
+		lm.hasVertexAlpha = s.hasVertexAlpha;
+		lm.bumpStrength = s.bumpStrength;
+	}
 
 	static IntType BuildTextureFromQImage(const QImage& img)
 	{
@@ -2119,7 +2846,7 @@ namespace CppProject
 
 		QImage diff = mat.diffuseImg.isNull() ? QImage() : mat.diffuseImg.convertToFormat(QImage::Format_RGBA8888);
 		bool needDiffUpload = !diff.isNull();
-		bool hasTranslucentPx = false;
+		int translucentPxCount = 0;
 		bool hasCutoutPx = false;
 
 		if (diff.isNull() && (!mat.opacityImg.isNull() || !mat.emissiveImg.isNull() || !mat.occlusionImg.isNull()))
@@ -2182,17 +2909,33 @@ namespace CppProject
 						dRow[idx + 3] = (uchar)std::clamp((int)std::round(dRow[idx + 3] * opAlpha), 0, 255);
 					}
 					uchar aVal = dRow[idx + 3];
-					if (aVal > 0 && aVal < 251)
-						hasTranslucentPx = true;
-					else if (aVal == 0)
+					if (aVal > 4 && aVal < 248)
+						translucentPxCount++;
+					else if (aVal <= 128)
 						hasCutoutPx = true;
 				}
 			}
 		}
 
-		if (mat.explicitAlphaMode == 2 || outMeta.alpha < 0.995 || hasTranslucentPx)
+		const int totalPxCount = diff.isNull() ? 0 : (diff.width() * diff.height());
+		const bool hasTranslucentPx = (totalPxCount > 0 && translucentPxCount > std::max(1, totalPxCount / 64));
+
+		if (mat.explicitAlphaMode == 0)
+			outMeta.alphaMode = (outMeta.alpha < 0.995) ? 2 : 0;
+		else if (mat.explicitAlphaMode == 1)
+			outMeta.alphaMode = (outMeta.alpha < 0.995) ? 2 : 1;
+		else if (mat.explicitAlphaMode == 2)
+		{
+			if (outMeta.alpha < 0.995 || mat.hasVertexAlpha || translucentPxCount > 0)
+				outMeta.alphaMode = 2; // BLEND (genuinely translucent)
+			else if (hasCutoutPx)
+				outMeta.alphaMode = 1; // MASK (pure binary cutout; keep depth writes enabled)
+			else
+				outMeta.alphaMode = 0; // OPAQUE (100% solid texture tagged BLEND by exporter)
+		}
+		else if (outMeta.alpha < 0.995 || mat.hasVertexAlpha || hasTranslucentPx)
 			outMeta.alphaMode = 2; // BLEND
-		else if (mat.explicitAlphaMode == 1 || hasCutoutPx)
+		else if (hasCutoutPx || translucentPxCount > 0)
 			outMeta.alphaMode = 1; // MASK
 		else
 			outMeta.alphaMode = 0; // OPAQUE
@@ -2387,31 +3130,7 @@ namespace CppProject
 			if (normTexId > 0)
 				DsMap(sInt(model_tex_normal_map))[keyStr] = normTexId;
 
-			IntType vbuf = vbuffer_start();
-			global::vertex_emissive = IntType(0);
-			global::vertex_wave = e_vertex_wave_NONE;
-			global::vertex_subsurface = IntType(0);
-			global::vertex_rgb = c_white;
-			global::vertex_alpha = 1.0;
-
-			for (int i = 0; i + 2 < verts.size(); i += 3)
-			{
-				for (int k = 0; k < 3; k++)
-				{
-					const ObjTriangleVert& tv = verts[i + k];
-					global::vertex_rgb = make_color_rgb(
-						std::clamp((int)std::round(tv.r * 255.0f), 0, 255),
-						std::clamp((int)std::round(tv.g * 255.0f), 0, 255),
-						std::clamp((int)std::round(tv.b * 255.0f), 0, 255));
-					global::vertex_alpha = std::clamp((double)tv.a, 0.0, 1.0);
-					vertex_add({ tv.x, tv.y, tv.z, tv.nx, tv.ny, tv.nz, tv.u, tv.v });
-				}
-			}
-			global::vertex_rgb = c_white;
-			global::vertex_alpha = 1.0;
-			vertex_end(vbuf);
-			vbuf = vbuffer_generate_tangents(vbuf);
-			vertex_freeze(vbuf);
+			IntType vbuf = BuildSubmeshVbufFromTris(verts);
 			DsMap(sInt(model_block_map))[keyStr] = vbuf;
 
 			ExternalSubmeshMeta meta = matMetas.value(matName);
@@ -2434,13 +3153,21 @@ namespace CppProject
 		QVector<QPointF> uvs;
 		QStringList matOrder;
 		QHash<QString, QVector<ObjTriangleVert>> matTris;
+		QHash<QString, bool> matHasExplicitNorm;
 		QHash<QString, IntType> matTextures;
 		QHash<QString, IntType> matMaterialTextures;
 		QHash<QString, IntType> matNormalTextures;
 		QHash<QString, ExternalSubmeshMeta> matMetas;
-		QString currentMat = "default";
+		QHash<QString, ExtMatTexHints> matHints;
 
-		auto loadObjImg = [&](const QDir& matDir, const QString& rawRef, bool isDiffuse = false) -> QImage {
+		QSet<int> matHasVertexAlpha;
+		QString currentMat = "default";
+		QString currentGroup = "default";
+		QStringList groupOrder;
+		QHash<QString, QHash<QString, QVector<ObjTriangleVert>>> groupMatTris;
+		QHash<QString, QHash<QString, bool>> groupMatHasExplicitNorm;
+
+		auto loadObjImg = [&](const QDir& matDir, const QString& rawRef, QString* outResolved = nullptr) -> QImage {
 			if (rawRef.isEmpty())
 				return {};
 			QString resolved = ResolveMeshCompanionPath(matDir, baseDir, rawRef);
@@ -2449,6 +3176,8 @@ namespace CppProject
 			QImage img = LoadImageQuiet(resolved);
 			if (img.isNull())
 				return {};
+			if (outResolved)
+				*outResolved = resolved;
 			return img.convertToFormat(QImage::Format_RGBA8888);
 		};
 
@@ -2490,22 +3219,32 @@ namespace CppProject
 			auto flushMtl = [&]() {
 				if (curMtl.isEmpty() || matTextures.contains(curMtl))
 					return;
+				ExtMatTexHints& mh = matHints[curMtl];
+				mh.matKey = curMtl;
+				mh.rawMatName = curMtl;
+				AppendUniqueHint(mh.diffuseHints, mapKdRef);
+				AppendUniqueHint(mh.diffuseHints, mapKaRef);
+				AppendUniqueHint(mh.opacityHints, mapDRef);
+				AppendUniqueHint(mh.normalHints, mapNormRef);
+				AppendUniqueHint(mh.bumpHints, mapBumpRef);
+				AppendUniqueHint(mh.roughnessHints, mapPrRef);
+				AppendUniqueHint(mh.glossinessHints, mapNsRef);
+				AppendUniqueHint(mh.metallicHints, mapPmRef);
+				AppendUniqueHint(mh.metallicHints, mapKsRef);
+				AppendUniqueHint(mh.emissiveHints, mapKeRef);
+
 				QString effDiffRef = !mapKdRef.isEmpty() ? mapKdRef : mapKaRef;
 				if (!effDiffRef.isEmpty())
 				{
-					QString resolved = ResolveMeshCompanionPath(materialDir, baseDir, effDiffRef);
-					if (!resolved.isEmpty())
-					{
-						lm.diffuseImg = loadObjImg(materialDir, effDiffRef, true);
-						lm.hasDiffuseMap = !lm.diffuseImg.isNull();
-					}
+					lm.diffuseImg = loadObjImg(materialDir, effDiffRef, &mh.loadedDiffusePath);
+					lm.hasDiffuseMap = !lm.diffuseImg.isNull();
 				}
-				lm.opacityImg = loadObjImg(materialDir, mapDRef);
-				lm.normalImg = loadObjImg(materialDir, mapNormRef);
-				lm.bumpImg = loadObjImg(materialDir, mapBumpRef);
-				lm.roughnessImg = loadObjImg(materialDir, !mapPrRef.isEmpty() ? mapPrRef : mapNsRef);
-				lm.metallicImg = loadObjImg(materialDir, !mapPmRef.isEmpty() ? mapPmRef : mapKsRef);
-				lm.emissiveImg = loadObjImg(materialDir, mapKeRef);
+				lm.opacityImg = loadObjImg(materialDir, mapDRef, &mh.loadedOpacityPath);
+				lm.normalImg = loadObjImg(materialDir, mapNormRef, &mh.loadedNormalPath);
+				lm.bumpImg = loadObjImg(materialDir, mapBumpRef, &mh.loadedBumpPath);
+				lm.roughnessImg = loadObjImg(materialDir, !mapPrRef.isEmpty() ? mapPrRef : mapNsRef, &mh.loadedRoughnessPath);
+				lm.metallicImg = loadObjImg(materialDir, !mapPmRef.isEmpty() ? mapPmRef : mapKsRef, &mh.loadedMetallicPath);
+				lm.emissiveImg = loadObjImg(materialDir, mapKeRef, &mh.loadedEmissivePath);
 
 				// Rescue broken OBJ exporters writing "d 0.0" without opacity map/Tr/transmissive illum
 				if (hasExplicitD && !hasExplicitTr && mapDRef.isEmpty() && lm.kdA < 0.005f
@@ -2515,6 +3254,9 @@ namespace CppProject
 				}
 				if (illumVal == 4 || illumVal == 6 || illumVal == 7 || illumVal == 9)
 					lm.explicitAlphaMode = (lm.kdA < 0.995f || !lm.opacityImg.isNull()) ? 2 : lm.explicitAlphaMode;
+
+				mh.scalars = CopyScalarsFromLoadedMat(lm);
+				mh.hadDiffuseTexture = !lm.diffuseImg.isNull();
 
 				IntType diffTex = -1, matTex = -1, normTex = -1;
 				ExternalSubmeshMeta meta;
@@ -2643,6 +3385,12 @@ namespace CppProject
 			{
 				currentMat = parts.mid(1).join(" ");
 			}
+			else if ((cmd == "o" || cmd == "g") && parts.size() >= 2)
+			{
+				QString gname = parts.mid(1).join(" ").trimmed();
+				if (!gname.isEmpty())
+					currentGroup = gname;
+			}
 			else if (cmd == "f" && parts.size() >= 4)
 			{
 				int nVerts = parts.size() - 1;
@@ -2672,6 +3420,13 @@ namespace CppProject
 
 				if (!matOrder.contains(currentMat))
 					matOrder.append(currentMat);
+				if (!currentGroup.isEmpty() && currentGroup != "default")
+					AppendUniqueHint(matHints[currentMat].meshNames, currentGroup);
+				if (hasAllNormals)
+				{
+					matHasExplicitNorm[currentMat] = true;
+					groupMatHasExplicitNorm[currentGroup][currentMat] = true;
+				}
 
 				for (int i = 1; i + 1 < nVerts; i++)
 				{
@@ -2690,6 +3445,12 @@ namespace CppProject
 					matTris[currentMat].append(v0);
 					matTris[currentMat].append(v1);
 					matTris[currentMat].append(v2);
+
+					if (!groupOrder.contains(currentGroup))
+						groupOrder.append(currentGroup);
+					groupMatTris[currentGroup][currentMat].append(v0);
+					groupMatTris[currentGroup][currentMat].append(v1);
+					groupMatTris[currentGroup][currentMat].append(v2);
 				}
 			}
 		}
@@ -2702,7 +3463,98 @@ namespace CppProject
 			defMeta.key = StringType("default");
 			matMetas["default"] = defMeta;
 		}
+		for (auto it = matTris.begin(); it != matTris.end(); ++it)
+		{
+			EnsureOutwardWinding(it.value(), matHasExplicitNorm.value(it.key(), false));
+			if (!matHints.contains(it.key()))
+			{
+				ExtMatTexHints& h = matHints[it.key()];
+				h.matKey = it.key();
+				h.rawMatName = it.key();
+			}
+			else if (matHints[it.key()].matKey.isEmpty())
+			{
+				matHints[it.key()].matKey = it.key();
+				if (matHints[it.key()].rawMatName.isEmpty())
+					matHints[it.key()].rawMatName = it.key();
+			}
+		}
 		EmitMeshSubmeshesToResource(self, matOrder, matTris, matTextures, matMaterialTextures, matNormalTextures, matMetas);
+		if (sInt(model_block_map) != null_)
+		{
+			g_ext_mesh_mat_hints[sInt(model_block_map)] = matHints;
+			g_ext_mesh_source_stem[sInt(model_block_map)] = QFileInfo(objPath).completeBaseName().toLower();
+			g_ext_mesh_source_dir[sInt(model_block_map)] = QFileInfo(objPath).absolutePath();
+		}
+
+		// Multi-group OBJ rigging: expose each object/group (o/g) as a bone centered on its bounding box
+		if (groupOrder.size() >= 2 && sInt(model_block_map) != null_)
+		{
+			std::shared_ptr<ExternalRigModel> rig = std::make_shared<ExternalRigModel>();
+			rig->format = "obj";
+			QHash<QString, IntType> boneNameCounts;
+
+			float allMinX = 1e30f, allMinY = 1e30f, allMinZ = 1e30f;
+			float allMaxX = -1e30f, allMaxY = -1e30f, allMaxZ = -1e30f;
+
+			for (int gi = 0; gi < groupOrder.size(); gi++)
+			{
+				const QString& grpName = groupOrder[gi];
+				const QHash<QString, QVector<ObjTriangleVert>>& gmMap = groupMatTris.value(grpName);
+				float minX = 1e30f, minY = 1e30f, minZ = 1e30f;
+				float maxX = -1e30f, maxY = -1e30f, maxZ = -1e30f;
+				bool hasAny = false;
+				for (auto it = gmMap.constBegin(); it != gmMap.constEnd(); ++it)
+				{
+					for (const ObjTriangleVert& tv : it.value())
+					{
+						hasAny = true;
+						minX = std::min(minX, tv.x); minY = std::min(minY, tv.y); minZ = std::min(minZ, tv.z);
+						maxX = std::max(maxX, tv.x); maxY = std::max(maxY, tv.y); maxZ = std::max(maxZ, tv.z);
+					}
+				}
+				if (!hasAny)
+					continue;
+				allMinX = std::min(allMinX, minX); allMinY = std::min(allMinY, minY); allMinZ = std::min(allMinZ, minZ);
+				allMaxX = std::max(allMaxX, maxX); allMaxY = std::max(allMaxY, maxY); allMaxZ = std::max(allMaxZ, maxZ);
+
+				float cx = (minX + maxX) * 0.5f;
+				float cy = (minY + maxY) * 0.5f;
+				float cz = (minZ + maxZ) * 0.5f;
+
+				ExtRigBone bone;
+				bone.name = ExtRigMakeUniqueBoneName(boneNameCounts, grpName, "Group", gi + 1);
+				bone.parentIndex = -1;
+				bone.restLocal = Matrix::Translation(cx, cy, cz);
+				bone.restWorld = bone.restLocal;
+				bone.invRestWorld = bone.restWorld.GetInversed();
+				RealType halfZ = std::max(3.0, (double)(maxZ - cz));
+				bone.localTip = VecType(0.0, 0.0, halfZ);
+				bone.visualLength = halfZ;
+
+				for (auto it = gmMap.constBegin(); it != gmMap.constEnd(); ++it)
+				{
+					QVector<ObjTriangleVert> localTris = it.value();
+					EnsureOutwardWinding(localTris, groupMatHasExplicitNorm.value(grpName).value(it.key(), false));
+					for (ObjTriangleVert& tv : localTris)
+					{
+						tv.x -= cx; tv.y -= cy; tv.z -= cz;
+					}
+					IntType vb = BuildSubmeshVbufFromTris(localTris);
+					if (vb > 0)
+						bone.rigidVbufMap[it.key()] = vb;
+				}
+				IntType bIdx = rig->bones.size();
+				rig->boneNameToIndex[bone.name] = bIdx;
+				rig->bones.append(bone);
+			}
+			if (!rig->bones.isEmpty())
+			{
+				RealType diag = std::hypot(std::hypot((double)(allMaxX - allMinX), (double)(allMaxY - allMinY)), (double)(allMaxZ - allMinZ));
+				rig->modelRadius = std::max(8.0, diag * 0.5);
+				ext_rig_register(sInt(model_block_map), rig);
+			}
+		}
 		return true;
 	}
 
@@ -2751,17 +3603,30 @@ namespace CppProject
 		QJsonArray meshes = root["meshes"].toArray();
 		QJsonArray nodes = root["nodes"].toArray();
 
-		auto loadGltfImage = [&](const QJsonObject& texRef) -> QImage {
+		auto loadGltfImage = [&](const QJsonObject& texRef, QStringList* outHints = nullptr, QString* outResolved = nullptr) -> QImage {
 			if (!texRef.contains("index"))
 				return {};
 			int texIdx = texRef["index"].toInt(-1);
 			if (texIdx < 0 || texIdx >= textures.size())
 				return {};
-			int imgIdx = textures[texIdx].toObject()["source"].toInt(-1);
+			QJsonObject texObj = textures[texIdx].toObject();
+			if (outHints)
+				AppendUniqueHint(*outHints, texObj["name"].toString());
+			int imgIdx = texObj["source"].toInt(-1);
 			if (imgIdx < 0 || imgIdx >= images.size())
 				return {};
 			QJsonObject imgObj = images[imgIdx].toObject();
 			QString uri = imgObj["uri"].toString();
+			if (outHints)
+			{
+				AppendUniqueHint(*outHints, imgObj["name"].toString());
+				if (!uri.isEmpty() && !uri.startsWith("data:"))
+				{
+					const QString localPathHint = GltfLocalPath(uri);
+					AppendUniqueHint(*outHints, localPathHint.isEmpty() ? uri : localPathHint);
+					AppendUniqueHint(*outHints, uri);
+				}
+			}
 			if (!uri.isEmpty() && !uri.startsWith("data:"))
 			{
 				const QString localPath = GltfLocalPath(uri);
@@ -2770,7 +3635,11 @@ namespace CppProject
 				{
 					QImage img = LoadImageQuiet(resolved);
 					if (!img.isNull())
+					{
+						if (outResolved)
+							*outResolved = resolved;
 						return img.convertToFormat(QImage::Format_RGBA8888);
+					}
 				}
 			}
 			QByteArray imgBytes;
@@ -2801,72 +3670,6 @@ namespace CppProject
 			}
 			return {};
 		};
-
-		QHash<QString, IntType> matTextures;
-		QHash<QString, IntType> matMaterialTextures;
-		QHash<QString, IntType> matNormalTextures;
-		QHash<QString, ExternalSubmeshMeta> matMetas;
-
-		for (int m = 0; m < materials.size(); m++)
-		{
-			QJsonObject matObj = materials[m].toObject();
-			QString matKey = QString("mat_%1").arg(m);
-			QJsonObject pbr = matObj["pbrMetallicRoughness"].toObject();
-
-			LoadedExtMaterial lm;
-			QJsonArray factor = pbr["baseColorFactor"].toArray();
-			if (factor.size() >= 3)
-			{
-				lm.hasKd = true;
-				lm.kdR = std::clamp((float)factor[0].toDouble(1.0), 0.0f, 1.0f);
-				lm.kdG = std::clamp((float)factor[1].toDouble(1.0), 0.0f, 1.0f);
-				lm.kdB = std::clamp((float)factor[2].toDouble(1.0), 0.0f, 1.0f);
-				lm.kdA = (factor.size() >= 4) ? std::clamp((float)factor[3].toDouble(1.0), 0.0f, 1.0f) : 1.0f;
-			}
-			lm.diffuseImg = loadGltfImage(pbr["baseColorTexture"].toObject());
-			lm.hasDiffuseMap = !lm.diffuseImg.isNull();
-			lm.metallicRoughnessImg = loadGltfImage(pbr["metallicRoughnessTexture"].toObject());
-			lm.normalImg = loadGltfImage(matObj["normalTexture"].toObject());
-			lm.emissiveImg = loadGltfImage(matObj["emissiveTexture"].toObject());
-			lm.occlusionImg = loadGltfImage(matObj["occlusionTexture"].toObject());
-
-			lm.roughnessVal = std::clamp((float)pbr["roughnessFactor"].toDouble(1.0), 0.02f, 1.0f);
-			lm.metallicVal = std::clamp((float)pbr["metallicFactor"].toDouble(1.0), 0.0f, 1.0f);
-			if (!pbr.contains("metallicRoughnessTexture") && !pbr.contains("metallicFactor"))
-				lm.metallicVal = 0.0f;
-
-			QJsonArray emF = matObj["emissiveFactor"].toArray();
-			float emStr = 1.0f;
-			if (matObj["extensions"].toObject().contains("KHR_materials_emissive_strength"))
-				emStr = (float)matObj["extensions"].toObject()["KHR_materials_emissive_strength"].toObject()["emissiveStrength"].toDouble(1.0);
-			if (emF.size() >= 3)
-			{
-				lm.keR = std::max(0.0f, (float)emF[0].toDouble(0.0));
-				lm.keG = std::max(0.0f, (float)emF[1].toDouble(0.0));
-				lm.keB = std::max(0.0f, (float)emF[2].toDouble(0.0));
-				lm.emissiveStrength = std::max({ lm.keR, lm.keG, lm.keB }) * emStr;
-			}
-
-			QString aMode = matObj["alphaMode"].toString("OPAQUE").toUpper();
-			if (aMode == "BLEND")
-				lm.explicitAlphaMode = 2;
-			else if (aMode == "MASK")
-				lm.explicitAlphaMode = 1;
-			else
-				lm.explicitAlphaMode = 0;
-			lm.alphaCutoff = std::clamp((float)matObj["alphaCutoff"].toDouble(0.5), 0.0f, 1.0f);
-			lm.doubleSided = matObj["doubleSided"].toBool(false);
-
-			IntType diffTex = -1, matTex = -1, normTex = -1;
-			ExternalSubmeshMeta meta;
-			BuildExternalMaterialTextures(matKey, lm, diffTex, matTex, normTex, meta);
-			matTextures[matKey] = diffTex;
-			if (matTex > 0)
-				matMaterialTextures[matKey] = matTex;
-			if (normTex > 0)
-				matNormalTextures[matKey] = normTex;
-			matMetas[matKey] = meta;
-		}
 
 		struct AccessorView
 		{
@@ -2899,6 +3702,9 @@ namespace CppProject
 			if (t == "VEC2") return 2;
 			if (t == "VEC3") return 3;
 			if (t == "VEC4") return 4;
+			if (t == "MAT2") return 4;
+			if (t == "MAT3") return 9;
+			if (t == "MAT4") return 16;
 			return 1;
 		};
 		auto compByteSize = [](int compType) -> int {
@@ -2939,6 +3745,110 @@ namespace CppProject
 			av.ptr = (const uint8_t*)buffers[bIdx].constData() + byteOff;
 			return av;
 		};
+
+		QHash<QString, IntType> matTextures;
+		QHash<QString, IntType> matMaterialTextures;
+		QHash<QString, IntType> matNormalTextures;
+		QHash<QString, ExternalSubmeshMeta> matMetas;
+		QHash<QString, ExtMatTexHints> matHints;
+
+		QSet<int> matHasVertexAlpha;
+		for (int mi = 0; mi < meshes.size(); mi++)
+		{
+			QJsonArray prims = meshes[mi].toObject()["primitives"].toArray();
+			for (int p = 0; p < prims.size(); p++)
+			{
+				QJsonObject prim = prims[p].toObject();
+				int matIdx = prim["material"].toInt(-1);
+				if (matIdx < 0 || matIdx >= materials.size() || matHasVertexAlpha.contains(matIdx))
+					continue;
+				if (materials[matIdx].toObject()["alphaMode"].toString("OPAQUE").toUpper() != "BLEND")
+					continue;
+				QJsonObject attrs = prim["attributes"].toObject();
+				if (!attrs.contains("COLOR_0"))
+					continue;
+				AccessorView colAcc = getAccessor(attrs.value("COLOR_0").toInt(-1));
+				if (!colAcc.ptr || colAcc.comps < 4)
+					continue;
+				for (int v = 0; v < colAcc.count; v++)
+				{
+					if (colAcc.readComp(v, 3) < 0.995)
+					{
+						matHasVertexAlpha.insert(matIdx);
+						break;
+					}
+				}
+			}
+		}
+
+		for (int m = 0; m < materials.size(); m++)
+		{
+			QJsonObject matObj = materials[m].toObject();
+			QString matKey = QString("mat_%1").arg(m);
+			QJsonObject pbr = matObj["pbrMetallicRoughness"].toObject();
+
+			ExtMatTexHints& mh = matHints[matKey];
+			mh.matKey = matKey;
+			mh.rawMatName = matObj["name"].toString().trimmed();
+
+			LoadedExtMaterial lm;
+			QJsonArray factor = pbr["baseColorFactor"].toArray();
+			if (factor.size() >= 3)
+			{
+				lm.hasKd = true;
+				lm.kdR = std::clamp((float)factor[0].toDouble(1.0), 0.0f, 1.0f);
+				lm.kdG = std::clamp((float)factor[1].toDouble(1.0), 0.0f, 1.0f);
+				lm.kdB = std::clamp((float)factor[2].toDouble(1.0), 0.0f, 1.0f);
+				lm.kdA = (factor.size() >= 4) ? std::clamp((float)factor[3].toDouble(1.0), 0.0f, 1.0f) : 1.0f;
+			}
+			lm.diffuseImg = loadGltfImage(pbr["baseColorTexture"].toObject(), &mh.diffuseHints, &mh.loadedDiffusePath);
+			lm.hasDiffuseMap = !lm.diffuseImg.isNull();
+			lm.metallicRoughnessImg = loadGltfImage(pbr["metallicRoughnessTexture"].toObject(), &mh.metallicRoughnessHints, &mh.loadedMetallicRoughnessPath);
+			lm.normalImg = loadGltfImage(matObj["normalTexture"].toObject(), &mh.normalHints, &mh.loadedNormalPath);
+			lm.emissiveImg = loadGltfImage(matObj["emissiveTexture"].toObject(), &mh.emissiveHints, &mh.loadedEmissivePath);
+			lm.occlusionImg = loadGltfImage(matObj["occlusionTexture"].toObject(), &mh.occlusionHints, &mh.loadedOcclusionPath);
+
+			lm.roughnessVal = std::clamp((float)pbr["roughnessFactor"].toDouble(1.0), 0.02f, 1.0f);
+			lm.metallicVal = std::clamp((float)pbr["metallicFactor"].toDouble(1.0), 0.0f, 1.0f);
+			if (!pbr.contains("metallicRoughnessTexture") && !pbr.contains("metallicFactor"))
+				lm.metallicVal = 0.0f;
+
+			QJsonArray emF = matObj["emissiveFactor"].toArray();
+			float emStr = 1.0f;
+			if (matObj["extensions"].toObject().contains("KHR_materials_emissive_strength"))
+				emStr = (float)matObj["extensions"].toObject()["KHR_materials_emissive_strength"].toObject()["emissiveStrength"].toDouble(1.0);
+			if (emF.size() >= 3)
+			{
+				lm.keR = std::max(0.0f, (float)emF[0].toDouble(0.0));
+				lm.keG = std::max(0.0f, (float)emF[1].toDouble(0.0));
+				lm.keB = std::max(0.0f, (float)emF[2].toDouble(0.0));
+				lm.emissiveStrength = std::max({ lm.keR, lm.keG, lm.keB }) * emStr;
+			}
+
+			QString aMode = matObj["alphaMode"].toString("OPAQUE").toUpper();
+			if (aMode == "BLEND")
+				lm.explicitAlphaMode = 2;
+			else if (aMode == "MASK")
+				lm.explicitAlphaMode = 1;
+			else
+				lm.explicitAlphaMode = 0;
+			lm.alphaCutoff = std::clamp((float)matObj["alphaCutoff"].toDouble(0.5), 0.0f, 1.0f);
+			lm.doubleSided = matObj["doubleSided"].toBool(false);
+			lm.hasVertexAlpha = matHasVertexAlpha.contains(m);
+
+			mh.scalars = CopyScalarsFromLoadedMat(lm);
+			mh.hadDiffuseTexture = !lm.diffuseImg.isNull();
+
+			IntType diffTex = -1, matTex = -1, normTex = -1;
+			ExternalSubmeshMeta meta;
+			BuildExternalMaterialTextures(matKey, lm, diffTex, matTex, normTex, meta);
+			matTextures[matKey] = diffTex;
+			if (matTex > 0)
+				matMaterialTextures[matKey] = matTex;
+			if (normTex > 0)
+				matNormalTextures[matKey] = normTex;
+			matMetas[matKey] = meta;
+		}
 
 		QStringList matOrder;
 		QHash<QString, QVector<ObjTriangleVert>> matTris;
@@ -3007,7 +3917,7 @@ namespace CppProject
 			return r;
 		};
 
-		auto processMesh = [&](int meshIdx, const GltfMat4& worldM) {
+		auto processMeshTo = [&](int meshIdx, const GltfMat4& worldM, QHash<QString, QVector<ObjTriangleVert>>& dstTris, QStringList& dstOrder, const QString& ownerNodeName = QString()) {
 			if (meshIdx < 0 || meshIdx >= meshes.size())
 				return;
 
@@ -3022,6 +3932,7 @@ namespace CppProject
 			bool flipWinding = (det < 0.0);
 			double nSign = flipWinding ? -1.0 : 1.0;
 
+			QString meshObjName = meshes[meshIdx].toObject()["name"].toString().trimmed();
 			QJsonArray prims = meshes[meshIdx].toObject()["primitives"].toArray();
 			for (int p = 0; p < prims.size(); p++)
 			{
@@ -3031,8 +3942,10 @@ namespace CppProject
 					continue;
 				int matIdx = prim["material"].toInt(-1);
 				QString matKey = (matIdx >= 0 && matIdx < materials.size()) ? QString("mat_%1").arg(matIdx) : QString("default");
-				if (!matOrder.contains(matKey))
-					matOrder.append(matKey);
+				if (!dstOrder.contains(matKey))
+					dstOrder.append(matKey);
+				AppendUniqueHint(matHints[matKey].meshNames, meshObjName);
+				AppendUniqueHint(matHints[matKey].meshNames, ownerNodeName);
 
 				QJsonObject attrs = prim["attributes"].toObject();
 				AccessorView posAcc  = getAccessor(attrs.value("POSITION").toInt(-1));
@@ -3085,6 +3998,7 @@ namespace CppProject
 					return tv;
 				};
 
+				QVector<ObjTriangleVert> primTris;
 				auto emitTri = [&](int i0, int i1, int i2) {
 					if (i0 == i1 || i1 == i2 || i0 == i2)
 						return;
@@ -3101,9 +4015,9 @@ namespace CppProject
 						v0.ny = v1.ny = v2.ny = (float)fn.Real(Y_);
 						v0.nz = v1.nz = v2.nz = (float)fn.Real(Z_);
 					}
-					matTris[matKey].append(v0);
-					matTris[matKey].append(v1);
-					matTris[matKey].append(v2);
+					primTris.append(v0);
+					primTris.append(v1);
+					primTris.append(v2);
 				};
 
 				int totalIdx = posAcc.count;
@@ -3143,19 +4057,26 @@ namespace CppProject
 					for (int i = 1; i + 1 < totalIdx; i++)
 						emitTri(i0, fetchIdx(i), fetchIdx(i + 1));
 				}
+
+				EnsureOutwardWinding(primTris, normAcc.ptr != nullptr);
+				if (!primTris.isEmpty())
+					dstTris[matKey].append(primTris);
 			}
 		};
 
+		QVector<bool> nodeVisiting(nodes.size(), false);
 		std::function<void(int, const GltfMat4&)> traverseNode = [&](int nodeIdx, const GltfMat4& parentM) {
-			if (nodeIdx < 0 || nodeIdx >= nodes.size())
+			if (nodeIdx < 0 || nodeIdx >= nodes.size() || nodeVisiting[nodeIdx])
 				return;
+			nodeVisiting[nodeIdx] = true;
 			QJsonObject node = nodes[nodeIdx].toObject();
 			GltfMat4 worldM = matMul(parentM, nodeLocalMat(node));
 			if (node.contains("mesh"))
-				processMesh(node["mesh"].toInt(-1), worldM);
+				processMeshTo(node["mesh"].toInt(-1), worldM, matTris, matOrder, node["name"].toString());
 			QJsonArray children = node["children"].toArray();
 			for (int c = 0; c < children.size(); c++)
 				traverseNode(children[c].toInt(-1), worldM);
+			nodeVisiting[nodeIdx] = false;
 		};
 
 		GltfMat4 identM;
@@ -3170,7 +4091,7 @@ namespace CppProject
 		if (matTris.isEmpty())
 		{
 			for (int m = 0; m < meshes.size(); m++)
-				processMesh(m, identM);
+				processMeshTo(m, identM, matTris, matOrder);
 		}
 
 		if (matTris.isEmpty())
@@ -3181,8 +4102,1185 @@ namespace CppProject
 			defMeta.key = StringType("default");
 			matMetas["default"] = defMeta;
 		}
+		for (auto it = matTris.begin(); it != matTris.end(); ++it)
+		{
+			if (!matHints.contains(it.key()) || matHints[it.key()].matKey.isEmpty())
+			{
+				matHints[it.key()].matKey = it.key();
+				if (matHints[it.key()].rawMatName.isEmpty())
+					matHints[it.key()].rawMatName = it.key();
+			}
+		}
 		EmitMeshSubmeshesToResource(self, matOrder, matTris, matTextures, matMaterialTextures, matNormalTextures, matMetas);
+		if (sInt(model_block_map) != null_)
+		{
+			g_ext_mesh_mat_hints[sInt(model_block_map)] = matHints;
+			g_ext_mesh_source_stem[sInt(model_block_map)] = QFileInfo(path).completeBaseName().toLower();
+			g_ext_mesh_source_dir[sInt(model_block_map)] = QFileInfo(path).absolutePath();
+		}
+
+		// Build ExternalRigModel for skeletal skins, morph targets, node hierarchies, and animations
+		QJsonArray skinsArr = root["skins"].toArray();
+		QJsonArray animsArr = root["animations"].toArray();
+		bool hasMorphTargetsAny = false;
+		for (int m = 0; m < meshes.size() && !hasMorphTargetsAny; m++)
+		{
+			QJsonArray prims = meshes[m].toObject()["primitives"].toArray();
+			for (int p = 0; p < prims.size(); p++)
+			{
+				if (!prims[p].toObject()["targets"].toArray().isEmpty())
+				{
+					hasMorphTargetsAny = true;
+					break;
+				}
+			}
+		}
+
+		if ((nodes.size() >= 2 || !skinsArr.isEmpty() || !animsArr.isEmpty() || hasMorphTargetsAny) && sInt(model_block_map) != null_ && !nodes.isEmpty())
+		{
+			std::shared_ptr<ExternalRigModel> rig = std::make_shared<ExternalRigModel>();
+			rig->format = "gltf";
+
+			QVector<int> parentNodeOf(nodes.size(), -1);
+			for (int p = 0; p < nodes.size(); p++)
+			{
+				QJsonArray ch = nodes[p].toObject()["children"].toArray();
+				for (int c = 0; c < ch.size(); c++)
+				{
+					int ci = ch[c].toInt(-1);
+					if (ci >= 0 && ci < nodes.size())
+						parentNodeOf[ci] = p;
+				}
+			}
+
+			QVector<bool> visited(nodes.size(), false);
+			QVector<int> orderedNodes;
+			std::function<void(int)> collectTopo = [&](int nIdx) {
+				if (nIdx < 0 || nIdx >= nodes.size() || visited[nIdx])
+					return;
+				visited[nIdx] = true;
+				orderedNodes.append(nIdx);
+				QJsonArray ch = nodes[nIdx].toObject()["children"].toArray();
+				for (int c = 0; c < ch.size(); c++)
+					collectTopo(ch[c].toInt(-1));
+			};
+			if (!scenes.isEmpty() && sceneIdx >= 0 && sceneIdx < scenes.size())
+			{
+				QJsonArray rootNodes = scenes[sceneIdx].toObject()["nodes"].toArray();
+				for (int n = 0; n < rootNodes.size(); n++)
+					collectTopo(rootNodes[n].toInt(-1));
+			}
+			// Ensure parent chains for any orphan nodes (e.g. skin joints outside active scene) appear parent-before-child
+			QVector<bool> parentVisiting(nodes.size(), false);
+			std::function<void(int)> collectWithParents = [&](int nIdx) {
+				if (nIdx < 0 || nIdx >= nodes.size() || visited[nIdx] || parentVisiting[nIdx])
+					return;
+				parentVisiting[nIdx] = true;
+				if (parentNodeOf[nIdx] >= 0)
+					collectWithParents(parentNodeOf[nIdx]);
+				parentVisiting[nIdx] = false;
+				collectTopo(nIdx);
+			};
+			for (int n = 0; n < nodes.size(); n++)
+				collectWithParents(n);
+
+			QVector<GltfMat4> localOrigG(nodes.size());
+			QVector<GltfMat4> worldOrigG(nodes.size());
+			QVector<Matrix> worldOrigMi(nodes.size());
+			for (int nIdx : orderedNodes)
+			{
+				localOrigG[nIdx] = nodeLocalMat(nodes[nIdx].toObject());
+				int pIdx = parentNodeOf[nIdx];
+				worldOrigG[nIdx] = (pIdx >= 0) ? matMul(worldOrigG[pIdx], localOrigG[nIdx]) : localOrigG[nIdx];
+				worldOrigMi[nIdx] = ExtRigConvertYupMatToMineImator(worldOrigG[nIdx].m, 16.0);
+			}
+
+			// Classify glTF nodes to keep real skeleton joints, rigid meshes, & animated hierarchy pivots
+			// while filtering out cameras, KHR_lights_punctual lights, empty leaves, and exporter wrappers.
+			QVector<bool> isCameraOrLight(nodes.size(), false);
+			QVector<bool> isJoint(nodes.size(), false);
+			QVector<bool> isSkinnedMeshCarrier(nodes.size(), false);
+			QVector<bool> isRigidMeshNode(nodes.size(), false);
+			QVector<bool> isAnimated(nodes.size(), false);
+
+			for (int si = 0; si < skinsArr.size(); si++)
+			{
+				QJsonArray jointsArr = skinsArr[si].toObject()["joints"].toArray();
+				for (int j = 0; j < jointsArr.size(); j++)
+				{
+					int jNode = jointsArr[j].toInt(-1);
+					if (jNode >= 0 && jNode < nodes.size())
+						isJoint[jNode] = true;
+				}
+			}
+
+			for (int ai = 0; ai < animsArr.size(); ai++)
+			{
+				QJsonArray channels = animsArr[ai].toObject()["channels"].toArray();
+				for (int ci = 0; ci < channels.size(); ci++)
+				{
+					QJsonObject tgt = channels[ci].toObject()["target"].toObject();
+					int tNode = tgt["node"].toInt(-1);
+					QString tPath = tgt["path"].toString().toLower();
+					if (tNode >= 0 && tNode < nodes.size() && (tPath == "translation" || tPath == "rotation" || tPath == "scale"))
+						isAnimated[tNode] = true;
+				}
+			}
+
+			for (int n = 0; n < nodes.size(); n++)
+			{
+				QJsonObject nObj = nodes[n].toObject();
+				if (nObj.contains("camera") || nObj["extensions"].toObject().contains("KHR_lights_punctual"))
+				{
+					isCameraOrLight[n] = true;
+					continue;
+				}
+				int meshIdx = nObj.contains("mesh") ? nObj["mesh"].toInt(-1) : -1;
+				if (meshIdx >= 0 && meshIdx < meshes.size())
+				{
+					int skinIdx = nObj.contains("skin") ? nObj["skin"].toInt(-1) : -1;
+					bool hasSkinPrim = false;
+					bool hasUnskinnedPrim = false;
+					if (skinIdx >= 0 && skinIdx < skinsArr.size())
+					{
+						QJsonArray prims = meshes[meshIdx].toObject()["primitives"].toArray();
+						for (int p = 0; p < prims.size(); p++)
+						{
+							QJsonObject attrs = prims[p].toObject()["attributes"].toObject();
+							if (attrs.contains("JOINTS_0") && attrs.contains("WEIGHTS_0"))
+								hasSkinPrim = true;
+							else
+								hasUnskinnedPrim = true;
+						}
+					}
+					if (hasSkinPrim && !hasUnskinnedPrim)
+						isSkinnedMeshCarrier[n] = true;
+					else
+						isRigidMeshNode[n] = true;
+				}
+			}
+
+			QVector<bool> hasContentDescendant(nodes.size(), false);
+			QVector<int> activeChildCount(nodes.size(), 0);
+			for (int ordIdx = orderedNodes.size() - 1; ordIdx >= 0; ordIdx--)
+			{
+				int nIdx = orderedNodes[ordIdx];
+				if (isCameraOrLight[nIdx])
+					continue;
+				bool selfActive = isJoint[nIdx] || isRigidMeshNode[nIdx];
+				int childActive = 0;
+				QJsonArray ch = nodes[nIdx].toObject()["children"].toArray();
+				for (int c = 0; c < ch.size(); c++)
+				{
+					int ci = ch[c].toInt(-1);
+					if (ci >= 0 && ci < nodes.size() && hasContentDescendant[ci])
+						childActive++;
+				}
+				activeChildCount[nIdx] = childActive;
+				hasContentDescendant[nIdx] = selfActive || (childActive > 0);
+			}
+
+			QVector<bool> keepNode(nodes.size(), false);
+			QVector<bool> hasKeptAncestor(nodes.size(), false);
+			int keptCount = 0;
+			for (int ordIdx = 0; ordIdx < orderedNodes.size(); ordIdx++)
+			{
+				int nIdx = orderedNodes[ordIdx];
+				int pIdx = parentNodeOf[nIdx];
+				bool ancKept = (pIdx >= 0) ? (keepNode[pIdx] || hasKeptAncestor[pIdx]) : false;
+				hasKeptAncestor[nIdx] = ancKept;
+
+				if (isCameraOrLight[nIdx])
+					continue;
+				if (isJoint[nIdx] || isRigidMeshNode[nIdx])
+				{
+					keepNode[nIdx] = true;
+					keptCount++;
+				}
+				else if (!isSkinnedMeshCarrier[nIdx] && hasContentDescendant[nIdx])
+				{
+					// Skip static scene/exporter wrappers above the rig (e.g. Sketchfab_model, RootNode)
+					// while keeping animated group pivots and branching intermediate nodes inside the rig.
+					if (isAnimated[nIdx] || (ancKept && activeChildCount[nIdx] >= 2))
+					{
+						keepNode[nIdx] = true;
+						keptCount++;
+					}
+				}
+			}
+			if (keptCount == 0)
+			{
+				for (int nIdx : orderedNodes)
+				{
+					if (!isCameraOrLight[nIdx] && nodes[nIdx].toObject().contains("mesh"))
+						keepNode[nIdx] = true;
+				}
+			}
+
+			auto makeUnitOrthonormal = [](const Matrix& orig) -> Matrix {
+				double c0x = orig.m[0], c0y = orig.m[1], c0z = orig.m[2];
+				double c1x = orig.m[4], c1y = orig.m[5], c1z = orig.m[6];
+				auto normVec = [](double& x, double& y, double& z, double fx, double fy, double fz) {
+					double l = std::sqrt(x * x + y * y + z * z);
+					if (l > 1e-7) { x /= l; y /= l; z /= l; }
+					else { x = fx; y = fy; z = fz; }
+				};
+				normVec(c0x, c0y, c0z, 1.0, 0.0, 0.0);
+				double d01 = c0x * c1x + c0y * c1y + c0z * c1z;
+				c1x -= d01 * c0x; c1y -= d01 * c0y; c1z -= d01 * c0z;
+				normVec(c1x, c1y, c1z, 0.0, 1.0, 0.0);
+				if (std::abs(c0x * c1x + c0y * c1y + c0z * c1z) > 0.5)
+				{
+					double ax = (std::abs(c0x) < 0.9) ? 1.0 : 0.0;
+					double ay = (std::abs(c0x) < 0.9) ? 0.0 : 1.0;
+					c1x = ay * c0z;
+					c1y = -ax * c0z;
+					c1z = ax * c0y - ay * c0x;
+					normVec(c1x, c1y, c1z, 0.0, 1.0, 0.0);
+				}
+				double c2x = c0y * c1z - c0z * c1y;
+				double c2y = c0z * c1x - c0x * c1z;
+				double c2z = c0x * c1y - c0y * c1x;
+				normVec(c2x, c2y, c2z, 0.0, 0.0, 1.0);
+				return Matrix(
+					c0x, c1x, c2x, orig.m[12],
+					c0y, c1y, c2y, orig.m[13],
+					c0z, c1z, c2z, orig.m[14],
+					0.0, 0.0, 0.0, 1.0
+				);
+			};
+
+			QHash<int, IntType> nodeToBone;
+			QHash<QString, IntType> boneNameCounts;
+			for (int ordIdx = 0; ordIdx < orderedNodes.size(); ordIdx++)
+			{
+				int nIdx = orderedNodes[ordIdx];
+				if (!keepNode[nIdx])
+					continue;
+				QJsonObject nObj = nodes[nIdx].toObject();
+				ExtRigBone bone;
+				bone.gltfNodeIndex = nIdx;
+				bone.name = ExtRigMakeUniqueBoneName(boneNameCounts, nObj["name"].toString(), "Bone", nIdx + 1);
+
+				GltfMat4 gapG;
+				int curWalk = parentNodeOf[nIdx];
+				while (curWalk >= 0 && !keepNode[curWalk])
+				{
+					gapG = matMul(localOrigG[curWalk], gapG);
+					curWalk = parentNodeOf[curWalk];
+				}
+				bone.parentIndex = (curWalk >= 0) ? nodeToBone.value(curWalk, -1) : -1;
+				bone.parentGapOrig = ExtRigConvertYupMatToMineImator(gapG.m, 16.0);
+				bone.restLocalOrig = ExtRigConvertYupMatToMineImator(localOrigG[nIdx].m, 16.0);
+
+				const Matrix& W_orig = worldOrigMi[nIdx];
+				Matrix W_unit = makeUnitOrthonormal(W_orig);
+				bone.restWorld = W_unit;
+				bone.invRestWorld = W_unit.GetInversed();
+				bone.origFromUnit = W_orig * bone.invRestWorld;
+				bone.restLocal = (bone.parentIndex >= 0)
+					? (bone.restWorld * rig->bones[bone.parentIndex].invRestWorld)
+					: bone.restWorld;
+
+				IntType bIdx = rig->bones.size();
+				nodeToBone[nIdx] = bIdx;
+				rig->boneNameToIndex[bone.name] = bIdx;
+				rig->bones.append(bone);
+			}
+
+			// Parse glTF skins & inverseBindMatrices (baked with unit-bone correction origFromUnit)
+			rig->skins.resize(skinsArr.size());
+			for (int si = 0; si < skinsArr.size(); si++)
+			{
+				QJsonObject sObj = skinsArr[si].toObject();
+				QJsonArray jointsArr = sObj["joints"].toArray();
+				AccessorView ibmAcc = getAccessor(sObj.value("inverseBindMatrices").toInt(-1));
+				ExtRigSkin& skin = rig->skins[si];
+				skin.jointBoneIndices.resize(jointsArr.size());
+				skin.inverseBindMatrices.resize(jointsArr.size());
+				for (int j = 0; j < jointsArr.size(); j++)
+				{
+					int jNode = jointsArr[j].toInt(-1);
+					IntType bIdx = nodeToBone.value(jNode, -1);
+					skin.jointBoneIndices[j] = bIdx;
+					if (bIdx >= 0 && bIdx < rig->bones.size())
+						rig->bones[bIdx].isSkinnedJoint = true;
+
+					Matrix ibmOrig = (jNode >= 0 && jNode < worldOrigMi.size())
+						? worldOrigMi[jNode].GetInversed()
+						: Matrix::Identity();
+					if (ibmAcc.ptr && j < ibmAcc.count && ibmAcc.comps >= 16)
+					{
+						double raw[16];
+						for (int k = 0; k < 16; k++) raw[k] = ibmAcc.readComp(j, k);
+						ibmOrig = ExtRigConvertYupMatToMineImator(raw, 16.0);
+					}
+					skin.inverseBindMatrices[j] = (bIdx >= 0 && bIdx < rig->bones.size())
+						? (ibmOrig * rig->bones[bIdx].origFromUnit)
+						: ibmOrig;
+				}
+			}
+
+			// Helper to map/create named morph target slot
+			QHash<QString, int> morphNameToSlot;
+			auto getMorphSlot = [&](const QString& mname, RealType defW) -> int {
+				if (morphNameToSlot.contains(mname))
+					return morphNameToSlot[mname];
+				int idx = rig->morphTargets.size();
+				ExtRigMorphTarget mt;
+				mt.name = mname;
+				mt.defaultWeight = defW;
+				rig->morphTargets.append(mt);
+				morphNameToSlot[mname] = idx;
+				return idx;
+			};
+
+			float gMinX = 1e30f, gMinY = 1e30f, gMinZ = 1e30f;
+			float gMaxX = -1e30f, gMaxY = -1e30f, gMaxZ = -1e30f;
+			for (auto it = matTris.constBegin(); it != matTris.constEnd(); ++it)
+			{
+				for (const ObjTriangleVert& tv : it.value())
+				{
+					gMinX = std::min(gMinX, tv.x); gMinY = std::min(gMinY, tv.y); gMinZ = std::min(gMinZ, tv.z);
+					gMaxX = std::max(gMaxX, tv.x); gMaxY = std::max(gMaxY, tv.y); gMaxZ = std::max(gMaxZ, tv.z);
+				}
+			}
+			RealType globalDiag = (gMinX < gMaxX) ? std::hypot(std::hypot((double)(gMaxX - gMinX), (double)(gMaxY - gMinY)), (double)(gMaxZ - gMinZ)) : 32.0;
+			rig->modelRadius = std::max(8.0, globalDiag * 0.5);
+
+			// Attach skinned/morphed submeshes across all mesh nodes and rigid submeshes onto kept bone nodes
+			for (int nIdx : orderedNodes)
+			{
+				if (isCameraOrLight[nIdx])
+					continue;
+				QJsonObject nObj = nodes[nIdx].toObject();
+				if (!nObj.contains("mesh"))
+					continue;
+				int meshIdx = nObj["mesh"].toInt(-1);
+				if (meshIdx < 0 || meshIdx >= meshes.size())
+					continue;
+				IntType bOwner = nodeToBone.value(nIdx, -1);
+				int skinIdx = nObj.contains("skin") ? nObj["skin"].toInt(-1) : -1;
+				QJsonObject meshObj = meshes[meshIdx].toObject();
+				QJsonArray targetNamesMesh = meshObj["extras"].toObject()["targetNames"].toArray();
+				QJsonArray defWeightsArr = nObj.contains("weights") ? nObj["weights"].toArray() : meshObj["weights"].toArray();
+				QJsonArray prims = meshObj["primitives"].toArray();
+
+				bool hasAnyMorph = false;
+				for (int p = 0; p < prims.size(); p++)
+					if (!prims[p].toObject()["targets"].toArray().isEmpty()) { hasAnyMorph = true; break; }
+
+				if ((skinIdx >= 0 && skinIdx < rig->skins.size()) || hasAnyMorph)
+				{
+					for (int p = 0; p < prims.size(); p++)
+					{
+						QJsonObject prim = prims[p].toObject();
+						int mode = prim["mode"].toInt(4);
+						if (mode != 4 && mode != 5 && mode != 6)
+							continue;
+						int matIdx = prim["material"].toInt(-1);
+						QString matKey = (matIdx >= 0 && matIdx < materials.size()) ? QString("mat_%1").arg(matIdx) : QString("default");
+						QJsonObject attrs = prim["attributes"].toObject();
+						AccessorView posAcc  = getAccessor(attrs.value("POSITION").toInt(-1));
+						if (!posAcc.ptr || posAcc.count <= 0)
+							continue;
+						AccessorView normAcc = getAccessor(attrs.value("NORMAL").toInt(-1));
+						AccessorView tanAcc  = getAccessor(attrs.value("TANGENT").toInt(-1));
+						AccessorView uvAcc   = getAccessor(attrs.value("TEXCOORD_0").toInt(-1));
+						AccessorView colAcc  = getAccessor(attrs.value("COLOR_0").toInt(-1));
+						AccessorView jntAcc  = getAccessor(attrs.value("JOINTS_0").toInt(-1));
+						AccessorView wgtAcc  = getAccessor(attrs.value("WEIGHTS_0").toInt(-1));
+
+						ExtRigSkinnedSubmesh sm;
+						sm.matKey = matKey;
+						sm.skinIndex = (skinIdx >= 0 && skinIdx < rig->skins.size() && jntAcc.ptr && wgtAcc.ptr) ? skinIdx : -1;
+						sm.rigidOwnerBone = bOwner;
+						sm.restVerts.resize(posAcc.count);
+
+						for (int v = 0; v < posAcc.count; v++)
+						{
+							ExtRigSkinnedVert& sv = sm.restVerts[v];
+							sv.px = (float)(posAcc.readComp(v, 0) * 16.0);
+							sv.py = (float)(posAcc.readComp(v, 2) * 16.0);
+							sv.pz = (float)(posAcc.readComp(v, 1) * 16.0);
+							if (normAcc.ptr && v < normAcc.count)
+							{
+								double nx = normAcc.readComp(v, 0), ny = normAcc.readComp(v, 1), nz = normAcc.readComp(v, 2);
+								double nl = std::sqrt(nx * nx + ny * ny + nz * nz);
+								if (nl > 1e-6) { nx /= nl; ny /= nl; nz /= nl; }
+								sv.nx = (float)nx; sv.ny = (float)nz; sv.nz = (float)ny;
+							}
+							if (tanAcc.ptr && v < tanAcc.count)
+							{
+								double tx = tanAcc.readComp(v, 0), ty = tanAcc.readComp(v, 1), tz = tanAcc.readComp(v, 2);
+								double tl = std::sqrt(tx * tx + ty * ty + tz * tz);
+								if (tl > 1e-6) { tx /= tl; ty /= tl; tz /= tl; }
+								sv.tx = (float)tx; sv.ty = (float)tz; sv.tz = (float)ty;
+							}
+							if (uvAcc.ptr && v < uvAcc.count)
+							{
+								sv.u = (float)uvAcc.readComp(v, 0);
+								sv.v = (float)uvAcc.readComp(v, 1);
+							}
+							if (colAcc.ptr && v < colAcc.count)
+							{
+								sv.r = std::clamp((float)colAcc.readComp(v, 0), 0.0f, 1.0f);
+								sv.g = std::clamp((float)colAcc.readComp(v, 1), 0.0f, 1.0f);
+								sv.b = std::clamp((float)colAcc.readComp(v, 2), 0.0f, 1.0f);
+								if (colAcc.comps >= 4) sv.a = std::clamp((float)colAcc.readComp(v, 3), 0.0f, 1.0f);
+							}
+							if (sm.skinIndex >= 0 && v < jntAcc.count && v < wgtAcc.count)
+							{
+								float wSum = 0.0f;
+								for (int k = 0; k < 4; k++)
+								{
+									int jv = (k < jntAcc.comps) ? std::max(0, (int)std::llround(jntAcc.readComp(v, k))) : 0;
+									float wv = (k < wgtAcc.comps) ? std::max(0.0f, (float)wgtAcc.readComp(v, k)) : 0.0f;
+									sv.joints[k] = (uint16_t)std::clamp(jv, 0, 65534);
+									sv.weights[k] = wv;
+									wSum += wv;
+								}
+								if (wSum > 1e-5f)
+									for (int k = 0; k < 4; k++) sv.weights[k] /= wSum;
+								else
+									sv.weights[0] = 1.0f;
+							}
+						}
+
+						int totalIdx = posAcc.count;
+						AccessorView idxAcc;
+						bool hasIdx = false;
+						if (prim.contains("indices"))
+						{
+							idxAcc = getAccessor(prim["indices"].toInt(-1));
+							if (!idxAcc.ptr || idxAcc.count <= 0)
+								continue;
+							hasIdx = true;
+							totalIdx = idxAcc.count;
+						}
+						auto fetchIdx = [&](int k) -> int { return hasIdx ? (int)idxAcc.readComp(k, 0) : k; };
+						auto pushTri = [&](int i0, int i1, int i2) {
+							if (i0 == i1 || i1 == i2 || i0 == i2) return;
+							if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= posAcc.count || i1 >= posAcc.count || i2 >= posAcc.count) return;
+							// Y<->Z swap flips handedness once, so (i0, i2, i1) preserves outward winding
+							sm.indices.append((uint32_t)i0);
+							sm.indices.append((uint32_t)i2);
+							sm.indices.append((uint32_t)i1);
+						};
+						if (mode == 4)
+						{
+							for (int i = 0; i + 2 < totalIdx; i += 3)
+								pushTri(fetchIdx(i), fetchIdx(i + 1), fetchIdx(i + 2));
+						}
+						else if (mode == 5)
+						{
+							for (int i = 0; i + 2 < totalIdx; i++)
+							{
+								int ia = fetchIdx(i), ib = fetchIdx(i + 1), ic = fetchIdx(i + 2);
+								if ((i & 1) == 0) pushTri(ia, ib, ic);
+								else pushTri(ib, ia, ic);
+							}
+						}
+						else if (mode == 6)
+						{
+							int i0 = fetchIdx(0);
+							for (int i = 1; i + 1 < totalIdx; i++)
+								pushTri(i0, fetchIdx(i), fetchIdx(i + 1));
+						}
+						if (sm.indices.size() < 3)
+							continue;
+
+						// Ensure rest-pose triangle winding points outward (matches runtime skin/rigid evaluation & cofactor normals)
+						{
+							struct RestMat3x4 { double m[12]; };
+							struct RestMat3x3 { double m[9]; };
+							const bool hasSkinSm = (sm.skinIndex >= 0 && sm.skinIndex < rig->skins.size());
+							QVector<RestMat3x4> restSkinMats;
+							QVector<RestMat3x3> restNormMats;
+							auto makeNormMat = [](const Matrix& smat, RestMat3x3& nm) {
+								double a00 = smat.m[0], a01 = smat.m[4], a02 = smat.m[8];
+								double a10 = smat.m[1], a11 = smat.m[5], a12 = smat.m[9];
+								double a20 = smat.m[2], a21 = smat.m[6], a22 = smat.m[10];
+								double c00 = a11 * a22 - a12 * a21, c01 = -(a10 * a22 - a12 * a20), c02 = a10 * a21 - a11 * a20;
+								double c10 = -(a01 * a22 - a02 * a21), c11 = a00 * a22 - a02 * a20, c12 = -(a00 * a21 - a01 * a20);
+								double c20 = a01 * a12 - a02 * a11, c21 = -(a00 * a12 - a02 * a10), c22 = a00 * a11 - a01 * a10;
+								double det = a00 * c00 + a01 * c01 + a02 * c02;
+								if (det < 0.0) { c00=-c00; c01=-c01; c02=-c02; c10=-c10; c11=-c11; c12=-c12; c20=-c20; c21=-c21; c22=-c22; }
+								nm = { c00, c01, c02, c10, c11, c12, c20, c21, c22 };
+							};
+							if (hasSkinSm)
+							{
+								const ExtRigSkin& skin = rig->skins[sm.skinIndex];
+								restSkinMats.resize(skin.jointBoneIndices.size());
+								restNormMats.resize(skin.jointBoneIndices.size());
+								for (int j = 0; j < skin.jointBoneIndices.size(); j++)
+								{
+									IntType bIdx = skin.jointBoneIndices[j];
+									Matrix invBind = (j < skin.inverseBindMatrices.size()) ? skin.inverseBindMatrices[j] : Matrix::Identity();
+									Matrix bw = (bIdx >= 0 && bIdx < rig->bones.size()) ? rig->bones[bIdx].restWorld : Matrix::Identity();
+									Matrix smat = invBind * bw;
+									restSkinMats[j] = { smat.m[0], smat.m[4], smat.m[8], smat.m[12], smat.m[1], smat.m[5], smat.m[9], smat.m[13], smat.m[2], smat.m[6], smat.m[10], smat.m[14] };
+									makeNormMat(smat, restNormMats[j]);
+								}
+							}
+							else
+							{
+								Matrix smat = (sm.rigidOwnerBone >= 0 && sm.rigidOwnerBone < rig->bones.size())
+									? (rig->bones[sm.rigidOwnerBone].origFromUnit * rig->bones[sm.rigidOwnerBone].restWorld)
+									: Matrix::Identity();
+								restSkinMats.resize(1);
+								restNormMats.resize(1);
+								restSkinMats[0] = { smat.m[0], smat.m[4], smat.m[8], smat.m[12], smat.m[1], smat.m[5], smat.m[9], smat.m[13], smat.m[2], smat.m[6], smat.m[10], smat.m[14] };
+								makeNormMat(smat, restNormMats[0]);
+							}
+
+							QVector<WindingPos> evalPos(posAcc.count);
+							QVector<WindingPos> evalNrm(posAcc.count);
+							const int nMats = restSkinMats.size();
+							for (int v = 0; v < posAcc.count; v++)
+							{
+								const ExtRigSkinnedVert& sv = sm.restVerts[v];
+								double ox = 0.0, oy = 0.0, oz = 0.0, onx = 0.0, ony = 0.0, onz = 0.0;
+								if (hasSkinSm)
+								{
+									double wSum = 0.0;
+									for (int k = 0; k < 4; k++)
+									{
+										double w = sv.weights[k];
+										uint16_t jIdx = sv.joints[k];
+										if (w <= 1e-6 || jIdx >= (uint16_t)nMats) continue;
+										const auto& M = restSkinMats[jIdx].m;
+										const auto& N = restNormMats[jIdx].m;
+										ox  += (M[0]*sv.px + M[1]*sv.py + M[2]*sv.pz  + M[3]) * w;
+										oy  += (M[4]*sv.px + M[5]*sv.py + M[6]*sv.pz  + M[7]) * w;
+										oz  += (M[8]*sv.px + M[9]*sv.py + M[10]*sv.pz + M[11]) * w;
+										onx += (N[0]*sv.nx + N[1]*sv.ny + N[2]*sv.nz) * w;
+										ony += (N[3]*sv.nx + N[4]*sv.ny + N[5]*sv.nz) * w;
+										onz += (N[6]*sv.nx + N[7]*sv.ny + N[8]*sv.nz) * w;
+										wSum += w;
+									}
+									if (wSum <= 1e-5) { ox = sv.px; oy = sv.py; oz = sv.pz; onx = sv.nx; ony = sv.ny; onz = sv.nz; }
+								}
+								else
+								{
+									const auto& M = restSkinMats[0].m;
+									const auto& N = restNormMats[0].m;
+									ox  = M[0]*sv.px + M[1]*sv.py + M[2]*sv.pz  + M[3];
+									oy  = M[4]*sv.px + M[5]*sv.py + M[6]*sv.pz  + M[7];
+									oz  = M[8]*sv.px + M[9]*sv.py + M[10]*sv.pz + M[11];
+									onx = N[0]*sv.nx + N[1]*sv.ny + N[2]*sv.nz;
+									ony = N[3]*sv.nx + N[4]*sv.ny + N[5]*sv.nz;
+									onz = N[6]*sv.nx + N[7]*sv.ny + N[8]*sv.nz;
+								}
+								evalPos[v] = { ox, oy, oz };
+								evalNrm[v] = { onx, ony, onz };
+							}
+
+							bool flipIdxWinding = false;
+							if (normAcc.ptr)
+							{
+								double alignSum = 0.0;
+								for (int i = 0; i + 2 < sm.indices.size(); i += 3)
+								{
+									const WindingPos& p0 = evalPos[sm.indices[i]];
+									const WindingPos& p1 = evalPos[sm.indices[i + 1]];
+									const WindingPos& p2 = evalPos[sm.indices[i + 2]];
+									const WindingPos& n0 = evalNrm[sm.indices[i]];
+									const WindingPos& n1 = evalNrm[sm.indices[i + 1]];
+									const WindingPos& n2 = evalNrm[sm.indices[i + 2]];
+									double ex1 = p1.x - p0.x, ey1 = p1.y - p0.y, ez1 = p1.z - p0.z;
+									double ex2 = p2.x - p0.x, ey2 = p2.y - p0.y, ez2 = p2.z - p0.z;
+									double gx = ey1 * ez2 - ez1 * ey2, gy = ez1 * ex2 - ex1 * ez2, gz = ex1 * ey2 - ey1 * ex2;
+									double nx = n0.x + n1.x + n2.x, ny = n0.y + n1.y + n2.y, nz = n0.z + n1.z + n2.z;
+									if ((gx*gx + gy*gy + gz*gz) > 1e-12 && (nx*nx + ny*ny + nz*nz) > 1e-12)
+										alignSum += gx * nx + gy * ny + gz * nz;
+								}
+								flipIdxWinding = (alignSum < 0.0);
+							}
+							else
+							{
+								BoolType isClosed = false;
+								flipIdxWinding = CheckClosedManifoldNegativeVolume(sm.indices.size() / 3, [&](IntType t, WindingPos& p0, WindingPos& p1, WindingPos& p2) {
+									const int ii = (int)t * 3;
+									p0 = evalPos[sm.indices[ii]];
+									p1 = evalPos[sm.indices[ii + 1]];
+									p2 = evalPos[sm.indices[ii + 2]];
+								}, isClosed);
+							}
+							if (flipIdxWinding)
+							{
+								for (int i = 0; i + 2 < sm.indices.size(); i += 3)
+									std::swap(sm.indices[i + 1], sm.indices[i + 2]);
+							}
+						}
+
+						// Compute smooth fallback normals & tangents when missing from glTF attributes
+						if (!normAcc.ptr || !tanAcc.ptr)
+						{
+							QVector<double> accN(posAcc.count * 3, 0.0), accT(posAcc.count * 3, 0.0);
+							for (int i = 0; i + 2 < sm.indices.size(); i += 3)
+							{
+								uint32_t i0 = sm.indices[i], i1 = sm.indices[i + 1], i2 = sm.indices[i + 2];
+								const ExtRigSkinnedVert& v0 = sm.restVerts[(int)i0];
+								const ExtRigSkinnedVert& v1 = sm.restVerts[(int)i1];
+								const ExtRigSkinnedVert& v2 = sm.restVerts[(int)i2];
+								double ex1 = v1.px - v0.px, ey1 = v1.py - v0.py, ez1 = v1.pz - v0.pz;
+								double ex2 = v2.px - v0.px, ey2 = v2.py - v0.py, ez2 = v2.pz - v0.pz;
+								double nx = ey1 * ez2 - ez1 * ey2, ny = ez1 * ex2 - ex1 * ez2, nz = ex1 * ey2 - ey1 * ex2;
+								accN[i0 * 3 + 0] += nx; accN[i0 * 3 + 1] += ny; accN[i0 * 3 + 2] += nz;
+								accN[i1 * 3 + 0] += nx; accN[i1 * 3 + 1] += ny; accN[i1 * 3 + 2] += nz;
+								accN[i2 * 3 + 0] += nx; accN[i2 * 3 + 1] += ny; accN[i2 * 3 + 2] += nz;
+
+								double du1 = v1.u - v0.u, dv1 = v1.v - v0.v;
+								double du2 = v2.u - v0.u, dv2 = v2.v - v0.v;
+								double denom = du1 * dv2 - dv1 * du2;
+								if (std::abs(denom) > 1e-8)
+								{
+									double inv = 1.0 / denom;
+									double tx = (ex1 * dv2 - ex2 * dv1) * inv;
+									double ty = (ey1 * dv2 - ey2 * dv1) * inv;
+									double tz = (ez1 * dv2 - ez2 * dv1) * inv;
+									accT[i0 * 3 + 0] += tx; accT[i0 * 3 + 1] += ty; accT[i0 * 3 + 2] += tz;
+									accT[i1 * 3 + 0] += tx; accT[i1 * 3 + 1] += ty; accT[i1 * 3 + 2] += tz;
+									accT[i2 * 3 + 0] += tx; accT[i2 * 3 + 1] += ty; accT[i2 * 3 + 2] += tz;
+								}
+							}
+							for (int v = 0; v < posAcc.count; v++)
+							{
+								if (!normAcc.ptr)
+								{
+									double l = std::sqrt(accN[v*3]*accN[v*3] + accN[v*3+1]*accN[v*3+1] + accN[v*3+2]*accN[v*3+2]);
+									if (l > 1e-8) { sm.restVerts[v].nx = (float)(accN[v*3]/l); sm.restVerts[v].ny = (float)(accN[v*3+1]/l); sm.restVerts[v].nz = (float)(accN[v*3+2]/l); }
+								}
+								if (!tanAcc.ptr)
+								{
+									double l = std::sqrt(accT[v*3]*accT[v*3] + accT[v*3+1]*accT[v*3+1] + accT[v*3+2]*accT[v*3+2]);
+									if (l > 1e-8) { sm.restVerts[v].tx = (float)(accT[v*3]/l); sm.restVerts[v].ty = (float)(accT[v*3+1]/l); sm.restVerts[v].tz = (float)(accT[v*3+2]/l); }
+								}
+							}
+						}
+
+						int smIdx = rig->skinnedSubmeshes.size();
+						rig->skinnedSubmeshes.append(std::move(sm));
+
+						// Parse morph targets on this primitive
+						QJsonArray targetsArr = prim["targets"].toArray();
+						QJsonArray primTargetNames = prim["extras"].toObject()["targetNames"].toArray();
+						for (int ti = 0; ti < targetsArr.size(); ti++)
+						{
+							QString tname;
+							if (ti < primTargetNames.size()) tname = primTargetNames[ti].toString();
+							if (tname.isEmpty() && ti < targetNamesMesh.size()) tname = targetNamesMesh[ti].toString();
+							if (tname.isEmpty()) tname = QString("Shape %1").arg(ti + 1);
+							RealType defW = (ti < defWeightsArr.size()) ? defWeightsArr[ti].toDouble(0.0) : 0.0;
+
+							int slotIdx = getMorphSlot(tname, defW);
+							ExtRigMorphTarget& mt = rig->morphTargets[slotIdx];
+							if (mt.submeshDeltas.size() <= smIdx)
+								mt.submeshDeltas.resize(smIdx + 1);
+
+							QJsonObject tAttrs = targetsArr[ti].toObject();
+							AccessorView dPos = getAccessor(tAttrs.value("POSITION").toInt(-1));
+							AccessorView dNorm = getAccessor(tAttrs.value("NORMAL").toInt(-1));
+							if (!dPos.ptr) continue;
+
+							int count = std::min(posAcc.count, dPos.count);
+							for (int v = 0; v < count; v++)
+							{
+								float dx = (float)(dPos.readComp(v, 0) * 16.0);
+								float dy = (float)(dPos.readComp(v, 2) * 16.0);
+								float dz = (float)(dPos.readComp(v, 1) * 16.0);
+								float dnx = 0.0f, dny = 0.0f, dnz = 0.0f;
+								if (dNorm.ptr && v < dNorm.count)
+								{
+									dnx = (float)dNorm.readComp(v, 0);
+									dny = (float)dNorm.readComp(v, 2);
+									dnz = (float)dNorm.readComp(v, 1);
+								}
+								if (std::abs(dx) > 1e-5f || std::abs(dy) > 1e-5f || std::abs(dz) > 1e-5f ||
+								    std::abs(dnx) > 1e-4f || std::abs(dny) > 1e-4f || std::abs(dnz) > 1e-4f)
+								{
+									mt.submeshDeltas[smIdx].append({ (uint32_t)v, dx, dy, dz, dnx, dny, dnz });
+								}
+							}
+						}
+					}
+				}
+				else if (bOwner >= 0)
+				{
+					// Rigid mesh node in hierarchy: transform by bone.origFromUnit into unit-bone space
+					GltfMat4 origFromUnitG;
+					const Matrix& C = rig->bones[bOwner].origFromUnit;
+					const int pSwap[3] = { 0, 2, 1 };
+					for (int c = 0; c < 3; c++)
+						for (int r = 0; r < 3; r++)
+							origFromUnitG.m[c * 4 + r] = C.m[pSwap[c] * 4 + pSwap[r]];
+					origFromUnitG.m[3] = origFromUnitG.m[7] = origFromUnitG.m[11] = 0.0;
+					origFromUnitG.m[12] = C.m[12] / 16.0;
+					origFromUnitG.m[13] = C.m[14] / 16.0;
+					origFromUnitG.m[14] = C.m[13] / 16.0;
+					origFromUnitG.m[15] = 1.0;
+
+					QStringList localOrder;
+					QHash<QString, QVector<ObjTriangleVert>> localMatTris;
+					processMeshTo(meshIdx, origFromUnitG, localMatTris, localOrder);
+					for (auto it = localMatTris.constBegin(); it != localMatTris.constEnd(); ++it)
+					{
+						IntType vb = BuildSubmeshVbufFromTris(it.value());
+						if (vb > 0)
+							rig->bones[bOwner].rigidVbufMap[it.key()] = vb;
+					}
+				}
+			}
+
+			// Ensure all morph targets have submeshDeltas array matching skinnedSubmeshes count
+			for (ExtRigMorphTarget& mt : rig->morphTargets)
+			{
+				if (mt.submeshDeltas.size() < rig->skinnedSubmeshes.size())
+					mt.submeshDeltas.resize(rig->skinnedSubmeshes.size());
+			}
+
+			// Parse glTF animations (translation, rotation, scale, morph weights)
+			for (int ai = 0; ai < animsArr.size(); ai++)
+			{
+				QJsonObject aObj = animsArr[ai].toObject();
+				QJsonArray samplers = aObj["samplers"].toArray();
+				QJsonArray channels = aObj["channels"].toArray();
+				ExtRigAnimation anim;
+				anim.name = aObj["name"].toString().trimmed();
+				if (anim.name.isEmpty())
+					anim.name = QString("Animation %1").arg(ai + 1);
+
+				for (int ci = 0; ci < channels.size(); ci++)
+				{
+					QJsonObject ch = channels[ci].toObject();
+					int sampIdx = ch["sampler"].toInt(-1);
+					if (sampIdx < 0 || sampIdx >= samplers.size())
+						continue;
+					QJsonObject tgt = ch["target"].toObject();
+					if (!tgt.contains("node"))
+						continue;
+					int nodeIdx = tgt["node"].toInt(-1);
+					IntType bIdx = nodeToBone.value(nodeIdx, -1);
+
+					QString pathStr = tgt["path"].toString().toLower();
+					ExtRigAnimTrack tr;
+					if (pathStr == "translation") tr.kind = ExtRigAnimTrack::Translation;
+					else if (pathStr == "rotation") tr.kind = ExtRigAnimTrack::Rotation;
+					else if (pathStr == "scale") tr.kind = ExtRigAnimTrack::Scale;
+					else if (pathStr == "weights") tr.kind = ExtRigAnimTrack::Weights;
+					else continue;
+
+					if (tr.kind != ExtRigAnimTrack::Weights && bIdx < 0)
+						continue;
+
+					QJsonObject smp = samplers[sampIdx].toObject();
+					QString interpStr = smp["interpolation"].toString("LINEAR").toUpper();
+					tr.interp = (interpStr == "STEP") ? 1 : ((interpStr == "CUBICSPLINE") ? 2 : 0);
+
+					AccessorView inAcc = getAccessor(smp["input"].toInt(-1));
+					AccessorView outAcc = getAccessor(smp["output"].toInt(-1));
+					if (!inAcc.ptr || !outAcc.ptr || inAcc.count <= 0 || outAcc.count <= 0)
+						continue;
+
+					tr.boneIndex = (tr.kind == ExtRigAnimTrack::Weights) ? -1 : bIdx;
+					tr.rotationIsEulerDeg = false;
+					int tCount = inAcc.count;
+					tr.times.resize(tCount);
+					for (int k = 0; k < tCount; k++)
+					{
+						RealType t = inAcc.readComp(k, 0);
+						tr.times[k] = t;
+						anim.duration = std::max(anim.duration, t);
+					}
+
+					if (tr.kind == ExtRigAnimTrack::Weights)
+					{
+						int scalarsPerKf = std::max(1, outAcc.count / ((tr.interp == 2) ? (tCount * 3) : tCount));
+						tr.values.resize(tCount);
+						for (int k = 0; k < tCount; k++)
+						{
+							int base = (tr.interp == 2) ? (k * 3 * scalarsPerKf + scalarsPerKf) : (k * scalarsPerKf);
+							QVector<RealType> wv(scalarsPerKf);
+							for (int m = 0; m < scalarsPerKf && (base + m) < outAcc.count; m++)
+								wv[m] = outAcc.readComp(base + m, 0);
+							tr.values[k] = wv;
+						}
+					}
+					else
+					{
+						int comps = (tr.kind == ExtRigAnimTrack::Rotation) ? 4 : 3;
+						tr.values.resize(tCount);
+						for (int k = 0; k < tCount; k++)
+						{
+							int elemIdx = (tr.interp == 2) ? (k * 3 + 1) : k;
+							QVector<RealType> v(comps, 0.0);
+							if (elemIdx < outAcc.count)
+							{
+								for (int c = 0; c < std::min(comps, outAcc.comps); c++)
+									v[c] = outAcc.readComp(elemIdx, c);
+							}
+							tr.values[k] = v;
+						}
+					}
+					anim.tracks.append(std::move(tr));
+				}
+				if (!anim.tracks.isEmpty())
+					rig->animations.append(std::move(anim));
+			}
+
+			// Compute smart visual bone tips from child bone positions or fallback model scale
+			QVector<QVector<int>> childList(rig->bones.size());
+			for (int b = 0; b < rig->bones.size(); b++)
+			{
+				if (rig->bones[b].parentIndex >= 0 && rig->bones[b].parentIndex < rig->bones.size())
+					childList[rig->bones[b].parentIndex].append(b);
+			}
+			for (int b = 0; b < rig->bones.size(); b++)
+			{
+				ExtRigBone& bone = rig->bones[b];
+				if (!childList[b].isEmpty())
+				{
+					VecType sumWorld(0, 0, 0);
+					for (int c : childList[b])
+						sumWorld = vec3_add(sumWorld, VecType(rig->bones[c].restWorld.m[12], rig->bones[c].restWorld.m[13], rig->bones[c].restWorld.m[14]));
+					VecType avgWorld = vec3_mul(sumWorld, 1.0 / (RealType)childList[b].size());
+					VecType localOffset = point3D_mul_matrix(avgWorld, MatrixType(bone.invRestWorld));
+					if (vec3_length(localOffset) > 0.35)
+					{
+						bone.localTip = localOffset;
+						bone.visualLength = vec3_length(localOffset);
+						continue;
+					}
+				}
+				RealType leafLen = std::max(2.5, (double)rig->modelRadius * 0.12);
+				bone.localTip = VecType(0.0, 0.0, leafLen);
+				bone.visualLength = leafLen;
+			}
+
+			ext_rig_register(sInt(model_block_map), rig);
+		}
 		return true;
+	}
+
+	// =========================================================================
+	// Molang Expression Evaluator (Blockbench / Bedrock animation tracks)
+	// =========================================================================
+	namespace BbMolang
+	{
+		struct Token
+		{
+			enum Type { End, Num, Ident, Op, LParen, RParen, Comma, Semi, Quest, Colon, Assign };
+			Type type = End;
+			double num = 0.0;
+			QString text;
+		};
+
+		static QVector<Token> Tokenize(const QString& expr, bool* outTimeDep = nullptr)
+		{
+			QVector<Token> out;
+			bool timeDep = false;
+			int i = 0, n = expr.size();
+			while (i < n)
+			{
+				QChar ch = expr[i];
+				if (ch.isSpace()) { i++; continue; }
+				if (ch.isDigit() || (ch == '.' && i + 1 < n && expr[i + 1].isDigit()))
+				{
+					int start = i;
+					while (i < n && (expr[i].isDigit() || expr[i] == '.')) i++;
+					if (i < n && (expr[i] == 'e' || expr[i] == 'E'))
+					{
+						i++;
+						if (i < n && (expr[i] == '+' || expr[i] == '-')) i++;
+						while (i < n && expr[i].isDigit()) i++;
+					}
+					Token t; t.type = Token::Num; t.num = expr.mid(start, i - start).toDouble();
+					out.append(t);
+					continue;
+				}
+				if (ch.isLetter() || ch == '_')
+				{
+					int start = i;
+					while (i < n && (expr[i].isLetterOrNumber() || expr[i] == '_' || expr[i] == '.')) i++;
+					QString id = expr.mid(start, i - start).toLower();
+					if (id.contains("anim_time") || id.contains("life_time") || id.startsWith("query.") || id.startsWith("q."))
+						timeDep = true;
+					Token t; t.type = Token::Ident; t.text = id;
+					out.append(t);
+					continue;
+				}
+				if (i + 1 < n)
+				{
+					QString two = expr.mid(i, 2);
+					if (two == "==" || two == "!=" || two == "<=" || two == ">=" || two == "&&" || two == "||")
+					{
+						Token t; t.type = Token::Op; t.text = two;
+						out.append(t); i += 2; continue;
+					}
+				}
+				Token t;
+				if (ch == '(') t.type = Token::LParen;
+				else if (ch == ')') t.type = Token::RParen;
+				else if (ch == ',') t.type = Token::Comma;
+				else if (ch == ';') t.type = Token::Semi;
+				else if (ch == '?') t.type = Token::Quest;
+				else if (ch == ':') t.type = Token::Colon;
+				else if (ch == '=') t.type = Token::Assign;
+				else { t.type = Token::Op; t.text = QString(ch); }
+				out.append(t);
+				i++;
+			}
+			Token eof; eof.type = Token::End; out.append(eof);
+			if (outTimeDep) *outTimeDep = timeDep;
+			return out;
+		}
+
+		class Parser
+		{
+		public:
+			Parser(const QVector<Token>& toks, double animTime, double lifeTime)
+				: m_toks(toks), m_animTime(animTime), m_lifeTime(lifeTime) {}
+
+			double Run()
+			{
+				double lastVal = 0.0;
+				while (Cur().type != Token::End)
+				{
+					if (Cur().type == Token::Semi) { m_pos++; continue; }
+					bool isReturn = (Cur().type == Token::Ident && Cur().text == "return");
+					if (isReturn)
+					{
+						m_pos++;
+						lastVal = ParseTernary();
+						return lastVal;
+					}
+					if (Cur().type == Token::Ident && Peek(1).type == Token::Assign)
+					{
+						QString varName = Cur().text;
+						m_pos += 2;
+						lastVal = ParseTernary();
+						m_vars[varName] = lastVal;
+					}
+					else
+					{
+						lastVal = ParseTernary();
+					}
+					while (Cur().type == Token::Semi) m_pos++;
+				}
+				return lastVal;
+			}
+
+		private:
+			const Token& Cur() const { return (m_pos < m_toks.size()) ? m_toks[m_pos] : m_toks.last(); }
+			const Token& Peek(int off) const { int p = m_pos + off; return (p >= 0 && p < m_toks.size()) ? m_toks[p] : m_toks.last(); }
+
+			double ParseTernary()
+			{
+				double c = ParseOr();
+				if (Cur().type == Token::Quest)
+				{
+					m_pos++;
+					double tVal = ParseTernary();
+					if (Cur().type == Token::Colon)
+					{
+						m_pos++;
+						double fVal = ParseTernary();
+						return (std::abs(c) > 1e-12) ? tVal : fVal;
+					}
+					return (std::abs(c) > 1e-12) ? tVal : 0.0;
+				}
+				return c;
+			}
+			double ParseOr()
+			{
+				double v = ParseAnd();
+				while (Cur().type == Token::Op && Cur().text == "||") { m_pos++; double r = ParseAnd(); v = (std::abs(v) > 1e-12 || std::abs(r) > 1e-12) ? 1.0 : 0.0; }
+				return v;
+			}
+			double ParseAnd()
+			{
+				double v = ParseEq();
+				while (Cur().type == Token::Op && Cur().text == "&&") { m_pos++; double r = ParseEq(); v = (std::abs(v) > 1e-12 && std::abs(r) > 1e-12) ? 1.0 : 0.0; }
+				return v;
+			}
+			double ParseEq()
+			{
+				double v = ParseRel();
+				while (Cur().type == Token::Op && (Cur().text == "==" || Cur().text == "!="))
+				{
+					QString op = Cur().text; m_pos++; double r = ParseRel();
+					bool eq = std::abs(v - r) < 1e-9;
+					v = ((op == "==") ? eq : !eq) ? 1.0 : 0.0;
+				}
+				return v;
+			}
+			double ParseRel()
+			{
+				double v = ParseAdd();
+				while (Cur().type == Token::Op && (Cur().text == "<" || Cur().text == ">" || Cur().text == "<=" || Cur().text == ">="))
+				{
+					QString op = Cur().text; m_pos++; double r = ParseAdd();
+					if (op == "<") v = (v < r) ? 1.0 : 0.0;
+					else if (op == ">") v = (v > r) ? 1.0 : 0.0;
+					else if (op == "<=") v = (v <= r) ? 1.0 : 0.0;
+					else v = (v >= r) ? 1.0 : 0.0;
+				}
+				return v;
+			}
+			double ParseAdd()
+			{
+				double v = ParseMul();
+				while (Cur().type == Token::Op && (Cur().text == "+" || Cur().text == "-"))
+				{
+					QString op = Cur().text; m_pos++; double r = ParseMul();
+					v = (op == "+") ? (v + r) : (v - r);
+				}
+				return v;
+			}
+			double ParseMul()
+			{
+				double v = ParsePow();
+				while (Cur().type == Token::Op && (Cur().text == "*" || Cur().text == "/" || Cur().text == "%"))
+				{
+					QString op = Cur().text; m_pos++; double r = ParsePow();
+					if (op == "*") v *= r;
+					else if (op == "/") v = (std::abs(r) > 1e-12) ? (v / r) : 0.0;
+					else v = (std::abs(r) > 1e-12) ? std::fmod(v, r) : 0.0;
+				}
+				return v;
+			}
+			double ParsePow()
+			{
+				double v = ParseUnary();
+				if (Cur().type == Token::Op && Cur().text == "^")
+				{
+					m_pos++; double e = ParsePow();
+					v = std::pow(v, e);
+				}
+				return v;
+			}
+			double ParseUnary()
+			{
+				if (Cur().type == Token::Op)
+				{
+					if (Cur().text == "-") { m_pos++; return -ParseUnary(); }
+					if (Cur().text == "+") { m_pos++; return ParseUnary(); }
+					if (Cur().text == "!") { m_pos++; return (std::abs(ParseUnary()) <= 1e-12) ? 1.0 : 0.0; }
+				}
+				return ParsePrimary();
+			}
+			double ParsePrimary()
+			{
+				if (Cur().type == Token::Num) { double v = Cur().num; m_pos++; return v; }
+				if (Cur().type == Token::LParen)
+				{
+					m_pos++;
+					double v = ParseTernary();
+					if (Cur().type == Token::RParen) m_pos++;
+					return v;
+				}
+				if (Cur().type == Token::Ident)
+				{
+					QString id = Cur().text;
+					m_pos++;
+					if (Cur().type == Token::LParen)
+					{
+						m_pos++;
+						QVector<double> args;
+						if (Cur().type != Token::RParen)
+						{
+							while (true)
+							{
+								args.append(ParseTernary());
+								if (Cur().type == Token::Comma) { m_pos++; continue; }
+								break;
+							}
+						}
+						if (Cur().type == Token::RParen) m_pos++;
+						return CallFunc(id, args);
+					}
+					if (m_vars.contains(id)) return m_vars[id];
+					if (id == "math.pi" || id == "pi") return 3.14159265358979323846;
+					if (id == "true") return 1.0;
+					if (id == "false") return 0.0;
+					if (id == "query.anim_time" || id == "q.anim_time" || id == "anim_time") return m_animTime;
+					if (id == "query.life_time" || id == "q.life_time" || id == "life_time") return m_lifeTime;
+					return 0.0;
+				}
+				m_pos++;
+				return 0.0;
+			}
+			double CallFunc(const QString& fn, const QVector<double>& a) const
+			{
+				constexpr double d2r = 0.017453292519943295769;
+				constexpr double r2d = 57.295779513082320877;
+				auto arg = [&](int i, double def = 0.0) { return (i >= 0 && i < a.size()) ? a[i] : def; };
+				if (fn == "math.sin" || fn == "sin") return std::sin(arg(0) * d2r);
+				if (fn == "math.cos" || fn == "cos") return std::cos(arg(0) * d2r);
+				if (fn == "math.tan" || fn == "tan") return std::tan(arg(0) * d2r);
+				if (fn == "math.asin" || fn == "asin") return std::asin(std::clamp(arg(0), -1.0, 1.0)) * r2d;
+				if (fn == "math.acos" || fn == "acos") return std::acos(std::clamp(arg(0), -1.0, 1.0)) * r2d;
+				if (fn == "math.atan" || fn == "atan") return std::atan(arg(0)) * r2d;
+				if (fn == "math.atan2" || fn == "atan2") return std::atan2(arg(0), arg(1)) * r2d;
+				if (fn == "math.abs" || fn == "abs") return std::abs(arg(0));
+				if (fn == "math.floor" || fn == "floor") return std::floor(arg(0));
+				if (fn == "math.ceil" || fn == "ceil") return std::ceil(arg(0));
+				if (fn == "math.round" || fn == "round") return std::round(arg(0));
+				if (fn == "math.trunc" || fn == "trunc") return std::trunc(arg(0));
+				if (fn == "math.sign" || fn == "sign") { double v = arg(0); return (v > 0.0) ? 1.0 : ((v < 0.0) ? -1.0 : 0.0); }
+				if (fn == "math.sqrt" || fn == "sqrt") return std::sqrt(std::max(0.0, arg(0)));
+				if (fn == "math.pow" || fn == "pow") return std::pow(arg(0), arg(1));
+				if (fn == "math.exp" || fn == "exp") return std::exp(arg(0));
+				if (fn == "math.ln" || fn == "ln") return std::log(std::max(1e-12, arg(0)));
+				if (fn == "math.mod" || fn == "mod") { double d = arg(1); return (std::abs(d) > 1e-12) ? std::fmod(arg(0), d) : 0.0; }
+				if (fn == "math.min" || fn == "min") return std::min(arg(0), arg(1));
+				if (fn == "math.max" || fn == "max") return std::max(arg(0), arg(1));
+				if (fn == "math.clamp" || fn == "clamp") { double lo = arg(1), hi = arg(2); if (lo > hi) std::swap(lo, hi); return std::clamp(arg(0), lo, hi); }
+				if (fn == "math.lerp" || fn == "lerp") { double v0 = arg(0), v1 = arg(1), t = arg(2); return v0 + (v1 - v0) * t; }
+				if (fn == "math.lerprotate" || fn == "lerprotate")
+				{
+					double a0 = std::fmod(arg(0), 360.0), a1 = std::fmod(arg(1), 360.0), t = arg(2);
+					double diff = std::fmod(a1 - a0 + 540.0, 360.0) - 180.0;
+					return a0 + diff * t;
+				}
+				if (fn == "math.hermite_blend") { double t = std::clamp(arg(0), 0.0, 1.0); return 3.0 * t * t - 2.0 * t * t * t; }
+				if (fn == "math.die_roll" || fn == "math.random") return (arg(1) + arg(2, 1.0)) * 0.5;
+				if (fn == "math.die_roll_integer" || fn == "math.random_integer") return std::round((arg(1) + arg(2, 1.0)) * 0.5);
+				return 0.0;
+			}
+
+			const QVector<Token>& m_toks;
+			int m_pos = 0;
+			double m_animTime = 0.0;
+			double m_lifeTime = 0.0;
+			QHash<QString, double> m_vars;
+		};
+
+		static bool CheckTimeDependent(const QJsonValue& v)
+		{
+			if (!v.isString()) return false;
+			bool td = false;
+			Tokenize(v.toString(), &td);
+			return td;
+		}
+
+		static double Eval(const QJsonValue& v, double animTime, double lifeTime = -1.0)
+		{
+			if (v.isDouble()) return v.toDouble();
+			if (v.isBool()) return v.toBool() ? 1.0 : 0.0;
+			if (!v.isString()) return 0.0;
+			QString s = v.toString().trimmed();
+			if (s.isEmpty()) return 0.0;
+			bool ok = false;
+			double direct = s.toDouble(&ok);
+			if (ok) return direct;
+			if (lifeTime < 0.0) lifeTime = animTime;
+			QVector<Token> toks = Tokenize(s);
+			Parser p(toks, animTime, lifeTime);
+			double r = p.Run();
+			return std::isfinite(r) ? r : 0.0;
+		}
 	}
 
 	static BoolType LoadBlockbenchBbmodel(ScopeAny self, const QString& path)
@@ -3195,10 +5293,13 @@ namespace CppProject
 			return false;
 
 		const QDir baseDir = QFileInfo(path).absoluteDir();
+		const QJsonObject metaObj = root["meta"].toObject();
+		const QString modelFormat = metaObj["model_format"].toString().trimmed().toLower();
+		const bool isJavaBlockFormat = (modelFormat == "java_block" || modelFormat == "java_item");
 		QJsonObject resObj = root["resolution"].toObject();
 		double resW = std::max(1.0, resObj["width"].toDouble(16.0));
 		double resH = std::max(1.0, resObj["height"].toDouble(16.0));
-		bool rootBoxUv = root["box_uv"].toBool(false) || root["meta"].toObject()["box_uv"].toBool(false);
+		bool rootBoxUv = root["box_uv"].toBool(false) || metaObj["box_uv"].toBool(false);
 
 		struct BbTexInfo
 		{
@@ -3206,41 +5307,137 @@ namespace CppProject
 			double uvW = 16.0;
 			double uvH = 16.0;
 		};
+		QVector<BbTexInfo> texByIndex;
 		QHash<QString, BbTexInfo> texRefMap;
 		QHash<QString, IntType> matTextures;
 		QHash<QString, IntType> matMaterialTextures;
 		QHash<QString, IntType> matNormalTextures;
 		QHash<QString, ExternalSubmeshMeta> matMetas;
+		QHash<QString, ExtMatTexHints> matHints;
+
+		QSet<int> matHasVertexAlpha;
+		QHash<QString, QImage> matAlphaProbeImg;
+		QSet<QString> matExplicitDoubleSided;
+		QSet<QString> matBaseHasCutout;
+		QSet<QString> matBaseZeroThick;
+
+		auto BbFaceRegionAlphaClass = [](const QImage& img, double uMin, double vMin, double uMax, double vMax) -> int {
+			if (img.isNull() || img.width() <= 0 || img.height() <= 0)
+				return 0;
+			const int w = img.width(), h = img.height();
+			if (uMin > uMax) std::swap(uMin, uMax);
+			if (vMin > vMax) std::swap(vMin, vMax);
+			int ix0 = (int)std::floor(uMin * w + 1e-3);
+			int ix1 = std::max(ix0, (int)std::ceil(uMax * w - 1e-3) - 1);
+			int iy0 = (int)std::floor(vMin * h + 1e-3);
+			int iy1 = std::max(iy0, (int)std::ceil(vMax * h - 1e-3) - 1);
+			if (ix1 - ix0 >= w) { ix0 = 0; ix1 = w - 1; }
+			if (iy1 - iy0 >= h) { iy0 = 0; iy1 = h - 1; }
+			int transCount = 0;
+			bool hasCutout = false;
+			for (int yy = iy0; yy <= iy1; yy++)
+			{
+				int py = ((yy % h) + h) % h;
+				const uchar* row = img.constScanLine(py);
+				for (int xx = ix0; xx <= ix1; xx++)
+				{
+					int px = ((xx % w) + w) % w;
+					uchar a = row[px * 4 + 3];
+					if (a > 4 && a < 248)
+						transCount++;
+					else if (a <= 128)
+						hasCutout = true;
+				}
+			}
+			if (transCount > 0)
+				return 2; // BLEND
+			if (hasCutout)
+				return 1; // MASK
+			return 0; // OPAQUE
+		};
+
+		auto parseFrameOrder = [](const QJsonValue& v) -> QVector<IntType> {
+			QVector<IntType> order;
+			if (v.isArray())
+			{
+				for (const auto& item : v.toArray())
+				{
+					if (item.isDouble()) order.append((IntType)item.toInt());
+					else if (item.isObject()) order.append((IntType)item.toObject()["index"].toInt(0));
+				}
+			}
+			else if (v.isString())
+			{
+				QStringList parts = v.toString().split(QRegularExpression("[\\s,;]+"), Qt::SkipEmptyParts);
+				for (const QString& p : parts)
+				{
+					bool ok = false;
+					int idx = p.toInt(&ok);
+					if (ok && idx >= 0) order.append((IntType)idx);
+				}
+			}
+			return order;
+		};
+
+		auto buildSingleEmissiveLabS = [](const QImage& frameRgba) -> IntType {
+			if (frameRgba.isNull())
+				return -1;
+			QImage rgba = frameRgba.convertToFormat(QImage::Format_RGBA8888);
+			QImage labS(rgba.width(), rgba.height(), QImage::Format_RGBA8888);
+			for (int y = 0; y < rgba.height(); y++)
+			{
+				const uchar* src = rgba.constScanLine(y);
+				uchar* dst = labS.scanLine(y);
+				for (int x = 0; x < rgba.width(); x++)
+				{
+					int idx = x * 4;
+					int maxRgb = std::max({ (int)src[idx + 0], (int)src[idx + 1], (int)src[idx + 2] });
+					int aVal = src[idx + 3];
+					float emVal = (aVal > 8 && maxRgb > 8) ? (std::min(maxRgb, aVal) / 255.0f) : 0.0f;
+					int emByte = (emVal > 0.004f) ? std::clamp((int)std::round(emVal * 254.0f), 1, 254) : 255;
+					dst[idx + 0] = 102; // default smoothness for ~0.6 roughness
+					dst[idx + 1] = 10;  // dielectric F0 = 0.04
+					dst[idx + 2] = 0;
+					dst[idx + 3] = (uchar)emByte;
+				}
+			}
+			return BuildTextureFromQImage(labS);
+		};
 
 		QJsonArray texturesArr = root["textures"].toArray();
+		texByIndex.reserve(texturesArr.size());
 		for (int i = 0; i < texturesArr.size(); i++)
 		{
 			QJsonObject tobj = texturesArr[i].toObject();
 			QString matKey = QString("bb_tex_%1").arg(i);
 			BbTexInfo info;
 			info.matKey = matKey;
-			info.uvW = std::max(1.0, tobj["uv_width"].toDouble(resW));
-			info.uvH = std::max(1.0, tobj["uv_height"].toDouble(resH));
+			double texUvW = (tobj.contains("uv_width") && tobj["uv_width"].toDouble(0.0) > 0.0) ? tobj["uv_width"].toDouble() : resW;
+			double texUvH = (tobj.contains("uv_height") && tobj["uv_height"].toDouble(0.0) > 0.0) ? tobj["uv_height"].toDouble() : resH;
+			info.uvW = std::max(1.0, texUvW);
+			info.uvH = std::max(1.0, texUvH);
 
-			texRefMap[QString::number(i)] = info;
-			if (tobj.contains("id"))
-				texRefMap[tobj["id"].toVariant().toString()] = info;
-			if (tobj.contains("uuid"))
-				texRefMap[tobj["uuid"].toString()] = info;
+			ExtMatTexHints& mh = matHints[matKey];
+			mh.matKey = matKey;
+			mh.rawMatName = tobj["name"].toString().trimmed();
+			AppendUniqueHint(mh.diffuseHints, tobj["relative_path"].toString());
+			AppendUniqueHint(mh.diffuseHints, tobj["path"].toString());
+			AppendUniqueHint(mh.diffuseHints, tobj["name"].toString());
 
-			LoadedExtMaterial lm;
-			QString src = tobj["source"].toString();
+			QImage rawImg;
+			QString resolvedDiskPath;
+			QString src = tobj["source"].toString().trimmed();
 			if (src.startsWith("data:"))
 			{
 				int comma = src.indexOf(',');
 				if (comma > 0)
-				{
-					QImage qimg = LoadImageFromDataQuiet(QByteArray::fromBase64(src.mid(comma + 1).toUtf8()));
-					if (!qimg.isNull())
-						lm.diffuseImg = qimg.convertToFormat(QImage::Format_RGBA8888);
-				}
+					rawImg = LoadImageFromDataQuiet(QByteArray::fromBase64(src.mid(comma + 1).toUtf8()));
 			}
-			else
+			else if (!src.isEmpty() && !src.contains('/') && !src.contains('\\') && src.length() > 32)
+			{
+				rawImg = LoadImageFromDataQuiet(QByteArray::fromBase64(src.toUtf8()));
+			}
+			if (rawImg.isNull())
 			{
 				for (const QString& cand : { tobj["relative_path"].toString(), tobj["path"].toString(), tobj["name"].toString() })
 				{
@@ -3249,19 +5446,175 @@ namespace CppProject
 					QString resolved = ResolveMeshCompanionPath(baseDir, baseDir, cand);
 					if (!resolved.isEmpty())
 					{
-						QImage qimg = LoadImageQuiet(resolved);
-						if (!qimg.isNull())
+						rawImg = LoadImageQuiet(resolved);
+						if (!rawImg.isNull())
 						{
-							lm.diffuseImg = qimg.convertToFormat(QImage::Format_RGBA8888);
+							resolvedDiskPath = resolved;
 							break;
 						}
 					}
 				}
 			}
-			lm.hasDiffuseMap = !lm.diffuseImg.isNull();
+			if (!rawImg.isNull())
+				rawImg = rawImg.convertToFormat(QImage::Format_RGBA8888);
+
+			// Animated vertical sprite-sheet detection (e.g. 16x256 Blade textures)
+			int explicitFrameH = tobj["frame_height"].toInt(0);
+			bool hasAnimMeta = tobj.contains("frame_time") || tobj.contains("frame_order") || tobj.contains("frame_order_type") || tobj.contains("frame_interpolate") || explicitFrameH > 0;
+			int frameH = 0;
+			if (explicitFrameH > 0)
+			{
+				frameH = explicitFrameH;
+			}
+			else if (!rawImg.isNull())
+			{
+				if (tobj.contains("uv_width") && tobj.contains("uv_height") && texUvW > 0.0 && texUvH > 0.0)
+					frameH = std::max(1, (int)std::llround((double)rawImg.width() * (texUvH / texUvW)));
+				else if (isJavaBlockFormat)
+					frameH = rawImg.width();
+				else if (texUvW > 0.0 && texUvH > 0.0)
+					frameH = std::max(1, (int)std::llround((double)rawImg.width() * (texUvH / texUvW)));
+				else
+					frameH = rawImg.width();
+
+				if (hasAnimMeta && frameH >= rawImg.height() && rawImg.height() >= rawImg.width() * 2 && (rawImg.height() % rawImg.width()) == 0)
+					frameH = rawImg.width();
+			}
+
+			bool isAnimatedStrip = (!rawImg.isNull() && frameH > 0 && rawImg.height() >= frameH * 2 && (hasAnimMeta || (rawImg.height() % frameH == 0 && frameH <= rawImg.width() * 2)));
+			QVector<QImage> slicedFrames;
+			if (isAnimatedStrip)
+			{
+				int numFrames = rawImg.height() / frameH;
+				slicedFrames.reserve(numFrames);
+				for (int f = 0; f < numFrames; f++)
+					slicedFrames.append(rawImg.copy(0, f * frameH, rawImg.width(), frameH));
+			}
+			if (!rawImg.isNull() && frameH > 0 && hasAnimMeta && texUvH >= texUvW * 2.0 && std::abs(texUvH - (double)rawImg.height()) < 1.5)
+				info.uvH = std::max(1.0, info.uvW * ((double)frameH / (double)std::max(1, rawImg.width())));
+
+			// Register array index separately from string lookup keys so texture "id" cannot collide with numeric index
+			texByIndex.append(info);
+			auto registerKey = [&](const QString& k, bool overwrite = true) {
+				if (k.isEmpty()) return;
+				if (overwrite || !texRefMap.contains(k))
+					texRefMap[k] = info;
+				if (!k.startsWith('#') && (overwrite || !texRefMap.contains("#" + k)))
+					texRefMap["#" + k] = info;
+			};
+			if (tobj.contains("id")) registerKey(tobj["id"].toVariant().toString());
+			if (tobj.contains("uuid")) registerKey(tobj["uuid"].toString());
+			if (tobj.contains("name"))
+			{
+				QString tname = tobj["name"].toString();
+				registerKey(tname);
+				registerKey(QFileInfo(tname).completeBaseName());
+			}
+			registerKey(QString::number(i), false);
+
+			LoadedExtMaterial lm;
+			if (tobj["render_sides"].toString().trimmed().toLower() == "double")
+				lm.doubleSided = true;
+			QString renderMode = tobj["render_mode"].toString().trimmed().toLower();
+			if (renderMode == "translucent" || renderMode == "blend")
+				lm.explicitAlphaMode = 2;
+			else if (renderMode == "cutout" || renderMode == "alpha_test")
+				lm.explicitAlphaMode = 1;
+			else if (renderMode == "emissive" || renderMode == "additive")
+			{
+				lm.explicitAlphaMode = 1;
+				lm.emissiveStrength = 1.0f;
+				lm.keR = lm.keG = lm.keB = 1.0f;
+			}
+			else if (renderMode == "normal" || renderMode == "default")
+			{
+				lm.explicitAlphaMode = -1;
+			}
+
+			QImage baseFrame = slicedFrames.isEmpty() ? rawImg : slicedFrames[0];
+			if (!baseFrame.isNull())
+			{
+				lm.diffuseImg = baseFrame;
+				lm.hasDiffuseMap = true;
+				if (renderMode == "emissive" || renderMode == "additive")
+					lm.emissiveImg = baseFrame;
+			}
+			mh.scalars = CopyScalarsFromLoadedMat(lm);
+			mh.hadDiffuseTexture = !baseFrame.isNull();
+			mh.loadedDiffusePath = resolvedDiskPath;
+
 			IntType diffTex = -1, matTex = -1, normTex = -1;
 			ExternalSubmeshMeta meta;
 			BuildExternalMaterialTextures(matKey, lm, diffTex, matTex, normTex, meta);
+			if (lm.doubleSided)
+				matExplicitDoubleSided.insert(matKey);
+			if (lm.explicitAlphaMode < 0 && meta.alphaMode == 2 && !baseFrame.isNull())
+				matAlphaProbeImg[matKey] = baseFrame.convertToFormat(QImage::Format_RGBA8888);
+
+			if (slicedFrames.size() >= 2)
+			{
+				if (lm.explicitAlphaMode < 0)
+				{
+					bool anyTranslucent = false;
+					bool anyCutout = false;
+					for (int f = 1; f < slicedFrames.size(); f++)
+					{
+						QImage fr = (slicedFrames[f].format() == QImage::Format_RGBA8888) ? slicedFrames[f] : slicedFrames[f].convertToFormat(QImage::Format_RGBA8888);
+						const int totalPx = fr.width() * fr.height();
+						int translucentPx = 0;
+						bool frameCutout = false;
+						for (int y = 0; y < fr.height(); y++)
+						{
+							const uchar* row = fr.constScanLine(y);
+							for (int x = 0; x < fr.width(); x++)
+							{
+								uchar aVal = row[x * 4 + 3];
+								if (aVal > 4 && aVal < 248)
+									translucentPx++;
+								else if (aVal <= 128)
+									frameCutout = true;
+							}
+						}
+						if (totalPx > 0 && translucentPx > std::max(1, totalPx / 64))
+							anyTranslucent = true;
+						else if (frameCutout || translucentPx > 0)
+							anyCutout = true;
+					}
+					if (anyTranslucent)
+						meta.alphaMode = std::max(meta.alphaMode, (IntType)2);
+					else if (anyCutout)
+						meta.alphaMode = std::max(meta.alphaMode, (IntType)1);
+					if (meta.alphaMode != 0)
+						meta.doubleSided = true;
+				}
+
+				meta.animDiffuseFrames.reserve(slicedFrames.size());
+				meta.animDiffuseFrames.append(diffTex);
+				for (int f = 1; f < slicedFrames.size(); f++)
+				{
+					IntType fTex = BuildTextureFromQImage(slicedFrames[f]);
+					meta.animDiffuseFrames.append((fTex > 0) ? fTex : diffTex);
+				}
+				meta.animFrameTime = std::max(0.05, tobj["frame_time"].toDouble(1.0));
+				meta.animFrameOrder = parseFrameOrder(tobj["frame_order"]);
+				QString foType = tobj["frame_order_type"].toString().trimmed().toLower();
+				if (foType == "backwards") meta.animOrderType = 1;
+				else if (foType == "back_and_forth" || foType == "ping_pong") meta.animOrderType = 2;
+				else meta.animOrderType = 0;
+				meta.animInterpolate = tobj["frame_interpolate"].toBool(false);
+
+				if (renderMode == "emissive" || renderMode == "additive")
+				{
+					meta.animMaterialFrames.reserve(slicedFrames.size());
+					meta.animMaterialFrames.append(matTex);
+					for (int f = 1; f < slicedFrames.size(); f++)
+					{
+						IntType mTex = buildSingleEmissiveLabS(slicedFrames[f]);
+						meta.animMaterialFrames.append((mTex > 0) ? mTex : matTex);
+					}
+				}
+			}
+
 			matTextures[matKey] = diffTex;
 			if (matTex > 0)
 				matMaterialTextures[matKey] = matTex;
@@ -3280,18 +5633,19 @@ namespace CppProject
 				return vec3(a[0].toDouble(d0), a[1].toDouble(d0), a[2].toDouble(d0));
 			return vec3(d0, d0, d0);
 		};
-		auto rotatePointEulerXYZ = [](const VecType& pt, const VecType& origin, const VecType& rotDeg) -> VecType {
+		auto rotatePointEulerZYX = [](const VecType& pt, const VecType& origin, const VecType& rotDeg) -> VecType {
 			double rx = rotDeg.x * 0.017453292519943295;
 			double ry = rotDeg.y * 0.017453292519943295;
 			double rz = rotDeg.z * 0.017453292519943295;
 			double x = pt.x - origin.x;
 			double y = pt.y - origin.y;
 			double z = pt.z - origin.z;
-			if (std::abs(rz) > 1e-6)
+			// Blockbench / Three.js uses intrinsic Euler 'ZYX' (Rz * Ry * Rx): apply X, then Y, then Z
+			if (std::abs(rx) > 1e-6)
 			{
-				double c = std::cos(rz), s = std::sin(rz);
-				double nx = c * x - s * y, ny = s * x + c * y;
-				x = nx; y = ny;
+				double c = std::cos(rx), s = std::sin(rx);
+				double ny = c * y - s * z, nz = s * y + c * z;
+				y = ny; z = nz;
 			}
 			if (std::abs(ry) > 1e-6)
 			{
@@ -3299,11 +5653,11 @@ namespace CppProject
 				double nx = c * x + s * z, nz = -s * x + c * z;
 				x = nx; z = nz;
 			}
-			if (std::abs(rx) > 1e-6)
+			if (std::abs(rz) > 1e-6)
 			{
-				double c = std::cos(rx), s = std::sin(rx);
-				double ny = c * y - s * z, nz = s * y + c * z;
-				y = ny; z = nz;
+				double c = std::cos(rz), s = std::sin(rz);
+				double nx = c * x - s * y, ny = s * x + c * y;
+				x = nx; y = ny;
 			}
 			return vec3(x + origin.x, y + origin.y, z + origin.z);
 		};
@@ -3321,14 +5675,35 @@ namespace CppProject
 		QHash<QString, QVector<BbPivotRot>> elemChainMap;
 		QHash<QString, bool> hiddenElemMap;
 
-		std::function<void(const QJsonValue&, QVector<BbPivotRot>, bool)> walkOutliner =
-			[&](const QJsonValue& val, QVector<BbPivotRot> chain, bool parentVis) {
+		struct BbBoneBuildInfo
+		{
+			QString name;
+			QString uuid;
+			IntType parentBone = -1;
+			VecType originBb = vec3(0, 0, 0);
+			VecType rotDegBb = vec3(0, 0, 0);
+		};
+		QVector<BbBoneBuildInfo> bbBones;
+		QHash<QString, IntType> bbUuidToBone;
+		QHash<QString, IntType> bbLowerNameToBone;
+		QHash<QString, IntType> bbBoneNameCounts;
+		QHash<QString, IntType> elemOwnerBone;
+
+		std::function<void(const QJsonValue&, QVector<BbPivotRot>, bool, IntType)> walkOutliner =
+			[&](const QJsonValue& val, QVector<BbPivotRot> chain, bool parentVis, IntType parentBoneIdx) {
 			if (val.isString())
 			{
 				QString eid = val.toString();
-				elemChainMap[eid] = chain;
-				if (!parentVis)
-					hiddenElemMap[eid] = true;
+				if (!groupsByUuid.contains(eid))
+				{
+					elemChainMap[eid] = chain;
+					elemOwnerBone[eid] = parentBoneIdx;
+					if (!parentVis)
+						hiddenElemMap[eid] = true;
+					return;
+				}
+				// Blockbench 5.0 string UUID referencing a group inside root["groups"]
+				walkOutliner(QJsonValue(groupsByUuid[eid]), chain, parentVis, parentBoneIdx);
 				return;
 			}
 			if (!val.isObject())
@@ -3340,31 +5715,71 @@ namespace CppProject
 			BbPivotRot pr;
 			pr.origin = parseVec3(go.contains("origin") ? go["origin"].toArray() : refGo["origin"].toArray());
 			pr.rotDeg = parseVec3(go.contains("rotation") ? go["rotation"].toArray() : refGo["rotation"].toArray());
+
+			BbBoneBuildInfo bi;
+			QString rawName = go.contains("name") ? go["name"].toString() : refGo["name"].toString();
+			bi.name = ExtRigMakeUniqueBoneName(bbBoneNameCounts, rawName, "Bone", bbBones.size() + 1);
+			bi.uuid = guuid;
+			bi.parentBone = parentBoneIdx;
+			bi.originBb = pr.origin;
+			bi.rotDegBb = pr.rotDeg;
+			IntType thisBoneIdx = bbBones.size();
+			bbBones.append(bi);
+			if (!guuid.isEmpty())
+				bbUuidToBone[guuid] = thisBoneIdx;
+			if (!rawName.trimmed().isEmpty() && !bbLowerNameToBone.contains(rawName.trimmed().toLower()))
+				bbLowerNameToBone[rawName.trimmed().toLower()] = thisBoneIdx;
+
 			// Inner group appears earlier so we apply innermost -> outermost
 			chain.prepend(pr);
-			QJsonArray children = go["children"].toArray();
+			QJsonArray children = go.contains("children") ? go["children"].toArray() : refGo["children"].toArray();
 			for (int c = 0; c < children.size(); c++)
-				walkOutliner(children[c], chain, vis);
+				walkOutliner(children[c], chain, vis, thisBoneIdx);
 		};
 		QJsonArray outliner = root["outliner"].toArray();
 		for (int i = 0; i < outliner.size(); i++)
-			walkOutliner(outliner[i], QVector<BbPivotRot>(), true);
+			walkOutliner(outliner[i], QVector<BbPivotRot>(), true, -1);
+
+		const bool hasBbAnimations = !root["animations"].toArray().isEmpty();
+		IntType rootFallbackBone = -1;
+		QVector<QHash<QString, QVector<ObjTriangleVert>>> boneLocalMatTris;
+		auto ensureFallbackRootBone = [&]() -> IntType {
+			if (rootFallbackBone >= 0)
+				return rootFallbackBone;
+			BbBoneBuildInfo bi;
+			bi.name = ExtRigMakeUniqueBoneName(bbBoneNameCounts, "Root", "Root", 0);
+			bi.parentBone = -1;
+			rootFallbackBone = bbBones.size();
+			bbBones.append(bi);
+			bbLowerNameToBone["root"] = rootFallbackBone;
+			boneLocalMatTris.resize(bbBones.size());
+			return rootFallbackBone;
+		};
+		if (bbBones.isEmpty() && hasBbAnimations)
+			ensureFallbackRootBone();
+		const bool buildBbRig = (!bbBones.isEmpty());
+		boneLocalMatTris.resize(bbBones.size());
 
 		auto transformBbPoint = [&](VecType pt, const VecType& elemOrig, const VecType& elemRot, const QVector<BbPivotRot>& groupChain) -> VecType {
-			pt = rotatePointEulerXYZ(pt, elemOrig, elemRot);
+			pt = rotatePointEulerZYX(pt, elemOrig, elemRot);
 			for (const BbPivotRot& gr : groupChain)
-				pt = rotatePointEulerXYZ(pt, gr.origin, gr.rotDeg);
+				pt = rotatePointEulerZYX(pt, gr.origin, gr.rotDeg);
 			// Blockbench Y-up pixels -> Mine-imator Z-up pixels (1 block = 16 px)
 			return vec3(pt.Real(X_), pt.Real(Z_), pt.Real(Y_));
+		};
+		auto transformBbPointLocal = [&](VecType pt, const VecType& elemOrig, const VecType& elemRot, VecType boneOrigBb) -> VecType {
+			pt = rotatePointEulerZYX(pt, elemOrig, elemRot);
+			return vec3(pt.Real(X_) - boneOrigBb.Real(X_), pt.Real(Z_) - boneOrigBb.Real(Z_), pt.Real(Y_) - boneOrigBb.Real(Y_));
 		};
 
 		QStringList matOrder;
 		QHash<QString, QVector<ObjTriangleVert>> matTris;
 
-		auto emitBbQuadOrTri = [&](const QString& matKey, VecType p0, VecType p1, VecType p2,
-		                           QPointF uv0, QPointF uv1, QPointF uv2, const VecType& hintNormal) {
-			if (!matOrder.contains(matKey))
-				matOrder.append(matKey);
+		auto emitBbQuadOrTriTo = [](QHash<QString, QVector<ObjTriangleVert>>& dstTris, QStringList* dstOrder,
+		                            const QString& matKey, VecType p0, VecType p1, VecType p2,
+		                            QPointF uv0, QPointF uv1, QPointF uv2, const VecType& hintNormal) {
+			if (dstOrder && !dstOrder->contains(matKey))
+				dstOrder->append(matKey);
 			VecType e1 = vec3_sub(p1, p0);
 			VecType e2 = vec3_sub(p2, p0);
 			VecType crossN = vec3_cross(e1, e2);
@@ -3380,33 +5795,47 @@ namespace CppProject
 				         (float)n.x, (float)n.y, (float)n.z,
 				         (float)uv.x(), (float)uv.y() };
 			};
-			matTris[matKey].append(mkVert(p0, uv0));
-			matTris[matKey].append(mkVert(p1, uv1));
-			matTris[matKey].append(mkVert(p2, uv2));
+			dstTris[matKey].append(mkVert(p0, uv0));
+			dstTris[matKey].append(mkVert(p1, uv1));
+			dstTris[matKey].append(mkVert(p2, uv2));
 		};
 
 		auto resolveFaceMat = [&](const QJsonValue& texVal, BbTexInfo& outInfo) -> QString {
 			if (texVal.isBool() && !texVal.toBool())
 				return QString();
-			if (texVal.isNull() || texVal.isUndefined())
+			if (texVal.isDouble())
 			{
-				if (!texturesArr.isEmpty())
+				int tidx = texVal.toInt();
+				if (tidx >= 0 && tidx < texByIndex.size())
 				{
-					outInfo = texRefMap.value("0");
+					outInfo = texByIndex[tidx];
 					return outInfo.matKey;
 				}
-				outInfo = { "default", resW, resH };
-				return "default";
 			}
-			QString key = texVal.isDouble() ? QString::number(texVal.toInt()) : texVal.toString();
-			if (texRefMap.contains(key))
+			if (!texVal.isNull() && !texVal.isUndefined())
 			{
-				outInfo = texRefMap[key];
-				return outInfo.matKey;
+				QString key = texVal.isDouble() ? QString::number(texVal.toInt()) : texVal.toString().trimmed();
+				if (texRefMap.contains(key))
+				{
+					outInfo = texRefMap[key];
+					return outInfo.matKey;
+				}
+				if (key.startsWith('#') && texRefMap.contains(key.mid(1)))
+				{
+					outInfo = texRefMap[key.mid(1)];
+					return outInfo.matKey;
+				}
+				bool ok = false;
+				int idx = key.toInt(&ok);
+				if (ok && idx >= 0 && idx < texByIndex.size())
+				{
+					outInfo = texByIndex[idx];
+					return outInfo.matKey;
+				}
 			}
-			if (!texturesArr.isEmpty())
+			if (!texByIndex.isEmpty())
 			{
-				outInfo = texRefMap.value("0");
+				outInfo = texByIndex[0];
 				return outInfo.matKey;
 			}
 			outInfo = { "default", resW, resH };
@@ -3426,16 +5855,35 @@ namespace CppProject
 			VecType elemRot  = parseVec3(elem["rotation"].toArray());
 			QString etype = elem["type"].toString("cube").toLower();
 
+			IntType ownerBone = -1;
+			VecType ownerOrigBb = vec3(0, 0, 0);
+			if (buildBbRig)
+			{
+				ownerBone = elemOwnerBone.contains(euuid) ? elemOwnerBone[euuid] : -1;
+				if (ownerBone < 0 || ownerBone >= bbBones.size())
+					ownerBone = ensureFallbackRootBone();
+				ownerOrigBb = bbBones[ownerBone].originBb;
+			}
+
 			if (etype == "mesh")
 			{
 				QJsonObject vertsObj = elem["vertices"].toObject();
-				QHash<QString, VecType> vmap;
+				QHash<QString, VecType> vmap, vmapLocal;
 				for (auto it = vertsObj.begin(); it != vertsObj.end(); ++it)
 				{
 					QJsonArray va = it.value().toArray();
 					if (va.size() >= 3)
-						vmap[it.key()] = transformBbPoint(vec3(va[0].toDouble(), va[1].toDouble(), va[2].toDouble()), elemOrig, elemRot, gChain);
+					{
+						// Mesh vertices are stored local to elem["origin"] in Blockbench!
+						VecType pRaw = vec3(va[0].toDouble() + elemOrig.x, va[1].toDouble() + elemOrig.y, va[2].toDouble() + elemOrig.z);
+						vmap[it.key()] = transformBbPoint(pRaw, elemOrig, elemRot, gChain);
+						if (buildBbRig && ownerBone >= 0)
+							vmapLocal[it.key()] = transformBbPointLocal(pRaw, elemOrig, elemRot, ownerOrigBb);
+					}
 				}
+				QHash<QString, QVector<ObjTriangleVert>> elemWorldTris;
+				QHash<QString, QVector<ObjTriangleVert>> elemLocalTris;
+				QStringList elemMats;
 				QJsonObject facesObj = elem["faces"].toObject();
 				for (auto fit = facesObj.begin(); fit != facesObj.end(); ++fit)
 				{
@@ -3448,21 +5896,139 @@ namespace CppProject
 					if (matKey.isEmpty())
 						continue;
 					QJsonObject uvMapObj = fobj["uv"].toObject();
-					QVector<VecType> pts;
+					QVector<VecType> pts, ptsL;
 					QVector<QPointF> fuvs;
+					double fUMin = 1e30, fVMin = 1e30, fUMax = -1e30, fVMax = -1e30;
 					for (int k = 0; k < fvArr.size(); k++)
 					{
 						QString vid = fvArr[k].toString();
 						pts.append(vmap.value(vid, vec3(0, 0, 0)));
+						if (buildBbRig && ownerBone >= 0)
+							ptsL.append(vmapLocal.value(vid, vec3(0, 0, 0)));
 						QJsonArray uva = uvMapObj[vid].toArray();
 						double u = (uva.size() >= 2) ? (uva[0].toDouble() / tInfo.uvW) : 0.0;
 						double v = (uva.size() >= 2) ? (uva[1].toDouble() / tInfo.uvH) : 0.0;
 						fuvs.append(QPointF(u, v));
+						fUMin = std::min(fUMin, u); fVMin = std::min(fVMin, v);
+						fUMax = std::max(fUMax, u); fVMax = std::max(fVMax, v);
+					}
+					QString targetKey = matKey;
+					if (matAlphaProbeImg.contains(matKey))
+					{
+						int cls = BbFaceRegionAlphaClass(matAlphaProbeImg[matKey], fUMin, fVMin, fUMax, fVMax);
+						if (cls == 2)
+							targetKey = matKey + "__blend";
+						else if (cls == 1)
+							matBaseHasCutout.insert(matKey);
+					}
+					if (!elemMats.contains(targetKey))
+						elemMats.append(targetKey);
+					// Sort 4+ vertex polygon faces into cyclic order around centroid in best-fit 2D plane
+					if (pts.size() >= 4)
+					{
+						VecType centroid(0.0, 0.0, 0.0);
+						for (const VecType& p : pts)
+							centroid = vec3(centroid.x + p.x, centroid.y + p.y, centroid.z + p.z);
+						double invN = 1.0 / (double)pts.size();
+						centroid = vec3(centroid.x * invN, centroid.y * invN, centroid.z * invN);
+
+						VecType bestN(0.0, 0.0, 0.0);
+						double bestLen2 = 0.0;
+						for (int a = 0; a < pts.size(); a++)
+						{
+							VecType da = vec3_sub(pts[a], centroid);
+							for (int b = a + 1; b < pts.size(); b++)
+							{
+								VecType cr = vec3_cross(da, vec3_sub(pts[b], centroid));
+								double l2 = cr.x * cr.x + cr.y * cr.y + cr.z * cr.z;
+								if (l2 > bestLen2) { bestLen2 = l2; bestN = cr; }
+							}
+						}
+						if (bestLen2 > 1e-12)
+						{
+							bestN = vec3_normalize(bestN);
+							VecType axisRef = (std::abs(bestN.z) < 0.9) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+							VecType uAx = vec3_normalize(vec3_cross(axisRef, bestN));
+							VecType vAx = vec3_normalize(vec3_cross(bestN, uAx));
+							QVector<int> order(pts.size());
+							QVector<double> ang(pts.size());
+							for (int k = 0; k < pts.size(); k++)
+							{
+								order[k] = k;
+								VecType d = vec3_sub(pts[k], centroid);
+								ang[k] = std::atan2(vec3_dot(d, vAx), vec3_dot(d, uAx));
+							}
+							std::sort(order.begin(), order.end(), [&](int a, int b) { return ang[a] < ang[b]; });
+							QVector<VecType> sPts(pts.size()), sPtsL;
+							QVector<QPointF> sUvs(pts.size());
+							if (ptsL.size() == pts.size())
+								sPtsL.resize(pts.size());
+							for (int k = 0; k < pts.size(); k++)
+							{
+								int src = order[k];
+								sPts[k] = pts[src];
+								sUvs[k] = fuvs[src];
+								if (!sPtsL.isEmpty())
+									sPtsL[k] = ptsL[src];
+							}
+							pts = std::move(sPts);
+							fuvs = std::move(sUvs);
+							if (!sPtsL.isEmpty())
+								ptsL = std::move(sPtsL);
+						}
 					}
 					for (int k = 1; k + 1 < pts.size(); k++)
 					{
 						VecType nrm = vec3_normalize(vec3_cross(vec3_sub(pts[k + 1], pts[0]), vec3_sub(pts[k], pts[0])));
-						emitBbQuadOrTri(matKey, pts[0], pts[k + 1], pts[k], fuvs[0], fuvs[k + 1], fuvs[k], nrm);
+						emitBbQuadOrTriTo(elemWorldTris, nullptr, targetKey, pts[0], pts[k + 1], pts[k], fuvs[0], fuvs[k + 1], fuvs[k], nrm);
+						if (buildBbRig && ownerBone >= 0 && ptsL.size() == pts.size())
+						{
+							VecType nrmL = vec3_normalize(vec3_cross(vec3_sub(ptsL[k + 1], ptsL[0]), vec3_sub(ptsL[k], ptsL[0])));
+							emitBbQuadOrTriTo(elemLocalTris, nullptr, targetKey, ptsL[0], ptsL[k + 1], ptsL[k], fuvs[0], fuvs[k + 1], fuvs[k], nrmL);
+						}
+					}
+				}
+				// Verify whole mesh element volume winding; mark open mesh sheets double-sided
+				if (!elemWorldTris.isEmpty())
+				{
+					QVector<ObjTriangleVert> flatElemTris;
+					for (const QString& mk : elemMats)
+						flatElemTris.append(elemWorldTris.value(mk));
+					BoolType isClosed = false;
+					BoolType negVol = CheckClosedManifoldNegativeVolume(flatElemTris.size() / 3, [&](IntType t, WindingPos& p0, WindingPos& p1, WindingPos& p2) {
+						const int ii = (int)t * 3;
+						p0 = { flatElemTris[ii].x, flatElemTris[ii].y, flatElemTris[ii].z };
+						p1 = { flatElemTris[ii + 1].x, flatElemTris[ii + 1].y, flatElemTris[ii + 1].z };
+						p2 = { flatElemTris[ii + 2].x, flatElemTris[ii + 2].y, flatElemTris[ii + 2].z };
+					}, isClosed);
+					if (isClosed && negVol)
+					{
+						for (auto it = elemWorldTris.begin(); it != elemWorldTris.end(); ++it)
+							FlipTriangleVerts(it.value(), true);
+						for (auto it = elemLocalTris.begin(); it != elemLocalTris.end(); ++it)
+							FlipTriangleVerts(it.value(), true);
+					}
+					else if (!isClosed)
+					{
+						for (const QString& mk : elemMats)
+						{
+							if (!matMetas.contains(mk))
+							{
+								ExternalSubmeshMeta m;
+								m.key = mk;
+								matMetas[mk] = m;
+							}
+							matMetas[mk].doubleSided = true;
+						}
+					}
+					for (const QString& mk : elemMats)
+					{
+						if (!matOrder.contains(mk))
+							matOrder.append(mk);
+						if (elemWorldTris.contains(mk))
+							matTris[mk].append(elemWorldTris[mk]);
+						if (buildBbRig && ownerBone >= 0 && elemLocalTris.contains(mk))
+							boneLocalMatTris[ownerBone][mk].append(elemLocalTris[mk]);
 					}
 				}
 				continue;
@@ -3480,10 +6046,12 @@ namespace CppProject
 			if (y0 > y1) std::swap(y0, y1);
 			if (z0 > z1) std::swap(z0, z1);
 
-			double dx = std::round(std::abs(toA[0].toDouble() - fromA[0].toDouble()));
-			double dy = std::round(std::abs(toA[1].toDouble() - fromA[1].toDouble()));
-			double dz = std::round(std::abs(toA[2].toDouble() - fromA[2].toDouble()));
+			const bool isZeroThickness = (std::abs(x1 - x0) < 1e-4 || std::abs(y1 - y0) < 1e-4 || std::abs(z1 - z0) < 1e-4);
+			double dx = std::floor(std::abs(toA[0].toDouble() - fromA[0].toDouble()) + 1e-4);
+			double dy = std::floor(std::abs(toA[1].toDouble() - fromA[1].toDouble()) + 1e-4);
+			double dz = std::floor(std::abs(toA[2].toDouble() - fromA[2].toDouble()) + 1e-4);
 			bool isBoxUv = elem.contains("box_uv") ? elem["box_uv"].toBool(false) : rootBoxUv;
+			bool mirrorUv = elem["mirror_uv"].toBool(false);
 			QJsonArray uvOffA = elem["uv_offset"].toArray();
 			double ox = uvOffA.size() >= 2 ? uvOffA[0].toDouble() : 0.0;
 			double oy = uvOffA.size() >= 2 ? uvOffA[1].toDouble() : 0.0;
@@ -3491,9 +6059,17 @@ namespace CppProject
 			auto ptAt = [&](double bx, double by, double bz) -> VecType {
 				return transformBbPoint(vec3(bx, by, bz), elemOrig, elemRot, gChain);
 			};
+			auto ptAtL = [&](double bx, double by, double bz) -> VecType {
+				return transformBbPointLocal(vec3(bx, by, bz), elemOrig, elemRot, ownerOrigBb);
+			};
 			auto dirAt = [&](const VecType& ld) -> VecType {
 				VecType pA = transformBbPoint(vec3(0, 0, 0), elemOrig, elemRot, gChain);
 				VecType pB = transformBbPoint(ld, elemOrig, elemRot, gChain);
+				return vec3_normalize(vec3_sub(pB, pA));
+			};
+			auto dirAtL = [&](const VecType& ld) -> VecType {
+				VecType pA = transformBbPointLocal(vec3(0, 0, 0), elemOrig, elemRot, ownerOrigBb);
+				VecType pB = transformBbPointLocal(ld, elemOrig, elemRot, ownerOrigBb);
 				return vec3_normalize(vec3_sub(pB, pA));
 			};
 
@@ -3501,17 +6077,28 @@ namespace CppProject
 			{
 				const char* name;
 				VecType c[4]; // TL, TR, BR, BL in face texture space
+				VecType cL[4];
 				VecType outwardYUp;
 				double boxU1, boxV1, boxU2, boxV2;
 			};
 			CubeFaceSpec faceSpecs[6] = {
-				{ "north", { ptAt(x1,y1,z0), ptAt(x0,y1,z0), ptAt(x0,y0,z0), ptAt(x1,y0,z0) }, vec3( 0,  0, -1), ox + dz,            oy + dz,      ox + dz + dx,            oy + dz + dy },
-				{ "south", { ptAt(x0,y1,z1), ptAt(x1,y1,z1), ptAt(x1,y0,z1), ptAt(x0,y0,z1) }, vec3( 0,  0,  1), ox + dz*2 + dx,     oy + dz,      ox + dz*2 + dx*2,        oy + dz + dy },
-				{ "east",  { ptAt(x1,y1,z1), ptAt(x1,y1,z0), ptAt(x1,y0,z0), ptAt(x1,y0,z1) }, vec3( 1,  0,  0), ox,                 oy + dz,      ox + dz,                 oy + dz + dy },
-				{ "west",  { ptAt(x0,y1,z0), ptAt(x0,y1,z1), ptAt(x0,y0,z1), ptAt(x0,y0,z0) }, vec3(-1,  0,  0), ox + dz + dx,       oy + dz,      ox + dz*2 + dx,          oy + dz + dy },
-				{ "up",    { ptAt(x0,y1,z0), ptAt(x1,y1,z0), ptAt(x1,y1,z1), ptAt(x0,y1,z1) }, vec3( 0,  1,  0), ox + dz,            oy,           ox + dz + dx,            oy + dz },
-				{ "down",  { ptAt(x0,y0,z1), ptAt(x1,y0,z1), ptAt(x1,y0,z0), ptAt(x0,y0,z0) }, vec3( 0, -1,  0), ox + dz + dx,       oy + dz,      ox + dz + dx*2,          oy }
+				{ "north", { ptAt(x1,y1,z0), ptAt(x0,y1,z0), ptAt(x0,y0,z0), ptAt(x1,y0,z0) }, { ptAtL(x1,y1,z0), ptAtL(x0,y1,z0), ptAtL(x0,y0,z0), ptAtL(x1,y0,z0) }, vec3( 0,  0, -1), ox + dz,            oy + dz,      ox + dz + dx,            oy + dz + dy },
+				{ "south", { ptAt(x0,y1,z1), ptAt(x1,y1,z1), ptAt(x1,y0,z1), ptAt(x0,y0,z1) }, { ptAtL(x0,y1,z1), ptAtL(x1,y1,z1), ptAtL(x1,y0,z1), ptAtL(x0,y0,z1) }, vec3( 0,  0,  1), ox + dz*2 + dx,     oy + dz,      ox + dz*2 + dx*2,        oy + dz + dy },
+				{ "east",  { ptAt(x1,y1,z1), ptAt(x1,y1,z0), ptAt(x1,y0,z0), ptAt(x1,y0,z1) }, { ptAtL(x1,y1,z1), ptAtL(x1,y1,z0), ptAtL(x1,y0,z0), ptAtL(x1,y0,z1) }, vec3( 1,  0,  0), ox,                 oy + dz,      ox + dz,                 oy + dz + dy },
+				{ "west",  { ptAt(x0,y1,z0), ptAt(x0,y1,z1), ptAt(x0,y0,z1), ptAt(x0,y0,z0) }, { ptAtL(x0,y1,z0), ptAtL(x0,y1,z1), ptAtL(x0,y0,z1), ptAtL(x0,y0,z0) }, vec3(-1,  0,  0), ox + dz + dx,       oy + dz,      ox + dz*2 + dx,          oy + dz + dy },
+				{ "up",    { ptAt(x0,y1,z0), ptAt(x1,y1,z0), ptAt(x1,y1,z1), ptAt(x0,y1,z1) }, { ptAtL(x0,y1,z0), ptAtL(x1,y1,z0), ptAtL(x1,y1,z1), ptAtL(x0,y1,z1) }, vec3( 0,  1,  0), ox + dz,            oy,           ox + dz + dx,            oy + dz },
+				{ "down",  { ptAt(x0,y0,z1), ptAt(x1,y0,z1), ptAt(x1,y0,z0), ptAt(x0,y0,z0) }, { ptAtL(x0,y0,z1), ptAtL(x1,y0,z1), ptAtL(x1,y0,z0), ptAtL(x0,y0,z0) }, vec3( 0, -1,  0), ox + dz + dx,       oy + dz,      ox + dz + dx*2,          oy }
 			};
+			if (isBoxUv && mirrorUv)
+			{
+				// Swap East/West UV rects and flip horizontal direction on all faces
+				std::swap(faceSpecs[2].boxU1, faceSpecs[3].boxU1);
+				std::swap(faceSpecs[2].boxV1, faceSpecs[3].boxV1);
+				std::swap(faceSpecs[2].boxU2, faceSpecs[3].boxU2);
+				std::swap(faceSpecs[2].boxV2, faceSpecs[3].boxV2);
+				for (int fi = 0; fi < 6; fi++)
+					std::swap(faceSpecs[fi].boxU1, faceSpecs[fi].boxU2);
+			}
 
 			QJsonObject facesObj = elem["faces"].toObject();
 			for (int fi = 0; fi < 6; fi++)
@@ -3532,7 +6119,11 @@ namespace CppProject
 					continue;
 
 				double u1 = 0.0, v1 = 0.0, u2 = tInfo.uvW, v2 = tInfo.uvH;
-				if (fobj.contains("uv"))
+				if (isBoxUv)
+				{
+					u1 = fs.boxU1; v1 = fs.boxV1; u2 = fs.boxU2; v2 = fs.boxV2;
+				}
+				else if (fobj.contains("uv"))
 				{
 					QJsonArray uva = fobj["uv"].toArray();
 					if (uva.size() >= 4)
@@ -3540,10 +6131,6 @@ namespace CppProject
 						u1 = uva[0].toDouble(); v1 = uva[1].toDouble();
 						u2 = uva[2].toDouble(); v2 = uva[3].toDouble();
 					}
-				}
-				else if (isBoxUv)
-				{
-					u1 = fs.boxU1; v1 = fs.boxV1; u2 = fs.boxU2; v2 = fs.boxV2;
 				}
 				QPointF uvs[4] = {
 					QPointF(u1 / tInfo.uvW, v1 / tInfo.uvH),
@@ -3556,12 +6143,994 @@ namespace CppProject
 				for (int r = 0; r < 4; r++)
 					rUvs[r] = uvs[(r + 4 - rotSteps) % 4];
 
+				QString targetKey = matKey;
+				if (matAlphaProbeImg.contains(matKey))
+				{
+					double uMin = std::min({ uvs[0].x(), uvs[1].x(), uvs[2].x(), uvs[3].x() });
+					double uMax = std::max({ uvs[0].x(), uvs[1].x(), uvs[2].x(), uvs[3].x() });
+					double vMin = std::min({ uvs[0].y(), uvs[1].y(), uvs[2].y(), uvs[3].y() });
+					double vMax = std::max({ uvs[0].y(), uvs[1].y(), uvs[2].y(), uvs[3].y() });
+					int cls = BbFaceRegionAlphaClass(matAlphaProbeImg[matKey], uMin, vMin, uMax, vMax);
+					if (cls == 2)
+						targetKey = matKey + "__blend";
+					else if (cls == 1)
+						matBaseHasCutout.insert(matKey);
+				}
+				if (isZeroThickness && targetKey == matKey)
+				{
+					matBaseZeroThick.insert(matKey);
+					if (matMetas.contains(matKey))
+						matMetas[matKey].doubleSided = true;
+				}
+
 				VecType hintN = dirAt(fs.outwardYUp);
-				emitBbQuadOrTri(matKey, fs.c[0], fs.c[1], fs.c[2], rUvs[0], rUvs[1], rUvs[2], hintN);
-				emitBbQuadOrTri(matKey, fs.c[0], fs.c[2], fs.c[3], rUvs[0], rUvs[2], rUvs[3], hintN);
+				emitBbQuadOrTriTo(matTris, &matOrder, targetKey, fs.c[0], fs.c[1], fs.c[2], rUvs[0], rUvs[1], rUvs[2], hintN);
+				emitBbQuadOrTriTo(matTris, &matOrder, targetKey, fs.c[0], fs.c[2], fs.c[3], rUvs[0], rUvs[2], rUvs[3], hintN);
+
+				if (buildBbRig && ownerBone >= 0)
+				{
+					VecType hintNL = dirAtL(fs.outwardYUp);
+					emitBbQuadOrTriTo(boneLocalMatTris[ownerBone], nullptr, targetKey, fs.cL[0], fs.cL[1], fs.cL[2], rUvs[0], rUvs[1], rUvs[2], hintNL);
+					emitBbQuadOrTriTo(boneLocalMatTris[ownerBone], nullptr, targetKey, fs.cL[0], fs.cL[2], fs.cL[3], rUvs[0], rUvs[2], rUvs[3], hintNL);
+				}
 			}
 		}
 
+		if (matTris.isEmpty())
+			return false;
+		for (auto it = matAlphaProbeImg.constBegin(); it != matAlphaProbeImg.constEnd(); ++it)
+		{
+			const QString& baseKey = it.key();
+			if (matTris.contains(baseKey) && matMetas.contains(baseKey))
+			{
+				matMetas[baseKey].alphaMode = matBaseHasCutout.contains(baseKey) ? 1 : 0;
+				matMetas[baseKey].doubleSided = matExplicitDoubleSided.contains(baseKey) || matBaseZeroThick.contains(baseKey) || (matMetas[baseKey].alphaMode != 0);
+			}
+			QString blendKey = baseKey + "__blend";
+			if (matTris.contains(blendKey) && matMetas.contains(baseKey))
+			{
+				ExternalSubmeshMeta bMeta = matMetas[baseKey];
+				bMeta.key = StringType(blendKey);
+				bMeta.alphaMode = 2;
+				bMeta.doubleSided = true;
+				matMetas[blendKey] = bMeta;
+				if (matTextures.contains(baseKey))
+					matTextures[blendKey] = matTextures[baseKey];
+				if (matMaterialTextures.contains(baseKey))
+					matMaterialTextures[blendKey] = matMaterialTextures[baseKey];
+				if (matNormalTextures.contains(baseKey))
+					matNormalTextures[blendKey] = matNormalTextures[baseKey];
+			}
+		}
+		if (!matMetas.contains("default") && matTris.contains("default"))
+		{
+			ExternalSubmeshMeta defMeta;
+			defMeta.key = StringType("default");
+			matMetas["default"] = defMeta;
+		}
+		for (auto it = matTris.begin(); it != matTris.end(); ++it)
+		{
+			if (!matHints.contains(it.key()) || matHints[it.key()].matKey.isEmpty())
+			{
+				matHints[it.key()].matKey = it.key();
+				if (matHints[it.key()].rawMatName.isEmpty())
+					matHints[it.key()].rawMatName = it.key();
+			}
+		}
+		EmitMeshSubmeshesToResource(self, matOrder, matTris, matTextures, matMaterialTextures, matNormalTextures, matMetas);
+		if (sInt(model_block_map) != null_)
+		{
+			g_ext_mesh_mat_hints[sInt(model_block_map)] = matHints;
+			g_ext_mesh_source_stem[sInt(model_block_map)] = QFileInfo(path).completeBaseName().toLower();
+			g_ext_mesh_source_dir[sInt(model_block_map)] = QFileInfo(path).absolutePath();
+		}
+
+		// Register Blockbench outliner hierarchy + embedded animations
+		if (buildBbRig && !bbBones.isEmpty() && sInt(model_block_map) != null_)
+		{
+			std::shared_ptr<ExternalRigModel> rig = std::make_shared<ExternalRigModel>();
+			rig->format = "bbmodel";
+			rig->modelFormat = modelFormat;
+
+			float gMinX = 1e30f, gMinY = 1e30f, gMinZ = 1e30f;
+			float gMaxX = -1e30f, gMaxY = -1e30f, gMaxZ = -1e30f;
+			for (auto it = matTris.constBegin(); it != matTris.constEnd(); ++it)
+			{
+				for (const ObjTriangleVert& tv : it.value())
+				{
+					gMinX = std::min(gMinX, tv.x); gMinY = std::min(gMinY, tv.y); gMinZ = std::min(gMinZ, tv.z);
+					gMaxX = std::max(gMaxX, tv.x); gMaxY = std::max(gMaxY, tv.y); gMaxZ = std::max(gMaxZ, tv.z);
+				}
+			}
+			RealType diag = (gMinX < gMaxX) ? std::hypot(std::hypot((double)(gMaxX - gMinX), (double)(gMaxY - gMinY)), (double)(gMaxZ - gMinZ)) : 32.0;
+			rig->modelRadius = std::max(8.0, diag * 0.5);
+
+			for (int b = 0; b < bbBones.size(); b++)
+			{
+				const BbBoneBuildInfo& bi = bbBones[b];
+				ExtRigBone bone;
+				bone.name = bi.name;
+				bone.parentIndex = bi.parentBone;
+				VecType parOrigBb = (bi.parentBone >= 0 && bi.parentBone < bbBones.size()) ? bbBones[bi.parentBone].originBb : vec3(0, 0, 0);
+				VecType deltaOrigMi = vec3(bi.originBb.x - parOrigBb.x, bi.originBb.z - parOrigBb.z, bi.originBb.y - parOrigBb.y);
+				bone.restLocal = ExtRigBuildBlockbenchLocalMat(deltaOrigMi, bi.rotDegBb);
+				bone.restWorld = (bi.parentBone >= 0) ? (bone.restLocal * rig->bones[bi.parentBone].restWorld) : bone.restLocal;
+				bone.invRestWorld = bone.restWorld.GetInversed();
+
+				RealType maxLocalZ = 0.0;
+				const QHash<QString, QVector<ObjTriangleVert>>& bTris = boneLocalMatTris[b];
+				for (auto it = bTris.constBegin(); it != bTris.constEnd(); ++it)
+				{
+					for (const ObjTriangleVert& tv : it.value())
+						maxLocalZ = std::max(maxLocalZ, (double)tv.z);
+					IntType vb = BuildSubmeshVbufFromTris(it.value());
+					if (vb > 0)
+						bone.rigidVbufMap[it.key()] = vb;
+				}
+				bone.localTip = VecType(0.0, 0.0, std::max(3.0, maxLocalZ));
+				bone.visualLength = bone.localTip.z;
+
+				rig->boneNameToIndex[bone.name] = rig->bones.size();
+				rig->bones.append(bone);
+			}
+
+			// Compute smart bone tips toward child bones
+			QVector<QVector<int>> childList(rig->bones.size());
+			for (int b = 0; b < rig->bones.size(); b++)
+				if (rig->bones[b].parentIndex >= 0 && rig->bones[b].parentIndex < rig->bones.size())
+					childList[rig->bones[b].parentIndex].append(b);
+			for (int b = 0; b < rig->bones.size(); b++)
+			{
+				if (!childList[b].isEmpty())
+				{
+					VecType sumWorld(0, 0, 0);
+					for (int c : childList[b])
+						sumWorld = vec3_add(sumWorld, VecType(rig->bones[c].restWorld.m[12], rig->bones[c].restWorld.m[13], rig->bones[c].restWorld.m[14]));
+					VecType avgWorld = vec3_mul(sumWorld, 1.0 / (RealType)childList[b].size());
+					VecType localOff = point3D_mul_matrix(avgWorld, MatrixType(rig->bones[b].invRestWorld));
+					if (vec3_length(localOff) > 0.35)
+					{
+						rig->bones[b].localTip = localOff;
+						rig->bones[b].visualLength = vec3_length(localOff);
+					}
+				}
+			}
+
+			// Parse Blockbench animations array with Molang, Catmull-Rom & Bezier support
+			struct BbKfRaw
+			{
+				double time = 0.0;
+				QString interp = "linear"; // "linear", "step", "catmullrom", "bezier"
+				QJsonValue pre[3];
+				QJsonValue post[3];
+				bool hasPost = false;
+				double bezLeftT[3] = { -0.1, -0.1, -0.1 };
+				double bezLeftV[3] = { 0, 0, 0 };
+				double bezRightT[3] = { 0.1, 0.1, 0.1 };
+				double bezRightV[3] = { 0, 0, 0 };
+				bool timeDep = false;
+			};
+
+			auto catmullRom1D = [](double p0, double p1, double p2, double p3, double t) -> double {
+				double t2 = t * t, t3 = t2 * t;
+				return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+			};
+
+			auto evalCubicBezierXY = [](double x0, double x1, double x2, double x3, double y0, double y1, double y2, double y3, double targetX) -> double {
+				if (targetX <= x0) return y0;
+				if (targetX >= x3) return y3;
+				double lo = 0.0, hi = 1.0;
+				for (int iter = 0; iter < 14; iter++)
+				{
+					double m = 0.5 * (lo + hi);
+					double om = 1.0 - m;
+					double bx = om*om*om*x0 + 3.0*om*om*m*x1 + 3.0*om*m*m*x2 + m*m*m*x3;
+					if (bx < targetX) lo = m;
+					else hi = m;
+				}
+				double t = 0.5 * (lo + hi), om = 1.0 - t;
+				return om*om*om*y0 + 3.0*om*om*t*y1 + 3.0*om*t*t*y2 + t*t*t*y3;
+			};
+
+			QJsonArray animsArr = root["animations"].toArray();
+			for (int ai = 0; ai < animsArr.size(); ai++)
+			{
+				QJsonObject aObj = animsArr[ai].toObject();
+				ExtRigAnimation anim;
+				anim.name = aObj["name"].toString().trimmed();
+				if (anim.name.isEmpty())
+					anim.name = QString("Animation %1").arg(ai + 1);
+				anim.duration = aObj["length"].toDouble(0.0);
+				anim.loop = (aObj["loop"].toString().trimmed().toLower() == "loop" || aObj["loop"].toBool(false));
+
+				QJsonObject animators = aObj["animators"].toObject();
+				for (auto it = animators.begin(); it != animators.end(); ++it)
+				{
+					QString animKey = it.key();
+					QJsonObject animatorObj = it.value().toObject();
+					if (animatorObj["type"].toString().trimmed().toLower() == "effect")
+						continue;
+
+					IntType bIdx = bbUuidToBone.value(animKey, -1);
+					if (bIdx < 0)
+					{
+						QString aname = animatorObj["name"].toString().trimmed();
+						if (rig->boneNameToIndex.contains(aname))
+							bIdx = rig->boneNameToIndex[aname];
+						else if (bbLowerNameToBone.contains(aname.toLower()))
+							bIdx = bbLowerNameToBone[aname.toLower()];
+						else if (bbLowerNameToBone.contains(animKey.trimmed().toLower()))
+							bIdx = bbLowerNameToBone[animKey.trimmed().toLower()];
+						else if (rootFallbackBone >= 0 && aname.compare("root", Qt::CaseInsensitive) == 0)
+							bIdx = rootFallbackBone;
+					}
+					if (bIdx < 0)
+						continue;
+
+					QHash<int, QVector<BbKfRaw>> byChan;
+					QJsonArray kfsArr = animatorObj["keyframes"].toArray();
+					for (int ki = 0; ki < kfsArr.size(); ki++)
+					{
+						QJsonObject kf = kfsArr[ki].toObject();
+						QString chStr = kf["channel"].toString().toLower();
+						int kind = -1;
+						if (chStr == "position") kind = ExtRigAnimTrack::Translation;
+						else if (chStr == "rotation") kind = ExtRigAnimTrack::Rotation;
+						else if (chStr == "scale") kind = ExtRigAnimTrack::Scale;
+						else continue;
+
+						BbKfRaw item;
+						item.time = kf["time"].toDouble(0.0);
+						anim.duration = std::max(anim.duration, (RealType)item.time);
+						QString ip = kf["interpolation"].toString("linear").trimmed().toLower();
+						if (ip == "smooth") ip = "catmullrom";
+						item.interp = ip;
+
+						QJsonArray blt = kf["bezier_left_time"].toArray();
+						QJsonArray blv = kf["bezier_left_value"].toArray();
+						QJsonArray brt = kf["bezier_right_time"].toArray();
+						QJsonArray brv = kf["bezier_right_value"].toArray();
+						for (int c = 0; c < 3; c++)
+						{
+							if (c < blt.size()) item.bezLeftT[c] = blt[c].toDouble(-0.1);
+							if (c < blv.size()) item.bezLeftV[c] = blv[c].toDouble(0.0);
+							if (c < brt.size()) item.bezRightT[c] = brt[c].toDouble(0.1);
+							if (c < brv.size()) item.bezRightV[c] = brv[c].toDouble(0.0);
+						}
+
+						QJsonArray dps = kf["data_points"].toArray();
+						if (!dps.isEmpty())
+						{
+							QJsonObject dp0 = dps[0].toObject();
+							item.pre[0] = dp0["x"]; item.pre[1] = dp0["y"]; item.pre[2] = dp0["z"];
+							if (dps.size() >= 2)
+							{
+								item.hasPost = true;
+								QJsonObject dp1 = dps[1].toObject();
+								item.post[0] = dp1["x"]; item.post[1] = dp1["y"]; item.post[2] = dp1["z"];
+							}
+							else
+							{
+								item.post[0] = dp0["x"]; item.post[1] = dp0["y"]; item.post[2] = dp0["z"];
+							}
+						}
+						else if (kf.contains("x") || kf.contains("y") || kf.contains("z"))
+						{
+							item.pre[0] = item.post[0] = kf["x"];
+							item.pre[1] = item.post[1] = kf["y"];
+							item.pre[2] = item.post[2] = kf["z"];
+						}
+						else
+							continue;
+
+						for (int c = 0; c < 3; c++)
+							if (BbMolang::CheckTimeDependent(item.pre[c]) || BbMolang::CheckTimeDependent(item.post[c]))
+								item.timeDep = true;
+
+						byChan[kind].append(item);
+					}
+
+					for (auto cit = byChan.begin(); cit != byChan.end(); ++cit)
+					{
+						QVector<BbKfRaw>& items = cit.value();
+						if (items.isEmpty()) continue;
+						std::sort(items.begin(), items.end(), [](const BbKfRaw& a, const BbKfRaw& b) { return a.time < b.time; });
+
+						bool anyComplex = false;
+						bool anyTimeDep = false;
+						bool anyStep = false;
+						bool anyLinear = false;
+						for (const BbKfRaw& k : items)
+						{
+							if (k.timeDep) anyTimeDep = true;
+							if (k.hasPost || k.interp == "catmullrom" || k.interp == "bezier") anyComplex = true;
+							if (k.interp == "step") anyStep = true;
+							else anyLinear = true;
+						}
+						if (anyStep && anyLinear)
+							anyComplex = true;
+						if (anyTimeDep)
+						{
+							anyComplex = true;
+							if (anim.duration < 0.05)
+								anim.duration = 2.0;
+						}
+
+						ExtRigAnimTrack tr;
+						tr.boneIndex = bIdx;
+						tr.kind = (ExtRigAnimTrack::Kind)cit.key();
+						tr.rotationIsEulerDeg = true;
+
+						if (!anyComplex)
+						{
+							tr.interp = anyStep ? 1 : 0;
+							for (const BbKfRaw& item : items)
+							{
+								QVector<RealType> vec = {
+									(RealType)BbMolang::Eval(item.pre[0], item.time),
+									(RealType)BbMolang::Eval(item.pre[1], item.time),
+									(RealType)BbMolang::Eval(item.pre[2], item.time)
+								};
+								tr.times.append(item.time);
+								tr.values.append(vec);
+							}
+						}
+						else
+						{
+							// Sample spline / Bezier / Molang curve smoothly at 24 Hz + original keyframe points
+							tr.interp = 0; // baked LINEAR
+							double maxT = std::max((double)anim.duration, items.last().time);
+							QVector<double> sampleTimes;
+							const double dt = 1.0 / 24.0;
+							int steps = std::max(1, (int)std::ceil(maxT / dt));
+							for (int s = 0; s <= steps; s++)
+								sampleTimes.append(std::min(maxT, s * dt));
+							for (const BbKfRaw& item : items)
+							{
+								if (item.hasPost && item.time > 1e-4)
+									sampleTimes.append(std::max(0.0, item.time - 1e-3));
+								sampleTimes.append(item.time);
+							}
+							std::sort(sampleTimes.begin(), sampleTimes.end());
+
+							auto evalAtSeg = [&](double t) -> QVector<RealType> {
+								int n = items.size();
+								auto evalKfSide = [&](int idx, bool usePost) -> std::array<double, 3> {
+									const BbKfRaw& k = items[idx];
+									const QJsonValue* src = (usePost && k.hasPost) ? k.post : k.pre;
+									return { BbMolang::Eval(src[0], t), BbMolang::Eval(src[1], t), BbMolang::Eval(src[2], t) };
+								};
+
+								if (n == 1 || t <= items[0].time)
+								{
+									auto v = evalKfSide(0, t >= items[0].time - 1e-4);
+									return { (RealType)v[0], (RealType)v[1], (RealType)v[2] };
+								}
+								if (t >= items[n - 1].time)
+								{
+									auto v = evalKfSide(n - 1, true);
+									return { (RealType)v[0], (RealType)v[1], (RealType)v[2] };
+								}
+								int lo = 0;
+								while (lo + 1 < n && items[lo + 1].time <= t)
+									lo++;
+								int hi = std::min(n - 1, lo + 1);
+								double t0 = items[lo].time, t1 = items[hi].time;
+								double alpha = (t1 - t0 > 1e-7) ? std::clamp((t - t0) / (t1 - t0), 0.0, 1.0) : 0.0;
+
+								auto vLo = evalKfSide(lo, true);
+								if (items[lo].interp == "step")
+									return { (RealType)vLo[0], (RealType)vLo[1], (RealType)vLo[2] };
+								auto vHi = evalKfSide(hi, false);
+
+								QVector<RealType> res(3, 0.0);
+								if (items[lo].interp == "catmullrom" || items[hi].interp == "catmullrom")
+								{
+									int i0 = std::max(0, lo - 1);
+									int i3 = std::min(n - 1, hi + 1);
+									auto vPre = evalKfSide(i0, true);
+									auto vPost = evalKfSide(i3, false);
+									for (int c = 0; c < 3; c++)
+										res[c] = (RealType)catmullRom1D(vPre[c], vLo[c], vHi[c], vPost[c], alpha);
+									return res;
+								}
+								if (items[lo].interp == "bezier" || items[hi].interp == "bezier")
+								{
+									for (int c = 0; c < 3; c++)
+									{
+										double bx0 = t0;
+										double bx1 = std::clamp(t0 + std::max(0.0, items[lo].bezRightT[c]), t0, t1);
+										double bx2 = std::clamp(t1 + std::min(0.0, items[hi].bezLeftT[c]), t0, t1);
+										double bx3 = t1;
+										double by0 = vLo[c];
+										double by1 = vLo[c] + items[lo].bezRightV[c];
+										double by2 = vHi[c] + items[hi].bezLeftV[c];
+										double by3 = vHi[c];
+										res[c] = (RealType)evalCubicBezierXY(bx0, bx1, bx2, bx3, by0, by1, by2, by3, t);
+									}
+									return res;
+								}
+								for (int c = 0; c < 3; c++)
+									res[c] = (RealType)(vLo[c] + (vHi[c] - vLo[c]) * alpha);
+								return res;
+							};
+
+							double lastAddedT = -1.0;
+							for (double st : sampleTimes)
+							{
+								if (lastAddedT >= 0.0 && std::abs(st - lastAddedT) < 1e-4)
+									continue;
+								tr.times.append(st);
+								tr.values.append(evalAtSeg(st));
+								lastAddedT = st;
+							}
+						}
+						anim.tracks.append(std::move(tr));
+					}
+				}
+				if (!anim.tracks.isEmpty())
+					rig->animations.append(std::move(anim));
+			}
+
+			ext_rig_register(sInt(model_block_map), rig);
+		}
+		return true;
+	}
+
+	// =========================================================================
+	// 3d. Autodesk FBX (.fbx) Loader via ufbx (meshes, PBR textures, skins,
+	//     rigid hierarchy, blend shapes/morphs, and baked skeletal animations)
+	// =========================================================================
+	static QImage DecodeTgaFromBytes(const QByteArray& raw)
+	{
+		if (raw.size() < 18)
+			return {};
+		const uchar* b = reinterpret_cast<const uchar*>(raw.constData());
+		int idLen = b[0];
+		int cmapType = b[1];
+		int imgType = b[2];
+		int cmapLen = b[5] | (b[6] << 8);
+		int cmapEntryBits = b[7];
+		int w = b[12] | (b[13] << 8);
+		int h = b[14] | (b[15] << 8);
+		int bpp = b[16];
+		int desc = b[17];
+		if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
+			return {};
+		if ((imgType != 2 && imgType != 3 && imgType != 10 && imgType != 11) ||
+			(bpp != 8 && bpp != 24 && bpp != 32))
+			return {};
+
+		int bytesPerPx = bpp / 8;
+		int cmapBytes = (cmapType != 0) ? (cmapLen * ((cmapEntryBits + 7) / 8)) : 0;
+		int pos = 18 + idLen + cmapBytes;
+		if (pos >= raw.size())
+			return {};
+
+		QImage img(w, h, QImage::Format_RGBA8888);
+		const bool topOrigin = (desc & 0x20) != 0;
+		const size_t totalPx = (size_t)w * (size_t)h;
+		QVector<uchar> pxBuf((int)totalPx * 4, 255);
+
+		auto writePx = [&](size_t idx, uchar r, uchar g, uchar bb, uchar a) {
+			size_t off = idx * 4;
+			pxBuf[(int)off + 0] = r;
+			pxBuf[(int)off + 1] = g;
+			pxBuf[(int)off + 2] = bb;
+			pxBuf[(int)off + 3] = a;
+		};
+		auto readPx = [&](int& curPos, uchar& r, uchar& g, uchar& bb, uchar& a) -> bool {
+			if (curPos + bytesPerPx > raw.size())
+				return false;
+			if (bytesPerPx == 1)
+			{
+				r = g = bb = b[curPos];
+				a = 255;
+			}
+			else if (bytesPerPx == 3)
+			{
+				bb = b[curPos + 0]; g = b[curPos + 1]; r = b[curPos + 2]; a = 255;
+			}
+			else
+			{
+				bb = b[curPos + 0]; g = b[curPos + 1]; r = b[curPos + 2]; a = b[curPos + 3];
+			}
+			curPos += bytesPerPx;
+			return true;
+		};
+
+		size_t pxWritten = 0;
+		if (imgType == 2 || imgType == 3)
+		{
+			for (; pxWritten < totalPx; pxWritten++)
+			{
+				uchar r = 255, g = 255, bb = 255, a = 255;
+				if (!readPx(pos, r, g, bb, a))
+					break;
+				writePx(pxWritten, r, g, bb, a);
+			}
+		}
+		else
+		{
+			while (pxWritten < totalPx && pos < raw.size())
+			{
+				uchar hdr = b[pos++];
+				int count = (hdr & 0x7F) + 1;
+				if (hdr & 0x80)
+				{
+					uchar r = 255, g = 255, bb = 255, a = 255;
+					if (!readPx(pos, r, g, bb, a))
+						break;
+					for (int k = 0; k < count && pxWritten < totalPx; k++, pxWritten++)
+						writePx(pxWritten, r, g, bb, a);
+				}
+				else
+				{
+					for (int k = 0; k < count && pxWritten < totalPx; k++, pxWritten++)
+					{
+						uchar r = 255, g = 255, bb = 255, a = 255;
+						if (!readPx(pos, r, g, bb, a))
+							break;
+						writePx(pxWritten, r, g, bb, a);
+					}
+				}
+			}
+		}
+		if (pxWritten < totalPx / 2)
+			return {};
+
+		for (int y = 0; y < h; y++)
+		{
+			int dstY = topOrigin ? y : (h - 1 - y);
+			std::memcpy(img.scanLine(dstY), pxBuf.constData() + (size_t)y * (size_t)w * 4, (size_t)w * 4);
+		}
+		return img;
+	}
+
+	static BoolType LoadFbxModel(ScopeAny self, const QString& path)
+	{
+		ufbx_load_opts opts = {};
+		opts.target_axes = ufbx_axes_right_handed_y_up;
+		opts.target_unit_meters = 1.0f;
+		opts.space_conversion = UFBX_SPACE_CONVERSION_MODIFY_GEOMETRY;
+		opts.geometry_transform_handling = UFBX_GEOMETRY_TRANSFORM_HANDLING_MODIFY_GEOMETRY;
+		opts.inherit_mode_handling = UFBX_INHERIT_MODE_HANDLING_HELPER_NODES;
+		opts.generate_missing_normals = true;
+		opts.use_blender_pbr_material = true;
+		opts.clean_skin_weights = true;
+		opts.load_external_files = false;
+
+		ufbx_error err = {};
+	#if OS_WINDOWS
+		QFile fbxFile(path);
+		ufbx_scene* scene = nullptr;
+		if (fbxFile.open(QIODevice::ReadOnly))
+		{
+			QByteArray fbxBytes = fbxFile.readAll();
+			scene = ufbx_load_memory(fbxBytes.constData(), (size_t)fbxBytes.size(), &opts, &err);
+		}
+	#else
+		ufbx_scene* scene = ufbx_load_file(path.toUtf8().constData(), &opts, &err);
+	#endif
+		if (!scene)
+		{
+			QString errMsg = (err.description.length > 0 && err.description.data)
+				? QString::fromUtf8(err.description.data, (int)err.description.length)
+				: QString("unknown error");
+			WARNING("Could not load FBX file '" + path + "': " + errMsg);
+			return false;
+		}
+		struct SceneGuard { ufbx_scene* s; ~SceneGuard() { if (s) ufbx_free_scene(s); } } sceneGuard{ scene };
+
+		const QFileInfo fbxInfo(path);
+		const QDir fbxDir(fbxInfo.absolutePath());
+		const QDir fbmDir(fbxDir.filePath(fbxInfo.completeBaseName() + ".fbm"));
+		const QDir primaryTexDir = fbmDir.exists() ? fbmDir : fbxDir;
+
+		QHash<const ufbx_texture*, QImage> fbxTexImgCache;
+		QHash<const ufbx_texture*, QString> fbxTexDiskPathCache;
+		auto decodeImgBytes = [](const QByteArray& bytes, const QString& hintExt) -> QImage {
+			if (bytes.isEmpty())
+				return {};
+			QImage img = LoadImageFromDataQuiet(bytes);
+			if (img.isNull() && (hintExt.endsWith("tga", Qt::CaseInsensitive) || bytes.size() >= 18))
+				img = DecodeTgaFromBytes(bytes);
+			return img.isNull() ? QImage() : img.convertToFormat(QImage::Format_RGBA8888);
+		};
+
+		std::function<QImage(const ufbx_texture*)> loadFbxTexImg = [&](const ufbx_texture* tex) -> QImage {
+			if (!tex)
+				return {};
+			auto cacheIt = fbxTexImgCache.constFind(tex);
+			if (cacheIt != fbxTexImgCache.constEnd())
+				return cacheIt.value();
+
+			fbxTexImgCache[tex] = QImage(); // cycle guard
+
+			QImage out;
+			QString hintName = (tex->filename.length > 0 && tex->filename.data)
+				? QString::fromUtf8(tex->filename.data, (int)tex->filename.length)
+				: QString();
+
+			if (tex->content.size > 0 && tex->content.data)
+			{
+				QByteArray bytes(reinterpret_cast<const char*>(tex->content.data), (int)tex->content.size);
+				out = decodeImgBytes(bytes, hintName);
+			}
+			else if (tex->video && tex->video->content.size > 0 && tex->video->content.data)
+			{
+				QByteArray bytes(reinterpret_cast<const char*>(tex->video->content.data), (int)tex->video->content.size);
+				out = decodeImgBytes(bytes, hintName);
+			}
+
+			if (out.isNull() && tex->file_textures.count > 0)
+			{
+				for (size_t i = 0; i < tex->file_textures.count; i++)
+				{
+					out = loadFbxTexImg(tex->file_textures.data[i]);
+					if (!out.isNull())
+					{
+						if (fbxTexDiskPathCache.contains(tex->file_textures.data[i]))
+							fbxTexDiskPathCache[tex] = fbxTexDiskPathCache[tex->file_textures.data[i]];
+						break;
+					}
+				}
+			}
+
+			if (out.isNull())
+			{
+				const ufbx_string refs[3] = { tex->relative_filename, tex->filename, tex->absolute_filename };
+				for (const ufbx_string& ustr : refs)
+				{
+					if (!ustr.data || ustr.length == 0)
+						continue;
+					QString ref = QString::fromUtf8(ustr.data, (int)ustr.length);
+					if (ref.startsWith("*"))
+						continue;
+					QString resolved = ResolveMeshCompanionPath(primaryTexDir, fbxDir, ref);
+					if (resolved.isEmpty() && ref.contains('\\'))
+						resolved = ResolveMeshCompanionPath(primaryTexDir, fbxDir, ref.section('\\', -1));
+					if (!resolved.isEmpty())
+					{
+						QImage diskImg(resolved);
+						if (diskImg.isNull())
+						{
+							QFile f(resolved);
+							if (f.open(QIODevice::ReadOnly))
+								diskImg = DecodeTgaFromBytes(f.readAll());
+						}
+						if (!diskImg.isNull())
+						{
+							out = diskImg.convertToFormat(QImage::Format_RGBA8888);
+							fbxTexDiskPathCache[tex] = resolved;
+							break;
+						}
+					}
+				}
+			}
+
+			fbxTexImgCache[tex] = out;
+			return out;
+		};
+
+		QHash<QString, IntType> matTextures;
+		QHash<QString, IntType> matMaterialTextures;
+		QHash<QString, IntType> matNormalTextures;
+		QHash<QString, ExternalSubmeshMeta> matMetas;
+		QHash<QString, ExtMatTexHints> matHints;
+
+		QSet<int> matHasVertexAlpha;
+		QHash<const ufbx_material*, QString> matKeyLookup;
+
+		auto addFbxTexHints = [&](QStringList& dst, const ufbx_texture* tex, int depth = 0) {
+			if (!tex || depth > 1)
+				return;
+			const ufbx_string refs[4] = { tex->relative_filename, tex->filename, tex->absolute_filename, tex->name };
+			for (const ufbx_string& ustr : refs)
+			{
+				if (ustr.data && ustr.length > 0)
+					AppendUniqueHint(dst, QString::fromUtf8(ustr.data, (int)ustr.length));
+			}
+			for (size_t i = 0; i < tex->file_textures.count; i++)
+			{
+				const ufbx_texture* ft = tex->file_textures.data[i];
+				if (!ft) continue;
+				const ufbx_string frefs[4] = { ft->relative_filename, ft->filename, ft->absolute_filename, ft->name };
+				for (const ufbx_string& ustr : frefs)
+				{
+					if (ustr.data && ustr.length > 0)
+						AppendUniqueHint(dst, QString::fromUtf8(ustr.data, (int)ustr.length));
+				}
+			}
+		};
+
+		auto findFallbackTexByProp = [](const ufbx_material* fm, const char* substr1, const char* substr2 = nullptr) -> const ufbx_texture* {
+			for (size_t ti = 0; ti < fm->textures.count; ti++)
+			{
+				const ufbx_material_texture& mt = fm->textures.data[ti];
+				if (!mt.texture)
+					continue;
+				QString prop = QString::fromUtf8(mt.material_prop.data, (int)mt.material_prop.length).toLower();
+				if (prop.contains(substr1) || (substr2 && prop.contains(substr2)))
+					return mt.texture;
+			}
+			return nullptr;
+		};
+
+		QSet<QString> usedMatKeys;
+		for (size_t mi = 0; mi < scene->materials.count; mi++)
+		{
+			const ufbx_material* fm = scene->materials.data[mi];
+			QString rawMatName = (fm->name.length > 0 && fm->name.data)
+				? QString::fromUtf8(fm->name.data, (int)fm->name.length).trimmed()
+				: QString();
+			QString matKey = rawMatName.isEmpty() ? QString("mat_%1").arg((qulonglong)fm->typed_id) : rawMatName;
+			if (usedMatKeys.contains(matKey))
+				matKey = QString("%1_%2").arg(matKey).arg((qulonglong)fm->typed_id);
+			usedMatKeys.insert(matKey);
+			matKeyLookup[fm] = matKey;
+
+			LoadedExtMaterial lm;
+			float baseFactor = (fm->pbr.base_factor.has_value) ? (float)fm->pbr.base_factor.value_real : 1.0f;
+			if (fm->pbr.base_color.has_value && fm->pbr.base_color.value_components >= 3)
+			{
+				lm.hasKd = true;
+				lm.kdR = (float)fm->pbr.base_color.value_vec4.x * baseFactor;
+				lm.kdG = (float)fm->pbr.base_color.value_vec4.y * baseFactor;
+				lm.kdB = (float)fm->pbr.base_color.value_vec4.z * baseFactor;
+				if (fm->pbr.base_color.value_components >= 4)
+					lm.kdA = (float)fm->pbr.base_color.value_vec4.w;
+			}
+			else if (fm->fbx.diffuse_color.has_value && fm->fbx.diffuse_color.value_components >= 3)
+			{
+				float df = fm->fbx.diffuse_factor.has_value ? (float)fm->fbx.diffuse_factor.value_real : 1.0f;
+				lm.hasKd = true;
+				lm.kdR = (float)fm->fbx.diffuse_color.value_vec3.x * df;
+				lm.kdG = (float)fm->fbx.diffuse_color.value_vec3.y * df;
+				lm.kdB = (float)fm->fbx.diffuse_color.value_vec3.z * df;
+			}
+
+			if (fm->pbr.opacity.has_value)
+				lm.kdA = std::clamp((float)fm->pbr.opacity.value_real, 0.0f, 1.0f);
+
+			const ufbx_texture* diffTex = fm->pbr.base_color.texture ? fm->pbr.base_color.texture : fm->fbx.diffuse_color.texture;
+			if (!diffTex)
+				diffTex = findFallbackTexByProp(fm, "diffuse", "basecolor");
+			if (diffTex)
+			{
+				lm.diffuseImg = loadFbxTexImg(diffTex);
+				lm.hasDiffuseMap = !lm.diffuseImg.isNull();
+			}
+
+			const ufbx_texture* opTex = fm->pbr.opacity.texture ? fm->pbr.opacity.texture : fm->fbx.transparency_color.texture;
+			if (opTex && opTex != diffTex)
+				lm.opacityImg = loadFbxTexImg(opTex);
+
+			if (fm->pbr.roughness.has_value)
+				lm.roughnessVal = std::clamp((float)fm->pbr.roughness.value_real, 0.02f, 1.0f);
+			else if (fm->pbr.glossiness.has_value)
+				lm.roughnessVal = std::clamp(1.0f - (float)fm->pbr.glossiness.value_real, 0.02f, 1.0f);
+			else if (fm->fbx.specular_exponent.has_value)
+			{
+				float shin = std::max(0.0f, (float)fm->fbx.specular_exponent.value_real);
+				lm.roughnessVal = std::clamp(std::sqrt(2.0f / (shin + 2.0f)), 0.04f, 1.0f);
+			}
+			if (fm->pbr.roughness.texture)
+				lm.roughnessImg = loadFbxTexImg(fm->pbr.roughness.texture);
+
+			if (fm->pbr.metalness.has_value)
+				lm.metallicVal = std::clamp((float)fm->pbr.metalness.value_real, 0.0f, 1.0f);
+			if (fm->pbr.metalness.texture)
+				lm.metallicImg = loadFbxTexImg(fm->pbr.metalness.texture);
+
+			const ufbx_texture* normTex = fm->pbr.normal_map.texture ? fm->pbr.normal_map.texture : fm->fbx.normal_map.texture;
+			if (normTex)
+				lm.normalImg = loadFbxTexImg(normTex);
+			if (fm->fbx.bump.texture)
+			{
+				lm.bumpImg = loadFbxTexImg(fm->fbx.bump.texture);
+				if (fm->fbx.bump_factor.has_value)
+					lm.bumpStrength = std::clamp((double)fm->fbx.bump_factor.value_real, 0.1, 4.0);
+			}
+
+			const ufbx_material_map& emCol = fm->pbr.emission_color.has_value ? fm->pbr.emission_color : fm->fbx.emission_color;
+			const ufbx_material_map& emFac = fm->pbr.emission_factor.has_value ? fm->pbr.emission_factor : fm->fbx.emission_factor;
+			float ef = emFac.has_value ? (float)emFac.value_real : 1.0f;
+			if (emCol.has_value && emCol.value_components >= 3)
+			{
+				lm.keR = (float)emCol.value_vec3.x * ef;
+				lm.keG = (float)emCol.value_vec3.y * ef;
+				lm.keB = (float)emCol.value_vec3.z * ef;
+				lm.emissiveStrength = std::max({ lm.keR, lm.keG, lm.keB });
+			}
+			const ufbx_texture* emTex = fm->pbr.emission_color.texture ? fm->pbr.emission_color.texture : fm->fbx.emission_color.texture;
+			if (emTex)
+				lm.emissiveImg = loadFbxTexImg(emTex);
+
+			if (fm->pbr.ambient_occlusion.texture)
+				lm.occlusionImg = loadFbxTexImg(fm->pbr.ambient_occlusion.texture);
+
+			if (fm->features.double_sided.enabled)
+				lm.doubleSided = true;
+
+			ExtMatTexHints& mh = matHints[matKey];
+			mh.matKey = matKey;
+			mh.rawMatName = rawMatName.isEmpty() ? matKey : rawMatName;
+			addFbxTexHints(mh.diffuseHints, diffTex);
+			addFbxTexHints(mh.opacityHints, opTex);
+			addFbxTexHints(mh.roughnessHints, fm->pbr.roughness.texture);
+			addFbxTexHints(mh.glossinessHints, fm->pbr.glossiness.texture);
+			addFbxTexHints(mh.metallicHints, fm->pbr.metalness.texture);
+			addFbxTexHints(mh.normalHints, normTex);
+			addFbxTexHints(mh.bumpHints, fm->fbx.bump.texture);
+			addFbxTexHints(mh.emissiveHints, emTex);
+			addFbxTexHints(mh.occlusionHints, fm->pbr.ambient_occlusion.texture);
+			for (size_t ti = 0; ti < fm->textures.count; ti++)
+			{
+				const ufbx_material_texture& mt = fm->textures.data[ti];
+				if (!mt.texture) continue;
+				QString prop = QString::fromUtf8(mt.material_prop.data, (int)mt.material_prop.length).toLower();
+				if (prop.contains("metallicroughness") || prop.contains("orm") || prop.contains("arm"))
+					addFbxTexHints(mh.metallicRoughnessHints, mt.texture);
+				else if (prop.contains("normal") || prop.contains("nrm") || prop.contains("norm"))
+					addFbxTexHints(mh.normalHints, mt.texture);
+				else if (prop.contains("bump") || prop.contains("height") || prop.contains("disp"))
+					addFbxTexHints(mh.bumpHints, mt.texture);
+				else if (prop.contains("rough"))
+					addFbxTexHints(mh.roughnessHints, mt.texture);
+				else if (prop.contains("gloss") || prop.contains("shini"))
+					addFbxTexHints(mh.glossinessHints, mt.texture);
+				else if (prop.contains("metal"))
+					addFbxTexHints(mh.metallicHints, mt.texture);
+				else if (prop.contains("emiss") || prop.contains("glow"))
+					addFbxTexHints(mh.emissiveHints, mt.texture);
+				else if (prop.contains("opac") || prop.contains("alpha") || prop.contains("transp"))
+					addFbxTexHints(mh.opacityHints, mt.texture);
+				else if (prop.contains("ao") || prop.contains("occlus"))
+					addFbxTexHints(mh.occlusionHints, mt.texture);
+				else if (prop.contains("diffuse") || prop.contains("basecolor") || prop.contains("base_color") || prop.contains("albedo"))
+					addFbxTexHints(mh.diffuseHints, mt.texture);
+			}
+			mh.scalars = CopyScalarsFromLoadedMat(lm);
+			mh.hadDiffuseTexture = !lm.diffuseImg.isNull();
+			if (diffTex) mh.loadedDiffusePath = fbxTexDiskPathCache.value(diffTex);
+			if (opTex && opTex != diffTex) mh.loadedOpacityPath = fbxTexDiskPathCache.value(opTex);
+			if (fm->pbr.roughness.texture) mh.loadedRoughnessPath = fbxTexDiskPathCache.value(fm->pbr.roughness.texture);
+			if (fm->pbr.metalness.texture) mh.loadedMetallicPath = fbxTexDiskPathCache.value(fm->pbr.metalness.texture);
+			if (normTex) mh.loadedNormalPath = fbxTexDiskPathCache.value(normTex);
+			if (fm->fbx.bump.texture) mh.loadedBumpPath = fbxTexDiskPathCache.value(fm->fbx.bump.texture);
+			if (emTex) mh.loadedEmissivePath = fbxTexDiskPathCache.value(emTex);
+			if (fm->pbr.ambient_occlusion.texture) mh.loadedOcclusionPath = fbxTexDiskPathCache.value(fm->pbr.ambient_occlusion.texture);
+
+			IntType outDiff = -1, outMat = -1, outNorm = -1;
+			ExternalSubmeshMeta meta;
+			BuildExternalMaterialTextures(matKey, lm, outDiff, outMat, outNorm, meta);
+			matTextures[matKey] = outDiff;
+			if (outMat > 0) matMaterialTextures[matKey] = outMat;
+			if (outNorm > 0) matNormalTextures[matKey] = outNorm;
+			matMetas[matKey] = meta;
+		}
+
+		auto matKeyForMeshPart = [&](const ufbx_node* node, const ufbx_mesh* mesh, size_t partIndex) -> QString {
+			const ufbx_material* fm = nullptr;
+			if (node && partIndex < node->materials.count)
+				fm = node->materials.data[partIndex];
+			if (!fm && mesh && partIndex < mesh->materials.count)
+				fm = mesh->materials.data[partIndex];
+			return (fm && matKeyLookup.contains(fm)) ? matKeyLookup[fm] : QString("default");
+		};
+
+		auto ufbxMatToColMajor16 = [](const ufbx_matrix& m, double out[16]) {
+			out[0] = m.m00; out[1] = m.m10; out[2] = m.m20; out[3] = 0.0;
+			out[4] = m.m01; out[5] = m.m11; out[6] = m.m21; out[7] = 0.0;
+			out[8] = m.m02; out[9] = m.m12; out[10] = m.m22; out[11] = 0.0;
+			out[12] = m.m03; out[13] = m.m13; out[14] = m.m23; out[15] = 1.0;
+		};
+		auto matDet3 = [](const ufbx_matrix& m) -> double {
+			return m.m00 * (m.m11 * m.m22 - m.m12 * m.m21)
+			     - m.m01 * (m.m10 * m.m22 - m.m12 * m.m20)
+			     + m.m02 * (m.m10 * m.m21 - m.m11 * m.m20);
+		};
+
+		auto appendFbxMeshTris = [&](const ufbx_node* node, const ufbx_mesh* mesh, const ufbx_matrix& worldXform,
+		                             QHash<QString, QVector<ObjTriangleVert>>& dstTris, QStringList* dstOrder) {
+			if (!mesh || !mesh->vertex_position.exists || mesh->num_triangles == 0)
+				return;
+			ufbx_matrix normXform = ufbx_matrix_for_normals(&worldXform);
+			const bool flipWinding = (matDet3(worldXform) < 0.0);
+			QVector<uint32_t> triBuf(std::max<size_t>(3, mesh->max_face_triangles * 3));
+
+			auto makeVert = [&](uint32_t corner) -> ObjTriangleVert {
+				ObjTriangleVert tv = { 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 1 };
+				ufbx_vec3 p = ufbx_get_vertex_vec3(&mesh->vertex_position, corner);
+				ufbx_vec3 wp = ufbx_transform_position(&worldXform, p);
+				tv.x = (float)(wp.x * 16.0);
+				tv.y = (float)(wp.z * 16.0);
+				tv.z = (float)(wp.y * 16.0);
+				if (mesh->vertex_normal.exists && corner < mesh->vertex_normal.indices.count)
+				{
+					ufbx_vec3 n = ufbx_get_vertex_vec3(&mesh->vertex_normal, corner);
+					ufbx_vec3 wn = ufbx_transform_direction(&normXform, n);
+					double nl = std::sqrt(wn.x * wn.x + wn.y * wn.y + wn.z * wn.z);
+					if (nl > 1e-7) { wn.x /= nl; wn.y /= nl; wn.z /= nl; }
+					tv.nx = (float)wn.x;
+					tv.ny = (float)wn.z;
+					tv.nz = (float)wn.y;
+				}
+				if (mesh->vertex_uv.exists && corner < mesh->vertex_uv.indices.count)
+				{
+					ufbx_vec2 uv = ufbx_get_vertex_vec2(&mesh->vertex_uv, corner);
+					tv.u = (float)uv.x;
+					tv.v = (float)(1.0 - uv.y);
+				}
+				if (mesh->vertex_color.exists && corner < mesh->vertex_color.indices.count)
+				{
+					ufbx_vec4 c = ufbx_get_vertex_vec4(&mesh->vertex_color, corner);
+					tv.r = std::clamp((float)c.x, 0.0f, 1.0f);
+					tv.g = std::clamp((float)c.y, 0.0f, 1.0f);
+					tv.b = std::clamp((float)c.z, 0.0f, 1.0f);
+					tv.a = std::clamp((float)c.w, 0.0f, 1.0f);
+				}
+				return tv;
+			};
+
+			for (size_t pi = 0; pi < mesh->material_parts.count; pi++)
+			{
+				const ufbx_mesh_part& part = mesh->material_parts.data[pi];
+				if (part.num_triangles == 0)
+					continue;
+				QString matKey = matKeyForMeshPart(node, mesh, part.index);
+				if (dstOrder && !dstOrder->contains(matKey))
+					dstOrder->append(matKey);
+				if (node && node->name.length > 0 && node->name.data)
+					AppendUniqueHint(matHints[matKey].meshNames, QString::fromUtf8(node->name.data, (int)node->name.length));
+				if (mesh && mesh->name.length > 0 && mesh->name.data)
+					AppendUniqueHint(matHints[matKey].meshNames, QString::fromUtf8(mesh->name.data, (int)mesh->name.length));
+
+				QVector<ObjTriangleVert> partTris;
+				partTris.reserve((int)part.num_triangles * 3);
+				for (size_t fi = 0; fi < part.face_indices.count; fi++)
+				{
+					uint32_t fIdx = part.face_indices.data[fi];
+					if (mesh->face_hole.count > fIdx && mesh->face_hole.data[fIdx])
+						continue;
+					ufbx_face face = mesh->faces.data[fIdx];
+					uint32_t nTri = ufbx_triangulate_face(triBuf.data(), triBuf.size(), mesh, face);
+					for (uint32_t t = 0; t < nTri; t++)
+					{
+						uint32_t c0 = triBuf[t * 3 + 0];
+						uint32_t c1 = triBuf[t * 3 + (flipWinding ? 1 : 2)];
+						uint32_t c2 = triBuf[t * 3 + (flipWinding ? 2 : 1)];
+						ObjTriangleVert v0 = makeVert(c0), v1 = makeVert(c1), v2 = makeVert(c2);
+						if (!mesh->vertex_normal.exists)
+						{
+							VecType e1 = vec3(v1.x - v0.x, v1.y - v0.y, v1.z - v0.z);
+							VecType e2 = vec3(v2.x - v0.x, v2.y - v0.y, v2.z - v0.z);
+							VecType fn = vec3_normalize(vec3_cross(e1, e2));
+							v0.nx = v1.nx = v2.nx = (float)fn.Real(X_);
+							v0.ny = v1.ny = v2.ny = (float)fn.Real(Y_);
+							v0.nz = v1.nz = v2.nz = (float)fn.Real(Z_);
+						}
+						partTris.append(v0);
+						partTris.append(v1);
+						partTris.append(v2);
+					}
+				}
+				EnsureOutwardWinding(partTris, mesh->vertex_normal.exists);
+				if (!partTris.isEmpty())
+					dstTris[matKey].append(partTris);
+			}
+		};
+
+		QStringList matOrder;
+		QHash<QString, QVector<ObjTriangleVert>> matTris;
+		for (size_t ni = 0; ni < scene->nodes.count; ni++)
+		{
+			const ufbx_node* node = scene->nodes.data[ni];
+			if (!node->mesh)
+				continue;
+			appendFbxMeshTris(node, node->mesh, node->geometry_to_world, matTris, &matOrder);
+		}
 		if (matTris.isEmpty())
 			return false;
 		if (!matMetas.contains("default") && matTris.contains("default"))
@@ -3570,21 +7139,1945 @@ namespace CppProject
 			defMeta.key = StringType("default");
 			matMetas["default"] = defMeta;
 		}
+		for (auto it = matTris.begin(); it != matTris.end(); ++it)
+		{
+			if (!matHints.contains(it.key()) || matHints[it.key()].matKey.isEmpty())
+			{
+				matHints[it.key()].matKey = it.key();
+				if (matHints[it.key()].rawMatName.isEmpty())
+					matHints[it.key()].rawMatName = it.key();
+			}
+		}
 		EmitMeshSubmeshesToResource(self, matOrder, matTris, matTextures, matMaterialTextures, matNormalTextures, matMetas);
+		if (sInt(model_block_map) != null_)
+		{
+			g_ext_mesh_mat_hints[sInt(model_block_map)] = matHints;
+			g_ext_mesh_source_stem[sInt(model_block_map)] = QFileInfo(path).completeBaseName().toLower();
+			g_ext_mesh_source_dir[sInt(model_block_map)] = QFileInfo(path).absolutePath();
+		}
+
+		// Build ExternalRigModel (bones, skinning, rigid parts, blend shapes, animations)
+		bool hasSkinsOrBlends = false;
+		for (size_t mi = 0; mi < scene->meshes.count; mi++)
+		{
+			const ufbx_mesh* m = scene->meshes.data[mi];
+			if (m->skin_deformers.count > 0 || m->blend_deformers.count > 0)
+			{
+				hasSkinsOrBlends = true;
+				break;
+			}
+		}
+
+		const size_t nNodes = scene->nodes.count;
+		if ((nNodes >= 2 || hasSkinsOrBlends || scene->anim_stacks.count > 0) && sInt(model_block_map) != null_ && nNodes > 0)
+		{
+			std::shared_ptr<ExternalRigModel> rig = std::make_shared<ExternalRigModel>();
+			rig->format = "fbx";
+
+			QVector<int> parentIdxOf((int)nNodes, -1);
+			QVector<int> orderedNodes;
+			orderedNodes.reserve((int)nNodes);
+			QVector<bool> visited((int)nNodes, false);
+
+			std::function<void(const ufbx_node*)> collectNode = [&](const ufbx_node* n) {
+				if (!n) return;
+				int idx = (int)n->typed_id;
+				if (idx < 0 || idx >= (int)nNodes || visited[idx]) return;
+				visited[idx] = true;
+				parentIdxOf[idx] = n->parent ? (int)n->parent->typed_id : -1;
+				orderedNodes.append(idx);
+				for (size_t c = 0; c < n->children.count; c++)
+					collectNode(n->children.data[c]);
+			};
+			if (scene->root_node)
+				collectNode(scene->root_node);
+			for (size_t ni = 0; ni < nNodes; ni++)
+				collectNode(scene->nodes.data[ni]);
+
+			QVector<ufbx_matrix> localOrigUfbx((int)nNodes, ufbx_identity_matrix);
+			QVector<Matrix> worldOrigMi((int)nNodes, Matrix::Identity());
+			for (int nIdx : orderedNodes)
+			{
+				const ufbx_node* n = scene->nodes.data[nIdx];
+				localOrigUfbx[nIdx] = n->node_to_parent;
+				double cm[16];
+				ufbxMatToColMajor16(n->node_to_world, cm);
+				worldOrigMi[nIdx] = ExtRigConvertYupMatToMineImator(cm, 16.0);
+			}
+
+			QVector<bool> isCameraOrLight((int)nNodes, false);
+			QVector<bool> isJoint((int)nNodes, false);
+			QVector<bool> isSkinnedMeshCarrier((int)nNodes, false);
+			QVector<bool> isRigidMeshNode((int)nNodes, false);
+			QVector<bool> isAnimated((int)nNodes, false);
+
+			for (size_t mi = 0; mi < scene->meshes.count; mi++)
+			{
+				const ufbx_mesh* m = scene->meshes.data[mi];
+				for (size_t si = 0; si < m->skin_deformers.count; si++)
+				{
+					const ufbx_skin_deformer* sd = m->skin_deformers.data[si];
+					for (size_t ci = 0; ci < sd->clusters.count; ci++)
+					{
+						const ufbx_skin_cluster* cl = sd->clusters.data[ci];
+						if (cl->bone_node && (int)cl->bone_node->typed_id < (int)nNodes)
+							isJoint[(int)cl->bone_node->typed_id] = true;
+					}
+				}
+			}
+
+			for (size_t ni = 0; ni < nNodes; ni++)
+			{
+				const ufbx_node* n = scene->nodes.data[ni];
+				if (n->is_root)
+					continue;
+				if (n->camera || n->light)
+				{
+					isCameraOrLight[(int)ni] = true;
+					continue;
+				}
+				if (n->bone)
+					isJoint[(int)ni] = true;
+				if (n->mesh)
+				{
+					if (n->mesh->skin_deformers.count > 0)
+						isSkinnedMeshCarrier[(int)ni] = true;
+					else
+						isRigidMeshNode[(int)ni] = true;
+				}
+			}
+
+			auto vec3Diff = [](ufbx_vec3 a, ufbx_vec3 b, double eps) -> bool {
+				return std::abs(a.x - b.x) > eps || std::abs(a.y - b.y) > eps || std::abs(a.z - b.z) > eps;
+			};
+			auto quatDiff = [](ufbx_quat a, ufbx_quat b) -> bool {
+				double d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+				return std::abs(std::abs(d) - 1.0) > 1e-5;
+			};
+
+			// Bake all animation stacks upfront (faster and cleaner than evaluating curves per channel)
+			QVector<ufbx_baked_anim*> bakedStacks(scene->anim_stacks.count, nullptr);
+			for (size_t ai = 0; ai < scene->anim_stacks.count; ai++)
+			{
+				ufbx_bake_opts bOpts = {};
+				bOpts.trim_start_time = true;
+				bOpts.resample_rate = 30.0;
+				bOpts.key_reduction_enabled = true;
+				ufbx_error bErr = {};
+				ufbx_baked_anim* bk = ufbx_bake_anim(scene, scene->anim_stacks.data[ai]->anim, &bOpts, &bErr);
+				bakedStacks[(int)ai] = bk;
+				if (!bk)
+					continue;
+				for (size_t bi = 0; bi < bk->nodes.count; bi++)
+				{
+					const ufbx_baked_node& bn = bk->nodes.data[bi];
+					int nIdx = (int)bn.typed_id;
+					if (nIdx < 0 || nIdx >= (int)nNodes || scene->nodes.data[nIdx]->is_root)
+						continue;
+					const ufbx_transform& rest = scene->nodes.data[nIdx]->local_transform;
+					bool chT = (!bn.constant_translation && bn.translation_keys.count > 0) ||
+						(bn.translation_keys.count > 0 && vec3Diff(bn.translation_keys.data[0].value, rest.translation, 1e-4));
+					bool chR = (!bn.constant_rotation && bn.rotation_keys.count > 0) ||
+						(bn.rotation_keys.count > 0 && quatDiff(bn.rotation_keys.data[0].value, rest.rotation));
+					bool chS = (!bn.constant_scale && bn.scale_keys.count > 0) ||
+						(bn.scale_keys.count > 0 && vec3Diff(bn.scale_keys.data[0].value, rest.scale, 1e-4));
+					if (chT || chR || chS)
+						isAnimated[nIdx] = true;
+				}
+			}
+			struct BakedCleanup { QVector<ufbx_baked_anim*>& list; ~BakedCleanup() { for (auto* b : list) if (b) ufbx_free_baked_anim(b); } } bakedGuard{ bakedStacks };
+
+			QVector<bool> hasContentDescendant((int)nNodes, false);
+			QVector<int> activeChildCount((int)nNodes, 0);
+			for (int ordIdx = orderedNodes.size() - 1; ordIdx >= 0; ordIdx--)
+			{
+				int nIdx = orderedNodes[ordIdx];
+				if (isCameraOrLight[nIdx])
+					continue;
+				const ufbx_node* n = scene->nodes.data[nIdx];
+				bool selfActive = !n->is_root && (isJoint[nIdx] || isRigidMeshNode[nIdx]);
+				int childActive = 0;
+				for (size_t c = 0; c < n->children.count; c++)
+				{
+					int ci = (int)n->children.data[c]->typed_id;
+					if (ci >= 0 && ci < (int)nNodes && hasContentDescendant[ci])
+						childActive++;
+				}
+				activeChildCount[nIdx] = childActive;
+				hasContentDescendant[nIdx] = selfActive || (childActive > 0);
+			}
+
+			QVector<bool> keepNode((int)nNodes, false);
+			QVector<bool> hasKeptAncestor((int)nNodes, false);
+			int keptCount = 0;
+			for (int nIdx : orderedNodes)
+			{
+				const ufbx_node* n = scene->nodes.data[nIdx];
+				int pIdx = parentIdxOf[nIdx];
+				bool ancKept = (pIdx >= 0) ? (keepNode[pIdx] || hasKeptAncestor[pIdx]) : false;
+				hasKeptAncestor[nIdx] = ancKept;
+
+				if (n->is_root || isCameraOrLight[nIdx])
+					continue;
+				if (isJoint[nIdx] || isRigidMeshNode[nIdx])
+				{
+					keepNode[nIdx] = true;
+					keptCount++;
+				}
+				else if (!isSkinnedMeshCarrier[nIdx] && hasContentDescendant[nIdx])
+				{
+					if (isAnimated[nIdx] || (ancKept && activeChildCount[nIdx] >= 2))
+					{
+						keepNode[nIdx] = true;
+						keptCount++;
+					}
+				}
+			}
+			if (keptCount == 0)
+			{
+				for (int nIdx : orderedNodes)
+				{
+					const ufbx_node* n = scene->nodes.data[nIdx];
+					if (!n->is_root && !isCameraOrLight[nIdx] && n->mesh)
+						keepNode[nIdx] = true;
+				}
+			}
+
+			auto makeUnitOrthonormal = [](const Matrix& orig) -> Matrix {
+				double c0x = orig.m[0], c0y = orig.m[1], c0z = orig.m[2];
+				double c1x = orig.m[4], c1y = orig.m[5], c1z = orig.m[6];
+				auto normVec = [](double& x, double& y, double& z, double fx, double fy, double fz) {
+					double l = std::sqrt(x * x + y * y + z * z);
+					if (l > 1e-7) { x /= l; y /= l; z /= l; }
+					else { x = fx; y = fy; z = fz; }
+				};
+				normVec(c0x, c0y, c0z, 1.0, 0.0, 0.0);
+				double d01 = c0x * c1x + c0y * c1y + c0z * c1z;
+				c1x -= d01 * c0x; c1y -= d01 * c0y; c1z -= d01 * c0z;
+				normVec(c1x, c1y, c1z, 0.0, 1.0, 0.0);
+				if (std::abs(c0x * c1x + c0y * c1y + c0z * c1z) > 0.5)
+				{
+					double ax = (std::abs(c0x) < 0.9) ? 1.0 : 0.0;
+					double ay = (std::abs(c0x) < 0.9) ? 0.0 : 1.0;
+					c1x = ay * c0z; c1y = -ax * c0z; c1z = ax * c0y - ay * c0x;
+					normVec(c1x, c1y, c1z, 0.0, 1.0, 0.0);
+				}
+				double c2x = c0y * c1z - c0z * c1y;
+				double c2y = c0z * c1x - c0x * c1z;
+				double c2z = c0x * c1y - c0y * c1x;
+				normVec(c2x, c2y, c2z, 0.0, 0.0, 1.0);
+				return Matrix(
+					c0x, c1x, c2x, orig.m[12],
+					c0y, c1y, c2y, orig.m[13],
+					c0z, c1z, c2z, orig.m[14],
+					0.0, 0.0, 0.0, 1.0
+				);
+			};
+
+			QHash<int, IntType> nodeToBone;
+			QHash<QString, IntType> boneNameCounts;
+			for (int nIdx : orderedNodes)
+			{
+				if (!keepNode[nIdx])
+					continue;
+				const ufbx_node* n = scene->nodes.data[nIdx];
+				ExtRigBone bone;
+				bone.gltfNodeIndex = nIdx;
+				QString rawName = (n->name.length > 0 && n->name.data) ? QString::fromUtf8(n->name.data, (int)n->name.length) : QString();
+				bone.name = ExtRigMakeUniqueBoneName(boneNameCounts, rawName, "Bone", nIdx + 1);
+
+				ufbx_matrix gapG = ufbx_identity_matrix;
+				int curWalk = parentIdxOf[nIdx];
+				while (curWalk >= 0 && !keepNode[curWalk])
+				{
+					gapG = ufbx_matrix_mul(&localOrigUfbx[curWalk], &gapG);
+					curWalk = parentIdxOf[curWalk];
+				}
+				bone.parentIndex = (curWalk >= 0) ? nodeToBone.value(curWalk, -1) : -1;
+				double gapCm[16], locCm[16];
+				ufbxMatToColMajor16(gapG, gapCm);
+				ufbxMatToColMajor16(localOrigUfbx[nIdx], locCm);
+				bone.parentGapOrig = ExtRigConvertYupMatToMineImator(gapCm, 16.0);
+				bone.restLocalOrig = ExtRigConvertYupMatToMineImator(locCm, 16.0);
+
+				const Matrix& W_orig = worldOrigMi[nIdx];
+				Matrix W_unit = makeUnitOrthonormal(W_orig);
+				bone.restWorld = W_unit;
+				bone.invRestWorld = W_unit.GetInversed();
+				bone.origFromUnit = W_orig * bone.invRestWorld;
+				bone.restLocal = (bone.parentIndex >= 0)
+					? (bone.restWorld * rig->bones[bone.parentIndex].invRestWorld)
+					: bone.restWorld;
+
+				IntType bIdx = rig->bones.size();
+				nodeToBone[nIdx] = bIdx;
+				rig->boneNameToIndex[bone.name] = bIdx;
+				rig->bones.append(bone);
+			}
+
+			QHash<const ufbx_skin_deformer*, IntType> skinToIndex;
+			auto getOrAddSkin = [&](const ufbx_skin_deformer* sd) -> IntType {
+				if (!sd) return -1;
+				if (skinToIndex.contains(sd)) return skinToIndex[sd];
+				IntType idx = rig->skins.size();
+				ExtRigSkin skin;
+				skin.jointBoneIndices.resize((int)sd->clusters.count);
+				skin.inverseBindMatrices.resize((int)sd->clusters.count);
+				for (size_t j = 0; j < sd->clusters.count; j++)
+				{
+					const ufbx_skin_cluster* cl = sd->clusters.data[j];
+					IntType bIdx = (cl->bone_node) ? nodeToBone.value((int)cl->bone_node->typed_id, -1) : -1;
+					skin.jointBoneIndices[(int)j] = bIdx;
+					if (bIdx >= 0 && bIdx < rig->bones.size())
+						rig->bones[bIdx].isSkinnedJoint = true;
+
+					double cm[16];
+					ufbxMatToColMajor16(cl->geometry_to_bone, cm);
+					Matrix ibmOrig = ExtRigConvertYupMatToMineImator(cm, 16.0);
+					skin.inverseBindMatrices[(int)j] = (bIdx >= 0 && bIdx < rig->bones.size())
+						? (ibmOrig * rig->bones[bIdx].origFromUnit)
+						: ibmOrig;
+				}
+				rig->skins.append(std::move(skin));
+				skinToIndex[sd] = idx;
+				return idx;
+			};
+
+			QHash<QString, int> morphNameToSlot;
+			QHash<const ufbx_blend_channel*, int> blendChanToSlot;
+			auto getMorphSlot = [&](const ufbx_blend_channel* ch, const QString& fallbackName) -> int {
+				QString mname = (ch && ch->name.length > 0 && ch->name.data)
+					? QString::fromUtf8(ch->name.data, (int)ch->name.length)
+					: fallbackName;
+				if (mname.isEmpty()) mname = "Shape";
+				if (morphNameToSlot.contains(mname))
+				{
+					int slot = morphNameToSlot[mname];
+					if (ch) blendChanToSlot[ch] = slot;
+					return slot;
+				}
+				int idx = rig->morphTargets.size();
+				ExtRigMorphTarget mt;
+				mt.name = mname;
+				mt.defaultWeight = ch ? std::clamp((double)ch->weight, 0.0, 1.0) : 0.0;
+				rig->morphTargets.append(mt);
+				morphNameToSlot[mname] = idx;
+				if (ch) blendChanToSlot[ch] = idx;
+				return idx;
+			};
+
+			float gMinX = 1e30f, gMinY = 1e30f, gMinZ = 1e30f;
+			float gMaxX = -1e30f, gMaxY = -1e30f, gMaxZ = -1e30f;
+			for (auto it = matTris.constBegin(); it != matTris.constEnd(); ++it)
+			{
+				for (const ObjTriangleVert& tv : it.value())
+				{
+					gMinX = std::min(gMinX, tv.x); gMinY = std::min(gMinY, tv.y); gMinZ = std::min(gMinZ, tv.z);
+					gMaxX = std::max(gMaxX, tv.x); gMaxY = std::max(gMaxY, tv.y); gMaxZ = std::max(gMaxZ, tv.z);
+				}
+			}
+			RealType globalDiag = (gMinX < gMaxX) ? std::hypot(std::hypot((double)(gMaxX - gMinX), (double)(gMaxY - gMinY)), (double)(gMaxZ - gMinZ)) : 32.0;
+			rig->modelRadius = std::max(8.0, globalDiag * 0.5);
+
+			for (int nIdx : orderedNodes)
+			{
+				const ufbx_node* node = scene->nodes.data[nIdx];
+				if (node->is_root || isCameraOrLight[nIdx] || !node->mesh)
+					continue;
+				const ufbx_mesh* mesh = node->mesh;
+				IntType bOwner = nodeToBone.value(nIdx, -1);
+				const ufbx_skin_deformer* sd = (mesh->skin_deformers.count > 0) ? mesh->skin_deformers.data[0] : nullptr;
+				bool hasAnyMorph = (mesh->blend_deformers.count > 0);
+
+				if (sd || hasAnyMorph)
+				{
+					IntType skinIdx = getOrAddSkin(sd);
+					QVector<uint32_t> triBuf(std::max<size_t>(3, mesh->max_face_triangles * 3));
+					const ufbx_matrix geomXform = (skinIdx >= 0) ? ufbx_identity_matrix : node->geometry_to_node;
+					const ufbx_matrix geomNormXform = ufbx_matrix_for_normals(&geomXform);
+
+					// Build per-logical-vertex top-4 normalized skin weights
+					QVector<uint16_t> vJoints;
+					QVector<float> vWeights;
+					if (sd && skinIdx >= 0)
+					{
+						QHash<uint32_t, uint16_t> boneIdToCluster;
+						for (size_t cj = 0; cj < sd->clusters.count; cj++)
+						{
+							const ufbx_skin_cluster* cl = sd->clusters.data[cj];
+							if (cl->bone_node)
+								boneIdToCluster[cl->bone_node->typed_id] = (uint16_t)cj;
+						}
+						vJoints.fill(0xFFFF, (int)mesh->num_vertices * 4);
+						vWeights.fill(0.0f, (int)mesh->num_vertices * 4);
+						for (size_t v = 0; v < std::min(mesh->num_vertices, sd->vertices.count); v++)
+						{
+							const ufbx_skin_vertex& svtx = sd->vertices.data[v];
+							float wSum = 0.0f;
+							int slot = 0;
+							for (uint32_t wi = 0; wi < svtx.num_weights && slot < 4; wi++)
+							{
+								size_t wIdx = svtx.weight_begin + wi;
+								if (wIdx >= sd->weights.count) break;
+								const ufbx_skin_weight& sw = sd->weights.data[wIdx];
+								if (sw.cluster_index >= sd->clusters.count || sw.weight <= 1e-6)
+									continue;
+								vJoints[(int)v * 4 + slot] = (uint16_t)sw.cluster_index;
+								vWeights[(int)v * 4 + slot] = (float)sw.weight;
+								wSum += (float)sw.weight;
+								slot++;
+							}
+							if (wSum > 1e-5f)
+								for (int k = 0; k < 4; k++) vWeights[(int)v * 4 + k] /= wSum;
+							else
+							{
+								vJoints[(int)v * 4 + 0] = 0;
+								vWeights[(int)v * 4 + 0] = 1.0f;
+							}
+						}
+					}
+
+					for (size_t pi = 0; pi < mesh->material_parts.count; pi++)
+					{
+						const ufbx_mesh_part& part = mesh->material_parts.data[pi];
+						if (part.num_triangles == 0)
+							continue;
+						ExtRigSkinnedSubmesh sm;
+						sm.matKey = matKeyForMeshPart(node, mesh, part.index);
+						sm.skinIndex = skinIdx;
+						sm.rigidOwnerBone = bOwner;
+
+						QHash<uint32_t, int> cornerToLocalVert;
+						QVector<QVector<int>> origVertToSubVerts((int)mesh->num_vertices);
+
+						auto getOrAddSubVert = [&](uint32_t corner) -> uint32_t {
+							auto it = cornerToLocalVert.constFind(corner);
+							if (it != cornerToLocalVert.constEnd())
+								return (uint32_t)it.value();
+							int subIdx = sm.restVerts.size();
+							cornerToLocalVert[corner] = subIdx;
+
+							ExtRigSkinnedVert sv;
+							ufbx_vec3 p = ufbx_get_vertex_vec3(&mesh->vertex_position, corner);
+							if (skinIdx < 0)
+								p = ufbx_transform_position(&geomXform, p);
+							sv.px = (float)(p.x * 16.0);
+							sv.py = (float)(p.z * 16.0);
+							sv.pz = (float)(p.y * 16.0);
+							if (mesh->vertex_normal.exists && corner < mesh->vertex_normal.indices.count)
+							{
+								ufbx_vec3 n = ufbx_get_vertex_vec3(&mesh->vertex_normal, corner);
+								if (skinIdx < 0)
+									n = ufbx_transform_direction(&geomNormXform, n);
+								double nl = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+								if (nl > 1e-7) { n.x /= nl; n.y /= nl; n.z /= nl; }
+								sv.nx = (float)n.x; sv.ny = (float)n.z; sv.nz = (float)n.y;
+							}
+							if (mesh->vertex_tangent.exists && corner < mesh->vertex_tangent.indices.count)
+							{
+								ufbx_vec3 tn = ufbx_get_vertex_vec3(&mesh->vertex_tangent, corner);
+								if (skinIdx < 0)
+									tn = ufbx_transform_direction(&geomXform, tn);
+								double tl = std::sqrt(tn.x * tn.x + tn.y * tn.y + tn.z * tn.z);
+								if (tl > 1e-7) { tn.x /= tl; tn.y /= tl; tn.z /= tl; }
+								sv.tx = (float)tn.x; sv.ty = (float)tn.z; sv.tz = (float)tn.y;
+							}
+							if (mesh->vertex_uv.exists && corner < mesh->vertex_uv.indices.count)
+							{
+								ufbx_vec2 uv = ufbx_get_vertex_vec2(&mesh->vertex_uv, corner);
+								sv.u = (float)uv.x;
+								sv.v = (float)(1.0 - uv.y);
+							}
+							if (mesh->vertex_color.exists && corner < mesh->vertex_color.indices.count)
+							{
+								ufbx_vec4 c = ufbx_get_vertex_vec4(&mesh->vertex_color, corner);
+								sv.r = std::clamp((float)c.x, 0.0f, 1.0f);
+								sv.g = std::clamp((float)c.y, 0.0f, 1.0f);
+								sv.b = std::clamp((float)c.z, 0.0f, 1.0f);
+								sv.a = std::clamp((float)c.w, 0.0f, 1.0f);
+							}
+							uint32_t origV = (corner < mesh->vertex_indices.count) ? mesh->vertex_indices.data[corner] : corner;
+							if (origV < (uint32_t)mesh->num_vertices)
+							{
+								origVertToSubVerts[(int)origV].append(subIdx);
+								if (skinIdx >= 0 && !vJoints.isEmpty())
+								{
+									for (int k = 0; k < 4; k++)
+									{
+										sv.joints[k] = vJoints[(int)origV * 4 + k];
+										sv.weights[k] = vWeights[(int)origV * 4 + k];
+									}
+								}
+							}
+							sm.restVerts.append(sv);
+							return (uint32_t)subIdx;
+						};
+
+						sm.indices.reserve((int)part.num_triangles * 3);
+						for (size_t fi = 0; fi < part.face_indices.count; fi++)
+						{
+							uint32_t fIdx = part.face_indices.data[fi];
+							if (mesh->face_hole.count > fIdx && mesh->face_hole.data[fIdx])
+								continue;
+							ufbx_face face = mesh->faces.data[fIdx];
+							uint32_t nTri = ufbx_triangulate_face(triBuf.data(), triBuf.size(), mesh, face);
+							for (uint32_t t = 0; t < nTri; t++)
+							{
+								uint32_t i0 = getOrAddSubVert(triBuf[t * 3 + 0]);
+								uint32_t i1 = getOrAddSubVert(triBuf[t * 3 + 2]);
+								uint32_t i2 = getOrAddSubVert(triBuf[t * 3 + 1]);
+								if (i0 != i1 && i1 != i2 && i0 != i2)
+								{
+									sm.indices.append(i0);
+									sm.indices.append(i1);
+									sm.indices.append(i2);
+								}
+							}
+						}
+						if (sm.indices.size() < 3)
+							continue;
+
+						// Rest-pose triangle winding check (matches LoadGltfOrGlb)
+						{
+							struct RestMat3x4 { double m[12]; };
+							struct RestMat3x3 { double m[9]; };
+							const bool hasSkinSm = (sm.skinIndex >= 0 && sm.skinIndex < rig->skins.size());
+							QVector<RestMat3x4> restSkinMats;
+							QVector<RestMat3x3> restNormMats;
+							auto makeNormMat = [](const Matrix& smat, RestMat3x3& nm) {
+								double a00 = smat.m[0], a01 = smat.m[4], a02 = smat.m[8];
+								double a10 = smat.m[1], a11 = smat.m[5], a12 = smat.m[9];
+								double a20 = smat.m[2], a21 = smat.m[6], a22 = smat.m[10];
+								double c00 = a11 * a22 - a12 * a21, c01 = -(a10 * a22 - a12 * a20), c02 = a10 * a21 - a11 * a20;
+								double c10 = -(a01 * a22 - a02 * a21), c11 = a00 * a22 - a02 * a20, c12 = -(a00 * a21 - a01 * a20);
+								double c20 = a01 * a12 - a02 * a11, c21 = -(a00 * a12 - a02 * a10), c22 = a00 * a11 - a01 * a10;
+								double det = a00 * c00 + a01 * c01 + a02 * c02;
+								if (det < 0.0) { c00=-c00; c01=-c01; c02=-c02; c10=-c10; c11=-c11; c12=-c12; c20=-c20; c21=-c21; c22=-c22; }
+								nm = { c00, c01, c02, c10, c11, c12, c20, c21, c22 };
+							};
+							if (hasSkinSm)
+							{
+								const ExtRigSkin& skin = rig->skins[sm.skinIndex];
+								restSkinMats.resize(skin.jointBoneIndices.size());
+								restNormMats.resize(skin.jointBoneIndices.size());
+								for (int j = 0; j < skin.jointBoneIndices.size(); j++)
+								{
+									IntType bIdx = skin.jointBoneIndices[j];
+									Matrix invBind = (j < skin.inverseBindMatrices.size()) ? skin.inverseBindMatrices[j] : Matrix::Identity();
+									Matrix bw = (bIdx >= 0 && bIdx < rig->bones.size()) ? rig->bones[bIdx].restWorld : Matrix::Identity();
+									Matrix smat = invBind * bw;
+									restSkinMats[j] = { smat.m[0], smat.m[4], smat.m[8], smat.m[12], smat.m[1], smat.m[5], smat.m[9], smat.m[13], smat.m[2], smat.m[6], smat.m[10], smat.m[14] };
+									makeNormMat(smat, restNormMats[j]);
+								}
+							}
+							else
+							{
+								Matrix smat = (sm.rigidOwnerBone >= 0 && sm.rigidOwnerBone < rig->bones.size())
+									? (rig->bones[sm.rigidOwnerBone].origFromUnit * rig->bones[sm.rigidOwnerBone].restWorld)
+									: Matrix::Identity();
+								restSkinMats.resize(1);
+								restNormMats.resize(1);
+								restSkinMats[0] = { smat.m[0], smat.m[4], smat.m[8], smat.m[12], smat.m[1], smat.m[5], smat.m[9], smat.m[13], smat.m[2], smat.m[6], smat.m[10], smat.m[14] };
+								makeNormMat(smat, restNormMats[0]);
+							}
+
+							const int svCount = sm.restVerts.size();
+							QVector<WindingPos> evalPos(svCount), evalNrm(svCount);
+							const int nMats = restSkinMats.size();
+							for (int v = 0; v < svCount; v++)
+							{
+								const ExtRigSkinnedVert& sv = sm.restVerts[v];
+								double ox = 0.0, oy = 0.0, oz = 0.0, onx = 0.0, ony = 0.0, onz = 0.0;
+								if (hasSkinSm)
+								{
+									double wSum = 0.0;
+									for (int k = 0; k < 4; k++)
+									{
+										double w = sv.weights[k];
+										uint16_t jIdx = sv.joints[k];
+										if (w <= 1e-6 || jIdx >= (uint16_t)nMats) continue;
+										const auto& M = restSkinMats[jIdx].m;
+										const auto& N = restNormMats[jIdx].m;
+										ox  += (M[0]*sv.px + M[1]*sv.py + M[2]*sv.pz  + M[3]) * w;
+										oy  += (M[4]*sv.px + M[5]*sv.py + M[6]*sv.pz  + M[7]) * w;
+										oz  += (M[8]*sv.px + M[9]*sv.py + M[10]*sv.pz + M[11]) * w;
+										onx += (N[0]*sv.nx + N[1]*sv.ny + N[2]*sv.nz) * w;
+										ony += (N[3]*sv.nx + N[4]*sv.ny + N[5]*sv.nz) * w;
+										onz += (N[6]*sv.nx + N[7]*sv.ny + N[8]*sv.nz) * w;
+										wSum += w;
+									}
+									if (wSum <= 1e-5) { ox = sv.px; oy = sv.py; oz = sv.pz; onx = sv.nx; ony = sv.ny; onz = sv.nz; }
+								}
+								else
+								{
+									const auto& M = restSkinMats[0].m;
+									const auto& N = restNormMats[0].m;
+									ox  = M[0]*sv.px + M[1]*sv.py + M[2]*sv.pz  + M[3];
+									oy  = M[4]*sv.px + M[5]*sv.py + M[6]*sv.pz  + M[7];
+									oz  = M[8]*sv.px + M[9]*sv.py + M[10]*sv.pz + M[11];
+									onx = N[0]*sv.nx + N[1]*sv.ny + N[2]*sv.nz;
+									ony = N[3]*sv.nx + N[4]*sv.ny + N[5]*sv.nz;
+									onz = N[6]*sv.nx + N[7]*sv.ny + N[8]*sv.nz;
+								}
+								evalPos[v] = { ox, oy, oz };
+								evalNrm[v] = { onx, ony, onz };
+							}
+
+							bool flipIdxWinding = false;
+							if (mesh->vertex_normal.exists)
+							{
+								double alignSum = 0.0;
+								for (int i = 0; i + 2 < sm.indices.size(); i += 3)
+								{
+									const WindingPos& p0 = evalPos[sm.indices[i]];
+									const WindingPos& p1 = evalPos[sm.indices[i + 1]];
+									const WindingPos& p2 = evalPos[sm.indices[i + 2]];
+									const WindingPos& n0 = evalNrm[sm.indices[i]];
+									const WindingPos& n1 = evalNrm[sm.indices[i + 1]];
+									const WindingPos& n2 = evalNrm[sm.indices[i + 2]];
+									double ex1 = p1.x - p0.x, ey1 = p1.y - p0.y, ez1 = p1.z - p0.z;
+									double ex2 = p2.x - p0.x, ey2 = p2.y - p0.y, ez2 = p2.z - p0.z;
+									double gx = ey1 * ez2 - ez1 * ey2, gy = ez1 * ex2 - ex1 * ez2, gz = ex1 * ey2 - ey1 * ex2;
+									double nx = n0.x + n1.x + n2.x, ny = n0.y + n1.y + n2.y, nz = n0.z + n1.z + n2.z;
+									if ((gx*gx + gy*gy + gz*gz) > 1e-12 && (nx*nx + ny*ny + nz*nz) > 1e-12)
+										alignSum += gx * nx + gy * ny + gz * nz;
+								}
+								flipIdxWinding = (alignSum < 0.0);
+							}
+							else
+							{
+								BoolType isClosed = false;
+								flipIdxWinding = CheckClosedManifoldNegativeVolume(sm.indices.size() / 3, [&](IntType t, WindingPos& p0, WindingPos& p1, WindingPos& p2) {
+									const int ii = (int)t * 3;
+									p0 = evalPos[sm.indices[ii]];
+									p1 = evalPos[sm.indices[ii + 1]];
+									p2 = evalPos[sm.indices[ii + 2]];
+								}, isClosed);
+							}
+							if (flipIdxWinding)
+							{
+								for (int i = 0; i + 2 < sm.indices.size(); i += 3)
+									std::swap(sm.indices[i + 1], sm.indices[i + 2]);
+							}
+						}
+
+						// Fallback tangents if missing
+						if (!mesh->vertex_tangent.exists)
+						{
+							const int svCount = sm.restVerts.size();
+							QVector<double> accT(svCount * 3, 0.0);
+							for (int i = 0; i + 2 < sm.indices.size(); i += 3)
+							{
+								uint32_t i0 = sm.indices[i], i1 = sm.indices[i + 1], i2 = sm.indices[i + 2];
+								const ExtRigSkinnedVert& v0 = sm.restVerts[(int)i0];
+								const ExtRigSkinnedVert& v1 = sm.restVerts[(int)i1];
+								const ExtRigSkinnedVert& v2 = sm.restVerts[(int)i2];
+								double ex1 = v1.px - v0.px, ey1 = v1.py - v0.py, ez1 = v1.pz - v0.pz;
+								double ex2 = v2.px - v0.px, ey2 = v2.py - v0.py, ez2 = v2.pz - v0.pz;
+								double du1 = v1.u - v0.u, dv1 = v1.v - v0.v;
+								double du2 = v2.u - v0.u, dv2 = v2.v - v0.v;
+								double denom = du1 * dv2 - dv1 * du2;
+								if (std::abs(denom) > 1e-8)
+								{
+									double inv = 1.0 / denom;
+									double tx = (ex1 * dv2 - ex2 * dv1) * inv;
+									double ty = (ey1 * dv2 - ey2 * dv1) * inv;
+									double tz = (ez1 * dv2 - ez2 * dv1) * inv;
+									accT[i0 * 3 + 0] += tx; accT[i0 * 3 + 1] += ty; accT[i0 * 3 + 2] += tz;
+									accT[i1 * 3 + 0] += tx; accT[i1 * 3 + 1] += ty; accT[i1 * 3 + 2] += tz;
+									accT[i2 * 3 + 0] += tx; accT[i2 * 3 + 1] += ty; accT[i2 * 3 + 2] += tz;
+								}
+							}
+							for (int v = 0; v < svCount; v++)
+							{
+								double l = std::sqrt(accT[v*3]*accT[v*3] + accT[v*3+1]*accT[v*3+1] + accT[v*3+2]*accT[v*3+2]);
+								if (l > 1e-8) { sm.restVerts[v].tx = (float)(accT[v*3]/l); sm.restVerts[v].ty = (float)(accT[v*3+1]/l); sm.restVerts[v].tz = (float)(accT[v*3+2]/l); }
+							}
+						}
+
+						int smIdx = rig->skinnedSubmeshes.size();
+						rig->skinnedSubmeshes.append(std::move(sm));
+
+						// Blend shapes (morph targets) on this mesh
+						for (size_t bdi = 0; bdi < mesh->blend_deformers.count; bdi++)
+						{
+							const ufbx_blend_deformer* bd = mesh->blend_deformers.data[bdi];
+							for (size_t ci = 0; ci < bd->channels.count; ci++)
+							{
+								const ufbx_blend_channel* ch = bd->channels.data[ci];
+								const ufbx_blend_shape* bs = ch->target_shape;
+								if (!bs && ch->keyframes.count > 0)
+									bs = ch->keyframes.data[ch->keyframes.count - 1].shape;
+								if (!bs) continue;
+
+								QString shapeFallback = (bs->name.length > 0 && bs->name.data)
+									? QString::fromUtf8(bs->name.data, (int)bs->name.length)
+									: QString("Shape %1").arg((int)rig->morphTargets.size() + 1);
+								int slotIdx = getMorphSlot(ch, shapeFallback);
+								ExtRigMorphTarget& mt = rig->morphTargets[slotIdx];
+								if (mt.submeshDeltas.size() <= smIdx)
+									mt.submeshDeltas.resize(smIdx + 1);
+
+								bool hasNormOff = (bs->normal_offsets.count >= bs->num_offsets);
+								for (size_t oi = 0; oi < bs->num_offsets; oi++)
+								{
+									uint32_t origV = bs->offset_vertices.data[oi];
+									if (origV >= (uint32_t)mesh->num_vertices || origVertToSubVerts[(int)origV].isEmpty())
+										continue;
+									ufbx_vec3 dp = bs->position_offsets.data[oi];
+									if (skinIdx < 0)
+										dp = ufbx_transform_direction(&geomXform, dp);
+									float dx = (float)(dp.x * 16.0), dy = (float)(dp.z * 16.0), dz = (float)(dp.y * 16.0);
+									float dnx = 0.0f, dny = 0.0f, dnz = 0.0f;
+									if (hasNormOff)
+									{
+										ufbx_vec3 dn = bs->normal_offsets.data[oi];
+										if (skinIdx < 0)
+											dn = ufbx_transform_direction(&geomNormXform, dn);
+										dnx = (float)dn.x; dny = (float)dn.z; dnz = (float)dn.y;
+									}
+									if (std::abs(dx) > 1e-5f || std::abs(dy) > 1e-5f || std::abs(dz) > 1e-5f ||
+									    std::abs(dnx) > 1e-4f || std::abs(dny) > 1e-4f || std::abs(dnz) > 1e-4f)
+									{
+										for (int subV : origVertToSubVerts[(int)origV])
+											mt.submeshDeltas[smIdx].append({ (uint32_t)subV, dx, dy, dz, dnx, dny, dnz });
+									}
+								}
+							}
+						}
+					}
+				}
+				else if (bOwner >= 0)
+				{
+					// Rigid mesh node in hierarchy: apply node->geometry_to_node, then bone->origFromUnit
+					const Matrix& C = rig->bones[bOwner].origFromUnit;
+					ufbx_matrix origFromUnitF = ufbx_identity_matrix;
+					const int pSwap[3] = { 0, 2, 1 };
+					origFromUnitF.m00 = C.m[pSwap[0] * 4 + pSwap[0]]; origFromUnitF.m01 = C.m[pSwap[1] * 4 + pSwap[0]]; origFromUnitF.m02 = C.m[pSwap[2] * 4 + pSwap[0]]; origFromUnitF.m03 = C.m[12] / 16.0;
+					origFromUnitF.m10 = C.m[pSwap[0] * 4 + pSwap[2]]; origFromUnitF.m11 = C.m[pSwap[1] * 4 + pSwap[2]]; origFromUnitF.m12 = C.m[pSwap[2] * 4 + pSwap[2]]; origFromUnitF.m13 = C.m[14] / 16.0;
+					origFromUnitF.m20 = C.m[pSwap[0] * 4 + pSwap[1]]; origFromUnitF.m21 = C.m[pSwap[1] * 4 + pSwap[1]]; origFromUnitF.m22 = C.m[pSwap[2] * 4 + pSwap[1]]; origFromUnitF.m23 = C.m[13] / 16.0;
+					ufbx_matrix localToUnit = ufbx_matrix_mul(&origFromUnitF, &node->geometry_to_node);
+
+					QHash<QString, QVector<ObjTriangleVert>> localMatTris;
+					appendFbxMeshTris(node, mesh, localToUnit, localMatTris, nullptr);
+					for (auto it = localMatTris.constBegin(); it != localMatTris.constEnd(); ++it)
+					{
+						IntType vb = BuildSubmeshVbufFromTris(it.value());
+						if (vb > 0)
+							rig->bones[bOwner].rigidVbufMap[it.key()] = vb;
+					}
+				}
+			}
+
+			for (ExtRigMorphTarget& mt : rig->morphTargets)
+			{
+				if (mt.submeshDeltas.size() < rig->skinnedSubmeshes.size())
+					mt.submeshDeltas.resize(rig->skinnedSubmeshes.size());
+			}
+
+			// Extract animations from baked FBX anim stacks
+			for (size_t ai = 0; ai < scene->anim_stacks.count; ai++)
+			{
+				ufbx_baked_anim* bk = bakedStacks[(int)ai];
+				if (!bk)
+					continue;
+				const ufbx_anim_stack* stack = scene->anim_stacks.data[ai];
+				ExtRigAnimation anim;
+				anim.name = (stack->name.length > 0 && stack->name.data)
+					? QString::fromUtf8(stack->name.data, (int)stack->name.length).trimmed()
+					: QString("Animation %1").arg((int)ai + 1);
+				if (anim.name.isEmpty())
+					anim.name = QString("Animation %1").arg((int)ai + 1);
+				anim.duration = std::max(0.0, bk->playback_duration);
+
+				const double tOrigin = (bk->playback_time_begin > -1e10 && bk->playback_time_begin < 1e10)
+					? bk->playback_time_begin : 0.0;
+
+				for (size_t bi = 0; bi < bk->nodes.count; bi++)
+				{
+					const ufbx_baked_node& bn = bk->nodes.data[bi];
+					int nIdx = (int)bn.typed_id;
+					IntType bIdx = nodeToBone.value(nIdx, -1);
+					if (bIdx < 0 || nIdx < 0 || nIdx >= (int)nNodes)
+						continue;
+					const ufbx_transform& rest = scene->nodes.data[nIdx]->local_transform;
+
+					if (bn.translation_keys.count > 0 &&
+						(!bn.constant_translation || vec3Diff(bn.translation_keys.data[0].value, rest.translation, 1e-4)))
+					{
+						ExtRigAnimTrack tr;
+						tr.boneIndex = bIdx;
+						tr.kind = ExtRigAnimTrack::Translation;
+						tr.interp = 0;
+						tr.times.reserve((int)bn.translation_keys.count);
+						tr.values.reserve((int)bn.translation_keys.count);
+						for (size_t k = 0; k < bn.translation_keys.count; k++)
+						{
+							const ufbx_baked_vec3& kv = bn.translation_keys.data[k];
+							double t = std::max(0.0, kv.time - tOrigin);
+							tr.times.append(t);
+							tr.values.append({ kv.value.x, kv.value.y, kv.value.z });
+							anim.duration = std::max(anim.duration, t);
+						}
+						anim.tracks.append(std::move(tr));
+					}
+					if (bn.rotation_keys.count > 0 &&
+						(!bn.constant_rotation || quatDiff(bn.rotation_keys.data[0].value, rest.rotation)))
+					{
+						ExtRigAnimTrack tr;
+						tr.boneIndex = bIdx;
+						tr.kind = ExtRigAnimTrack::Rotation;
+						tr.rotationIsEulerDeg = false;
+						tr.interp = 0;
+						tr.times.reserve((int)bn.rotation_keys.count);
+						tr.values.reserve((int)bn.rotation_keys.count);
+						for (size_t k = 0; k < bn.rotation_keys.count; k++)
+						{
+							const ufbx_baked_quat& kq = bn.rotation_keys.data[k];
+							double t = std::max(0.0, kq.time - tOrigin);
+							tr.times.append(t);
+							tr.values.append({ kq.value.x, kq.value.y, kq.value.z, kq.value.w });
+							anim.duration = std::max(anim.duration, t);
+						}
+						anim.tracks.append(std::move(tr));
+					}
+					if (bn.scale_keys.count > 0 &&
+						(!bn.constant_scale || vec3Diff(bn.scale_keys.data[0].value, rest.scale, 1e-4)))
+					{
+						ExtRigAnimTrack tr;
+						tr.boneIndex = bIdx;
+						tr.kind = ExtRigAnimTrack::Scale;
+						tr.interp = 0;
+						tr.times.reserve((int)bn.scale_keys.count);
+						tr.values.reserve((int)bn.scale_keys.count);
+						for (size_t k = 0; k < bn.scale_keys.count; k++)
+						{
+							const ufbx_baked_vec3& ks = bn.scale_keys.data[k];
+							double t = std::max(0.0, ks.time - tOrigin);
+							tr.times.append(t);
+							tr.values.append({ ks.value.x, ks.value.y, ks.value.z });
+							anim.duration = std::max(anim.duration, t);
+						}
+						anim.tracks.append(std::move(tr));
+					}
+				}
+
+				// Morph target weights from animated blend channels
+				if (!rig->morphTargets.isEmpty() && !blendChanToSlot.isEmpty())
+				{
+					QVector<const ufbx_baked_prop*> slotProp(rig->morphTargets.size(), nullptr);
+					QSet<double> weightTimes;
+					bool anyWeightAnim = false;
+					for (auto it = blendChanToSlot.constBegin(); it != blendChanToSlot.constEnd(); ++it)
+					{
+						const ufbx_blend_channel* ch = it.key();
+						int slot = it.value();
+						ufbx_baked_element* be = ufbx_find_baked_element(bk, const_cast<ufbx_element*>(&ch->element));
+						if (!be) continue;
+						const ufbx_baked_prop* bp = nullptr;
+						for (size_t pk = 0; pk < be->props.count; pk++)
+						{
+							const ufbx_baked_prop& cand = be->props.data[pk];
+							if (cand.name.data && cand.name.length == 13 && std::strncmp(cand.name.data, "DeformPercent", 13) == 0)
+							{
+								bp = &cand;
+								break;
+							}
+						}
+						if (!bp || bp->keys.count == 0) continue;
+						if (bp->constant_value && std::abs(bp->keys.data[0].value.x / 100.0 - ch->weight) < 1e-4)
+							continue;
+						slotProp[slot] = bp;
+						anyWeightAnim = true;
+						for (size_t k = 0; k < bp->keys.count; k++)
+							weightTimes.insert(std::max(0.0, bp->keys.data[k].time - tOrigin));
+					}
+					if (anyWeightAnim && !weightTimes.isEmpty())
+					{
+						QVector<double> ts = QVector<double>::fromList(weightTimes.values());
+						std::sort(ts.begin(), ts.end());
+						ExtRigAnimTrack wtr;
+						wtr.boneIndex = -1;
+						wtr.kind = ExtRigAnimTrack::Weights;
+						wtr.interp = 0;
+						wtr.times.reserve(ts.size());
+						wtr.values.reserve(ts.size());
+						auto samplePropAt = [&](const ufbx_baked_prop* bp, double relT, RealType defW) -> RealType {
+							if (!bp || bp->keys.count == 0) return defW;
+							double absT = relT + tOrigin;
+							const auto* ks = bp->keys.data;
+							size_t n = bp->keys.count;
+							if (absT <= ks[0].time) return std::clamp(ks[0].value.x / 100.0, 0.0, 1.0);
+							if (absT >= ks[n - 1].time) return std::clamp(ks[n - 1].value.x / 100.0, 0.0, 1.0);
+							for (size_t k = 0; k + 1 < n; k++)
+							{
+								if (absT >= ks[k].time && absT <= ks[k + 1].time)
+								{
+									double dt = std::max(1e-8, ks[k + 1].time - ks[k].time);
+									double a = (absT - ks[k].time) / dt;
+									double v = ks[k].value.x + (ks[k + 1].value.x - ks[k].value.x) * a;
+									return std::clamp(v / 100.0, 0.0, 1.0);
+								}
+							}
+							return defW;
+						};
+						for (double relT : ts)
+						{
+							wtr.times.append(relT);
+							QVector<RealType> wv(rig->morphTargets.size(), 0.0);
+							for (int s = 0; s < rig->morphTargets.size(); s++)
+								wv[s] = samplePropAt(slotProp[s], relT, rig->morphTargets[s].defaultWeight);
+							wtr.values.append(wv);
+							anim.duration = std::max(anim.duration, relT);
+						}
+						anim.tracks.append(std::move(wtr));
+					}
+				}
+
+				if (!anim.tracks.isEmpty())
+					rig->animations.append(std::move(anim));
+			}
+
+			// Compute smart visual bone tips toward child bones
+			QVector<QVector<int>> childList(rig->bones.size());
+			for (int b = 0; b < rig->bones.size(); b++)
+				if (rig->bones[b].parentIndex >= 0 && rig->bones[b].parentIndex < rig->bones.size())
+					childList[rig->bones[b].parentIndex].append(b);
+			for (int b = 0; b < rig->bones.size(); b++)
+			{
+				ExtRigBone& bone = rig->bones[b];
+				if (!childList[b].isEmpty())
+				{
+					VecType sumWorld(0, 0, 0);
+					for (int c : childList[b])
+						sumWorld = vec3_add(sumWorld, VecType(rig->bones[c].restWorld.m[12], rig->bones[c].restWorld.m[13], rig->bones[c].restWorld.m[14]));
+					VecType avgWorld = vec3_mul(sumWorld, 1.0 / (RealType)childList[b].size());
+					VecType localOffset = point3D_mul_matrix(avgWorld, MatrixType(bone.invRestWorld));
+					if (vec3_length(localOffset) > 0.35)
+					{
+						bone.localTip = localOffset;
+						bone.visualLength = vec3_length(localOffset);
+						continue;
+					}
+				}
+				RealType leafLen = std::max(2.5, (double)rig->modelRadius * 0.12);
+				bone.localTip = VecType(0.0, 0.0, leafLen);
+				bone.visualLength = leafLen;
+			}
+
+			ext_rig_register(sInt(model_block_map), rig);
+		}
 		return true;
+	}
+
+	// =========================================================================
+	// 3b. External Model Texture Folder Search & Auto-Matching
+	// =========================================================================
+	enum ExtTexChan
+	{
+		EXT_CHAN_NONE = 0,
+		EXT_CHAN_DIFFUSE,
+		EXT_CHAN_NORMAL,
+		EXT_CHAN_BUMP,
+		EXT_CHAN_ROUGHNESS,
+		EXT_CHAN_GLOSSINESS,
+		EXT_CHAN_METALLIC,
+		EXT_CHAN_METALLIC_ROUGHNESS,
+		EXT_CHAN_LABPBR_MAT,
+		EXT_CHAN_EMISSIVE,
+		EXT_CHAN_OCCLUSION,
+		EXT_CHAN_OPACITY
+	};
+
+	struct ScannedTexFile
+	{
+		QString fullPath;
+		QString relPath;
+		QString fileNameLower;
+		QString stemLower;
+		QString normStem;
+		QString parentDirNorm;
+		QString basePrefix;
+		ExtTexChan chan = EXT_CHAN_NONE;
+		bool isDirectXNormal = false;
+		int packedLayout = 0; // 0=ORM/MR(G=R,B=M), 1=RMA(R=R,G=M,B=AO), 2=MRA(R=M,G=R,B=AO)
+		int extPriority = 0;
+	};
+
+	static QString ExtractFileNameAnySlash(const QString& rawPath)
+	{
+		QString s = rawPath.trimmed();
+		s.replace('\\', '/');
+		int slash = s.lastIndexOf('/');
+		return (slash >= 0) ? s.mid(slash + 1) : s;
+	}
+
+	static QString SplitCamelAndNormalize(const QString& raw)
+	{
+		QString withSep;
+		withSep.reserve(raw.size() + 8);
+		for (int i = 0; i < raw.size(); i++)
+		{
+			QChar c = raw[i];
+			if (!c.isLetterOrNumber())
+			{
+				withSep.append('_');
+				continue;
+			}
+			if (i > 0 && c.isUpper())
+			{
+				QChar prev = raw[i - 1];
+				bool prevLowerOrNum = prev.isLower() || prev.isDigit();
+				bool acronymSplit = prev.isUpper() && (i + 1 < raw.size()) && raw[i + 1].isLower();
+				if (prevLowerOrNum || acronymSplit)
+					withSep.append('_');
+			}
+			withSep.append(c.toLower());
+		}
+		static const QRegularExpression reMulti("_+");
+		withSep.replace(reMulti, "_");
+		while (withSep.startsWith('_')) withSep.remove(0, 1);
+		while (withSep.endsWith('_')) withSep.chop(1);
+		return withSep;
+	}
+
+	static QString CleanIdentityStem(const QString& norm)
+	{
+		QStringList toks = norm.split('_', Qt::SkipEmptyParts);
+		if (toks.size() > 1)
+		{
+			static const QSet<QString> kLeadingDccPrefixes = { "m", "mi", "mat", "sm", "sk", "mesh", "t", "tex" };
+			if (kLeadingDccPrefixes.contains(toks.first()))
+				toks.removeFirst();
+		}
+		return toks.join('_');
+	}
+
+	static bool IsGenericMatNameNorm(const QString& norm)
+	{
+		static const QRegularExpression reGen("^(default|none|standard|principled|lambert\\d*|blinn\\d*|phong\\d*|material(_?\\d+)?|mat(_?\\d+)?|bb_tex_\\d+)$");
+		return norm.isEmpty() || reGen.match(norm).hasMatch();
+	}
+
+	static bool IsTexTrailingMetaTag(const QString& tok)
+	{
+		if (tok == "512" || tok == "1k" || tok == "2k" || tok == "4k" || tok == "8k" || tok == "1024" || tok == "2048" || tok == "4096" || tok == "8192")
+			return true;
+		if (tok == "srgb" || tok == "linear" || tok == "raw" || tok == "16bit" || tok == "8bit")
+			return true;
+		if (tok.size() == 4 && tok.startsWith("10"))
+		{
+			bool ok = false;
+			int udim = tok.toInt(&ok);
+			if (ok && udim >= 1001 && udim <= 1099)
+				return true;
+		}
+		return false;
+	}
+
+	static void ClassifyTexStem(
+		const QString& normStem,
+		ExtTexChan& outChan,
+		QString& outBasePrefix,
+		bool& outIsDirectXNormal,
+		int& outPackedLayout)
+	{
+		outChan = EXT_CHAN_NONE;
+		outIsDirectXNormal = false;
+		outPackedLayout = 0;
+
+		QStringList toks = normStem.split('_', Qt::SkipEmptyParts);
+		while (toks.size() >= 2 && IsTexTrailingMetaTag(toks.last()))
+			toks.removeLast();
+
+		if (toks.isEmpty())
+		{
+			outBasePrefix = normStem;
+			return;
+		}
+
+		int popCount = 0;
+		const int n = toks.size();
+		const QString& t1 = toks[n - 1];
+		const QString t2 = (n >= 2) ? (toks[n - 2] + "_" + toks[n - 1]) : QString();
+		const QString t3 = (n >= 3) ? (toks[n - 3] + "_" + toks[n - 2] + "_" + toks[n - 1]) : QString();
+
+		if (n >= 3 && (t3 == "ao_rough_metal" || t3 == "ambient_occlusion_roughness" || t3 == "base_color_alpha"))
+		{
+			if (t3 == "ao_rough_metal") { outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 0; }
+			else if (t3 == "base_color_alpha") { outChan = EXT_CHAN_DIFFUSE; }
+			else { outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 0; }
+			popCount = 3;
+		}
+		else if (n >= 2)
+		{
+			if (t2 == "base_color" || t2 == "base_col" || t2 == "base_albedo" || t2 == "diffuse_color" || t2 == "albedo_color" || t2 == "color_map" || t2 == "diffuse_map")
+			{ outChan = EXT_CHAN_DIFFUSE; popCount = 2; }
+			else if (t2 == "normal_gl" || t2 == "normal_opengl" || t2 == "normal_map" || t2 == "bump_normal" || t2 == "tangent_normal" || t2 == "nrm_gl")
+			{ outChan = EXT_CHAN_NORMAL; popCount = 2; }
+			else if (t2 == "normal_dx" || t2 == "normal_directx" || t2 == "nrm_dx")
+			{ outChan = EXT_CHAN_NORMAL; outIsDirectXNormal = true; popCount = 2; }
+			else if (t2 == "bump_map" || t2 == "height_map" || t2 == "displacement_map")
+			{ outChan = EXT_CHAN_BUMP; popCount = 2; }
+			else if (t2 == "roughness_map")
+			{ outChan = EXT_CHAN_ROUGHNESS; popCount = 2; }
+			else if (t2 == "gloss_map" || t2 == "glossiness_map" || t2 == "smoothness_map")
+			{ outChan = EXT_CHAN_GLOSSINESS; popCount = 2; }
+			else if (t2 == "metallic_map" || t2 == "metalness_map" || t2 == "metal_map")
+			{ outChan = EXT_CHAN_METALLIC; popCount = 2; }
+			else if (t2 == "metallic_roughness" || t2 == "metal_roughness" || t2 == "roughness_metallic" || t2 == "mask_map" || t2 == "orm_map")
+			{ outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 0; popCount = 2; }
+			else if (t2 == "rma_map")
+			{ outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 1; popCount = 2; }
+			else if (t2 == "mra_map")
+			{ outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 2; popCount = 2; }
+			else if (t2 == "ambient_occlusion" || t2 == "ao_map" || t2 == "occlusion_map")
+			{ outChan = EXT_CHAN_OCCLUSION; popCount = 2; }
+			else if (t2 == "emissive_map" || t2 == "emission_map" || t2 == "self_illum" || t2 == "glow_map")
+			{ outChan = EXT_CHAN_EMISSIVE; popCount = 2; }
+			else if (t2 == "opacity_map" || t2 == "alpha_map" || t2 == "alpha_mask" || t2 == "transparency_map")
+			{ outChan = EXT_CHAN_OPACITY; popCount = 2; }
+		}
+
+		if (outChan == EXT_CHAN_NONE)
+		{
+			if (t1 == "cm" || t1 == "col" || t1 == "color" || t1 == "colour" || t1 == "albedo" || t1 == "alb"
+				|| t1 == "basecolor" || t1 == "diff" || t1 == "diffuse" || t1 == "dif" || t1 == "bc" || t1 == "bcolor"
+				|| t1 == "rgb" || (n >= 2 && (t1 == "c" || t1 == "d" || t1 == "tex")))
+			{ outChan = EXT_CHAN_DIFFUSE; popCount = 1; }
+			else if (t1 == "normaldx")
+			{ outChan = EXT_CHAN_NORMAL; outIsDirectXNormal = true; popCount = 1; }
+			else if (t1 == "nm" || t1 == "nrm" || t1 == "norm" || t1 == "normal" || t1 == "normals"
+				|| t1 == "normalgl" || t1 == "nor" || t1 == "nmap" || t1 == "normalmap" || t1 == "ddn"
+				|| (n >= 2 && t1 == "n"))
+			{ outChan = EXT_CHAN_NORMAL; popCount = 1; }
+			else if (t1 == "bump" || t1 == "bmp" || t1 == "height" || t1 == "hgt" || t1 == "disp"
+				|| t1 == "displacement" || t1 == "parallax" || (n >= 2 && t1 == "h"))
+			{ outChan = EXT_CHAN_BUMP; popCount = 1; }
+			else if (t1 == "rough" || t1 == "roughness" || t1 == "rgh" || t1 == "rghns" || t1 == "roughmap"
+				|| (n >= 2 && t1 == "r"))
+			{ outChan = EXT_CHAN_ROUGHNESS; popCount = 1; }
+			else if (t1 == "gloss" || t1 == "glossiness" || t1 == "gls" || t1 == "smooth" || t1 == "smoothness")
+			{ outChan = EXT_CHAN_GLOSSINESS; popCount = 1; }
+			else if (t1 == "met" || t1 == "metal" || t1 == "metallic" || t1 == "metalness" || t1 == "metalic"
+				|| (n >= 2 && t1 == "m"))
+			{ outChan = EXT_CHAN_METALLIC; popCount = 1; }
+			else if (t1 == "mr" || t1 == "metallicroughness" || t1 == "roughnessmetallic" || t1 == "orm"
+				|| t1 == "arm" || t1 == "mrao" || t1 == "maskmap" || (n >= 2 && t1 == "rm"))
+			{ outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 0; popCount = 1; }
+			else if (t1 == "rma")
+			{ outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 1; popCount = 1; }
+			else if (t1 == "mra")
+			{ outChan = EXT_CHAN_METALLIC_ROUGHNESS; outPackedLayout = 2; popCount = 1; }
+			else if (n >= 2 && t1 == "s")
+			{ outChan = EXT_CHAN_LABPBR_MAT; popCount = 1; }
+			else if (t1 == "em" || t1 == "emi" || t1 == "emissive" || t1 == "emission" || t1 == "emit"
+				|| t1 == "glow" || t1 == "illum" || t1 == "selfillum" || (n >= 2 && t1 == "e"))
+			{ outChan = EXT_CHAN_EMISSIVE; popCount = 1; }
+			else if (t1 == "ao" || t1 == "occ" || t1 == "occlusion" || t1 == "ambientocclusion" || t1 == "ambocc" || t1 == "cavity")
+			{ outChan = EXT_CHAN_OCCLUSION; popCount = 1; }
+			else if (t1 == "op" || t1 == "opacity" || t1 == "alpha" || t1 == "alphamask" || t1 == "trans"
+				|| t1 == "transparency" || t1 == "cutout" || t1 == "mask" || (n >= 2 && t1 == "a"))
+			{ outChan = EXT_CHAN_OPACITY; popCount = 1; }
+		}
+
+		QStringList prefixToks = toks.mid(0, n - popCount);
+		while (prefixToks.size() >= 2 && IsTexTrailingMetaTag(prefixToks.last()))
+			prefixToks.removeLast();
+		outBasePrefix = prefixToks.join('_');
+	}
+
+	static void SafeReplaceResTex(
+		IntType resId,
+		IntType mapId,
+		const StringType& keyStr,
+		IntType newTex,
+		bool isDiffuse,
+		QVector<IntType>& animFrames)
+	{
+		if (mapId == null_)
+			return;
+		IntType oldTex = ds_map_exists(mapId, keyStr) ? DsMap(mapId).Value(keyStr).ToInt() : null_;
+
+		if (isDiffuse && !animFrames.isEmpty())
+		{
+			IntType baseFrm = animFrames[0];
+			for (int k = 1; k < animFrames.size(); k++)
+			{
+				IntType fSpr = animFrames[k];
+				if (fSpr > 0 && fSpr != baseFrm && fSpr != oldTex)
+					texture_free(fSpr);
+			}
+			animFrames.clear();
+		}
+		else if (!isDiffuse && !animFrames.isEmpty())
+		{
+			IntType baseFrm = animFrames[0];
+			for (int k = 1; k < animFrames.size(); k++)
+			{
+				IntType fSpr = animFrames[k];
+				if (fSpr > 0 && fSpr != baseFrm && fSpr != oldTex)
+					texture_free(fSpr);
+			}
+			animFrames.clear();
+		}
+
+		if (newTex > 0)
+		{
+			DsMap(mapId)[keyStr] = newTex;
+			if (isDiffuse && (idInt(resId, model_texture) == oldTex || idInt(resId, model_texture) == null_))
+				idInt(resId, model_texture) = newTex;
+		}
+		else if (ds_map_exists(mapId, keyStr))
+		{
+			ds_map_delete(mapId, keyStr);
+		}
+
+		if (oldTex > 0 && oldTex != newTex)
+		{
+			if (isDiffuse && idInt(resId, model_texture) == oldTex)
+				return;
+			bool stillUsed = false;
+			VarType k = ds_map_find_first(mapId);
+			while (!is_undefined(k))
+			{
+				if (DsMap(mapId).Value(k).ToInt() == oldTex)
+				{
+					stillUsed = true;
+					break;
+				}
+				k = ds_map_find_next(mapId, k);
+			}
+			if (!stillUsed)
+				texture_free(oldTex);
+		}
+	}
+
+	static void ExtMeshApplyTexturesFromFolder(ScopeAny self, IntType resId, const QString& folderPath, bool showToast)
+	{
+		if (resId == null_ || !instance_exists(resId))
+			return;
+		IntType bmap = idInt(resId, model_block_map);
+		if (bmap == null_ || !g_ext_mesh_meta.contains(bmap))
+			return;
+		QDir rootDir(folderPath);
+		if (!rootDir.exists())
+			return;
+
+		// 1. Recursively scan supported images in folder (depth <= 8, max 20000 files)
+		QVector<ScannedTexFile> scanned;
+		QHash<QString, int> byFileName;
+		QHash<QString, int> byStem;
+		QHash<QString, int> byNormStem;
+		QHash<int, int> chanCounts;
+
+		auto extPriorityFor = [](const QString& ext) -> int {
+			if (ext == "png") return 6;
+			if (ext == "tga") return 5;
+			if (ext == "webp") return 4;
+			if (ext == "jpg" || ext == "jpeg") return 3;
+			if (ext == "bmp") return 2;
+			if (ext == "gif") return 1;
+			return 0;
+		};
+		auto isBetterCand = [&](int candIdx, int curBestIdx) -> bool {
+			if (curBestIdx < 0) return true;
+			const ScannedTexFile& a = scanned[candIdx];
+			const ScannedTexFile& b = scanned[curBestIdx];
+			if (a.extPriority != b.extPriority) return a.extPriority > b.extPriority;
+			if (a.relPath.size() != b.relPath.size()) return a.relPath.size() < b.relPath.size();
+			return a.relPath < b.relPath;
+		};
+		auto insertBest = [&](QHash<QString, int>& tbl, const QString& key, int idx) {
+			if (key.isEmpty()) return;
+			int prev = tbl.value(key, -1);
+			if (isBetterCand(idx, prev))
+				tbl[key] = idx;
+		};
+
+		QDirIterator it(folderPath, QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
+		while (it.hasNext() && scanned.size() < 20000)
+		{
+			QString fullPath = it.next();
+			QFileInfo fi(fullPath);
+			int prio = extPriorityFor(fi.suffix().toLower());
+			if (prio <= 0)
+				continue;
+			QString relPath = rootDir.relativeFilePath(fullPath);
+			if (relPath.count('/') > 8)
+				continue;
+
+			ScannedTexFile sf;
+			sf.fullPath = fullPath;
+			sf.relPath = relPath;
+			sf.fileNameLower = fi.fileName().toLower();
+			sf.stemLower = fi.completeBaseName().toLower();
+			sf.normStem = SplitCamelAndNormalize(fi.completeBaseName());
+			int slashPos = relPath.lastIndexOf('/');
+			if (slashPos > 0)
+			{
+				QString pDir = relPath.left(slashPos);
+				int prevSlash = pDir.lastIndexOf('/');
+				sf.parentDirNorm = SplitCamelAndNormalize(prevSlash >= 0 ? pDir.mid(prevSlash + 1) : pDir);
+			}
+			sf.extPriority = prio;
+			ClassifyTexStem(sf.normStem, sf.chan, sf.basePrefix, sf.isDirectXNormal, sf.packedLayout);
+
+			int idx = scanned.size();
+			scanned.append(sf);
+			chanCounts[(int)sf.chan] = chanCounts.value((int)sf.chan, 0) + 1;
+			insertBest(byFileName, sf.fileNameLower, idx);
+			insertBest(byStem, sf.stemLower, idx);
+			insertBest(byNormStem, sf.normStem, idx);
+		}
+
+		QVector<ExternalSubmeshMeta>& metas = g_ext_mesh_meta[bmap];
+		QHash<QString, ExtMatTexHints>& hintsMap = g_ext_mesh_mat_hints[bmap];
+		const QString sourceStem = g_ext_mesh_source_stem.value(bmap);
+
+		int totalMats = 0;
+		for (int i = 0; i < metas.size(); i++)
+		{
+			if (!metas[i].key.QStr().endsWith("__blend"))
+				totalMats++;
+		}
+
+		if (scanned.isEmpty() || totalMats == 0)
+		{
+			if (showToast)
+				toast_new(self, e_toast_WARNING, text_get({ StringType("alertexttexnotfound") }));
+			return;
+		}
+
+		IntType diffMap = idInt(resId, model_texture_map);
+		if (diffMap == null_)
+		{
+			diffMap = ds_string_map_create();
+			idInt(resId, model_texture_map) = diffMap;
+		}
+		IntType matMap = idInt(resId, model_texture_material_map);
+		IntType normMap = idInt(resId, model_tex_normal_map);
+
+		int matchedTexCount = 0;
+		int matchedMatCount = 0;
+
+		for (int i = 0; i < metas.size(); i++)
+		{
+			QString matKey = metas[i].key.QStr();
+			if (matKey.endsWith("__blend"))
+				continue;
+
+			ExtMatTexHints& hints = hintsMap[matKey];
+			if (hints.matKey.isEmpty())
+				hints.matKey = matKey;
+			if (hints.rawMatName.isEmpty())
+				hints.rawMatName = matKey;
+
+			QHash<QString, int> prefixWeights;
+			auto addPrefix = [&](const QString& p, int weight) {
+				if (p.isEmpty()) return;
+				if (!prefixWeights.contains(p) || prefixWeights[p] < weight)
+					prefixWeights[p] = weight;
+			};
+
+			auto collectHintPrefixes = [&](const QStringList& hlist) {
+				for (const QString& rawH : hlist)
+				{
+					QString fn = ExtractFileNameAnySlash(rawH);
+					QString norm = SplitCamelAndNormalize(QFileInfo(fn).completeBaseName());
+					ExtTexChan chTmp = EXT_CHAN_NONE;
+					QString basePfx;
+					bool dxTmp = false;
+					int packTmp = 0;
+					ClassifyTexStem(norm, chTmp, basePfx, dxTmp, packTmp);
+					addPrefix(basePfx, 100);
+					QString cleaned = CleanIdentityStem(basePfx);
+					if (!cleaned.isEmpty() && !IsGenericMatNameNorm(cleaned))
+						addPrefix(cleaned, 95);
+				}
+			};
+			collectHintPrefixes(hints.diffuseHints);
+			collectHintPrefixes(hints.normalHints);
+			collectHintPrefixes(hints.bumpHints);
+			collectHintPrefixes(hints.roughnessHints);
+			collectHintPrefixes(hints.glossinessHints);
+			collectHintPrefixes(hints.metallicHints);
+			collectHintPrefixes(hints.metallicRoughnessHints);
+			collectHintPrefixes(hints.emissiveHints);
+			collectHintPrefixes(hints.opacityHints);
+			collectHintPrefixes(hints.occlusionHints);
+
+			// Add material name & mesh names
+			for (const QString& nameCand : { hints.rawMatName, matKey })
+			{
+				QString norm = SplitCamelAndNormalize(QFileInfo(ExtractFileNameAnySlash(nameCand)).completeBaseName());
+				if (norm.isEmpty())
+					norm = SplitCamelAndNormalize(nameCand);
+				if (!IsGenericMatNameNorm(norm))
+				{
+					addPrefix(norm, 80);
+					QString cleaned = CleanIdentityStem(norm);
+					if (!cleaned.isEmpty() && !IsGenericMatNameNorm(cleaned))
+						addPrefix(cleaned, 75);
+				}
+			}
+			for (const QString& mn : hints.meshNames)
+			{
+				QString norm = SplitCamelAndNormalize(mn);
+				if (!IsGenericMatNameNorm(norm))
+				{
+					addPrefix(norm, 60);
+					QString cleaned = CleanIdentityStem(norm);
+					if (!cleaned.isEmpty() && !IsGenericMatNameNorm(cleaned))
+						addPrefix(cleaned, 55);
+				}
+			}
+			if (totalMats == 1 && !sourceStem.isEmpty())
+			{
+				QString normSrc = SplitCamelAndNormalize(sourceStem);
+				if (!IsGenericMatNameNorm(normSrc))
+				{
+					addPrefix(normSrc, 45);
+					QString cleaned = CleanIdentityStem(normSrc);
+					if (!cleaned.isEmpty() && !IsGenericMatNameNorm(cleaned))
+						addPrefix(cleaned, 42);
+				}
+			}
+
+			// Tier 1: exact / stem / normalized-stem reference matching from model hints
+			auto matchTier1 = [&](const QStringList& hlist) -> int {
+				for (const QString& rawH : hlist)
+				{
+					QString fn = ExtractFileNameAnySlash(rawH);
+					if (fn.isEmpty()) continue;
+					QString fnLow = fn.toLower();
+					if (byFileName.contains(fnLow))
+					{
+						int idx = byFileName[fnLow];
+						addPrefix(scanned[idx].basePrefix, 100);
+						return idx;
+					}
+					QString stemLow = QFileInfo(fn).completeBaseName().toLower();
+					if (byStem.contains(stemLow))
+					{
+						int idx = byStem[stemLow];
+						addPrefix(scanned[idx].basePrefix, 100);
+						return idx;
+					}
+					QString normS = SplitCamelAndNormalize(QFileInfo(fn).completeBaseName());
+					if (byNormStem.contains(normS))
+					{
+						int idx = byNormStem[normS];
+						addPrefix(scanned[idx].basePrefix, 100);
+						return idx;
+					}
+				}
+				return -1;
+			};
+
+			int mDiff = matchTier1(hints.diffuseHints);
+			int mNorm = matchTier1(hints.normalHints);
+			int mBump = matchTier1(hints.bumpHints);
+			int mRough = matchTier1(hints.roughnessHints);
+			int mGloss = matchTier1(hints.glossinessHints);
+			int mMetal = matchTier1(hints.metallicHints);
+			int mMR = matchTier1(hints.metallicRoughnessHints);
+			int mLabS = -1;
+			int mEm = matchTier1(hints.emissiveHints);
+			int mOp = matchTier1(hints.opacityHints);
+			int mOcc = matchTier1(hints.occlusionHints);
+
+			// Tier 2: Identity Prefix + Channel Scoring for any still-unmatched channels
+			auto matchTier2 = [&](ExtTexChan targetChan) -> int {
+				const int minThreshold = (totalMats == 1) ? 35 : 50;
+				int bestIdx = -1;
+				int bestScore = 0;
+
+				for (int si = 0; si < scanned.size(); si++)
+				{
+					const ScannedTexFile& sf = scanned[si];
+					bool isNoChanDiff = (targetChan == EXT_CHAN_DIFFUSE && sf.chan == EXT_CHAN_NONE);
+					if (sf.chan != targetChan && !isNoChanDiff)
+						continue;
+
+					const QString& candStem = isNoChanDiff ? sf.normStem : sf.basePrefix;
+					int score = 0;
+
+					if (!candStem.isEmpty())
+					{
+						QStringList candToks = candStem.split('_', Qt::SkipEmptyParts);
+						for (auto pit = prefixWeights.constBegin(); pit != prefixWeights.constEnd(); ++pit)
+						{
+							const QString& pfx = pit.key();
+							int w = pit.value();
+							if (pfx.isEmpty()) continue;
+
+							if (candStem == pfx)
+							{
+								score = std::max(score, w + 40);
+								continue;
+							}
+							if (isNoChanDiff)
+							{
+								int minLen = std::min(candStem.size(), pfx.size());
+								if (minLen >= 3 && (candStem.startsWith(pfx + "_") || pfx.startsWith(candStem + "_")))
+									score = std::max(score, w + 10);
+								continue;
+							}
+
+							int minLen = std::min(candStem.size(), pfx.size());
+							if (minLen >= 3 && (candStem.startsWith(pfx + "_") || pfx.startsWith(candStem + "_")
+								|| candStem.endsWith("_" + pfx) || pfx.endsWith("_" + candStem)))
+							{
+								score = std::max(score, w + 15);
+							}
+							else if (pfx.size() >= 4 && (candStem.contains("_" + pfx + "_") || candStem == pfx))
+							{
+								score = std::max(score, (int)std::round(w * 0.90));
+							}
+
+							QStringList pfxToks = pfx.split('_', Qt::SkipEmptyParts);
+							int overlap = 0;
+							int candUsed = 0, pfxUsed = 0;
+							for (const QString& pt : pfxToks)
+							{
+								if (pt.size() < 2 || pt == "map" || pt == "tex" || pt == "mat" || pt == "texture" || pt == "material")
+									continue;
+								pfxUsed++;
+								if (candToks.contains(pt))
+									overlap++;
+							}
+							for (const QString& ct : candToks)
+							{
+								if (ct.size() >= 2 && ct != "map" && ct != "tex" && ct != "mat" && ct != "texture" && ct != "material")
+									candUsed++;
+							}
+							if (overlap >= 1 && pfxUsed > 0 && candUsed > 0)
+							{
+								double ratio = (double)overlap / (double)std::max(candUsed, pfxUsed);
+								int tokScore = (int)std::round(w * 0.55 + ratio * 40.0);
+								score = std::max(score, tokScore);
+							}
+						}
+					}
+
+					if (!sf.parentDirNorm.isEmpty())
+					{
+						for (auto pit = prefixWeights.constBegin(); pit != prefixWeights.constEnd(); ++pit)
+						{
+							if (pit.value() >= 60 && (sf.parentDirNorm == pit.key()
+								|| (sf.parentDirNorm.size() >= 4 && sf.parentDirNorm.contains(pit.key()))))
+							{
+								score = sf.basePrefix.isEmpty() ? std::max(score, pit.value() + 25) : (score + 30);
+								break;
+							}
+						}
+					}
+
+					if (totalMats == 1 && sf.chan == targetChan && chanCounts.value((int)targetChan, 0) == 1)
+						score = std::max(score, 40);
+
+					if (score >= minThreshold)
+					{
+						if (score > bestScore || (score == bestScore && isBetterCand(si, bestIdx)))
+						{
+							bestScore = score;
+							bestIdx = si;
+						}
+					}
+				}
+				return bestIdx;
+			};
+
+			if (mDiff < 0)  mDiff  = matchTier2(EXT_CHAN_DIFFUSE);
+			if (mNorm < 0)  mNorm  = matchTier2(EXT_CHAN_NORMAL);
+			if (mBump < 0)  mBump  = matchTier2(EXT_CHAN_BUMP);
+			if (mRough < 0) mRough = matchTier2(EXT_CHAN_ROUGHNESS);
+			if (mGloss < 0) mGloss = matchTier2(EXT_CHAN_GLOSSINESS);
+			if (mMetal < 0) mMetal = matchTier2(EXT_CHAN_METALLIC);
+			if (mMR < 0)    mMR    = matchTier2(EXT_CHAN_METALLIC_ROUGHNESS);
+			if (mLabS < 0)  mLabS  = matchTier2(EXT_CHAN_LABPBR_MAT);
+			if (mEm < 0)    mEm    = matchTier2(EXT_CHAN_EMISSIVE);
+			if (mOp < 0)    mOp    = matchTier2(EXT_CHAN_OPACITY);
+			if (mOcc < 0)   mOcc   = matchTier2(EXT_CHAN_OCCLUSION);
+
+			int matMatches = 0;
+			QSet<int> uniqueMatchedIdx;
+			for (int idx : { mDiff, mNorm, mBump, mRough, mGloss, mMetal, mMR, mLabS, mEm, mOp, mOcc })
+			{
+				if (idx >= 0)
+					uniqueMatchedIdx.insert(idx);
+			}
+			matMatches = uniqueMatchedIdx.size();
+			if (matMatches == 0)
+				continue;
+
+			matchedMatCount++;
+			matchedTexCount += matMatches;
+
+			auto pathFor = [&](int idx) -> QString { return (idx >= 0) ? scanned[idx].fullPath : QString(); };
+
+			if (mDiff >= 0)  hints.loadedDiffusePath = pathFor(mDiff);
+			if (mNorm >= 0)  { hints.loadedNormalPath = pathFor(mNorm); hints.loadedNormalFlipY = scanned[mNorm].isDirectXNormal; }
+			if (mBump >= 0)  hints.loadedBumpPath = pathFor(mBump);
+			if (mRough >= 0) hints.loadedRoughnessPath = pathFor(mRough);
+			if (mGloss >= 0) hints.loadedGlossinessPath = pathFor(mGloss);
+			if (mMetal >= 0) hints.loadedMetallicPath = pathFor(mMetal);
+			if (mMR >= 0)    { hints.loadedMetallicRoughnessPath = pathFor(mMR); hints.loadedPackedLayout = scanned[mMR].packedLayout; }
+			if (mLabS >= 0)  hints.loadedLabPbrMatPath = pathFor(mLabS);
+			if (mEm >= 0)    hints.loadedEmissivePath = pathFor(mEm);
+			if (mOp >= 0)    hints.loadedOpacityPath = pathFor(mOp);
+			if (mOcc >= 0)   hints.loadedOcclusionPath = pathFor(mOcc);
+
+			bool canRebuildDiffSafely = (mDiff >= 0) || !hints.loadedDiffusePath.isEmpty() || !hints.hadDiffuseTexture;
+			bool rebuildDiff = (mDiff >= 0) || (canRebuildDiffSafely && (mOp >= 0 || mOcc >= 0 || (mEm >= 0 && !hints.hadDiffuseTexture)));
+			bool rebuildMat = (mMR >= 0 || mLabS >= 0 || mRough >= 0 || mGloss >= 0 || mMetal >= 0 || mEm >= 0);
+			bool rebuildNorm = (mNorm >= 0 || mBump >= 0);
+
+			if (!rebuildDiff && !rebuildMat && !rebuildNorm)
+				continue;
+
+			LoadedExtMaterial lm;
+			ApplyScalarsToLoadedMat(hints.scalars, lm);
+			if (!hints.loadedDiffusePath.isEmpty())
+			{
+				lm.diffuseImg = LoadImageQuiet(hints.loadedDiffusePath);
+				if (!lm.diffuseImg.isNull())
+				{
+					lm.diffuseImg = lm.diffuseImg.convertToFormat(QImage::Format_RGBA8888);
+					lm.hasDiffuseMap = true;
+					hints.hadDiffuseTexture = true;
+				}
+			}
+			if (!hints.loadedOpacityPath.isEmpty())
+			{
+				lm.opacityImg = LoadImageQuiet(hints.loadedOpacityPath);
+				if (!lm.opacityImg.isNull()) lm.opacityImg = lm.opacityImg.convertToFormat(QImage::Format_RGBA8888);
+			}
+			if (!hints.loadedOcclusionPath.isEmpty())
+			{
+				lm.occlusionImg = LoadImageQuiet(hints.loadedOcclusionPath);
+				if (!lm.occlusionImg.isNull()) lm.occlusionImg = lm.occlusionImg.convertToFormat(QImage::Format_RGBA8888);
+			}
+			if (!hints.loadedEmissivePath.isEmpty())
+			{
+				lm.emissiveImg = LoadImageQuiet(hints.loadedEmissivePath);
+				if (!lm.emissiveImg.isNull()) lm.emissiveImg = lm.emissiveImg.convertToFormat(QImage::Format_RGBA8888);
+			}
+
+			if (rebuildMat)
+			{
+				if (!hints.loadedMetallicRoughnessPath.isEmpty())
+				{
+					QImage mr = LoadImageQuiet(hints.loadedMetallicRoughnessPath);
+					if (!mr.isNull())
+					{
+						mr = mr.convertToFormat(QImage::Format_RGBA8888);
+						if (hints.loadedPackedLayout == 1) // RMA: R=Rough, G=Metal, B=AO
+						{
+							for (int y = 0; y < mr.height(); y++)
+							{
+								uchar* row = mr.scanLine(y);
+								for (int x = 0; x < mr.width(); x++)
+								{
+									uchar rC = row[x * 4 + 0], gC = row[x * 4 + 1], bC = row[x * 4 + 2];
+									row[x * 4 + 0] = bC;
+									row[x * 4 + 1] = rC;
+									row[x * 4 + 2] = gC;
+								}
+							}
+						}
+						else if (hints.loadedPackedLayout == 2) // MRA: R=Metal, G=Rough, B=AO
+						{
+							for (int y = 0; y < mr.height(); y++)
+							{
+								uchar* row = mr.scanLine(y);
+								for (int x = 0; x < mr.width(); x++)
+								{
+									uchar rC = row[x * 4 + 0], bC = row[x * 4 + 2];
+									row[x * 4 + 0] = bC;
+									row[x * 4 + 2] = rC;
+								}
+							}
+						}
+						lm.metallicRoughnessImg = mr;
+					}
+				}
+				if (!hints.loadedRoughnessPath.isEmpty())
+				{
+					QImage r = LoadImageQuiet(hints.loadedRoughnessPath);
+					if (!r.isNull()) lm.roughnessImg = r.convertToFormat(QImage::Format_RGBA8888);
+				}
+				else if (!hints.loadedGlossinessPath.isEmpty())
+				{
+					QImage gl = LoadImageQuiet(hints.loadedGlossinessPath);
+					if (!gl.isNull())
+					{
+						gl = gl.convertToFormat(QImage::Format_RGBA8888);
+						for (int y = 0; y < gl.height(); y++)
+						{
+							uchar* row = gl.scanLine(y);
+							for (int x = 0; x < gl.width(); x++)
+							{
+								row[x * 4 + 0] = 255 - row[x * 4 + 0];
+								row[x * 4 + 1] = 255 - row[x * 4 + 1];
+								row[x * 4 + 2] = 255 - row[x * 4 + 2];
+							}
+						}
+						lm.roughnessImg = gl;
+					}
+				}
+				if (!hints.loadedMetallicPath.isEmpty())
+				{
+					QImage m = LoadImageQuiet(hints.loadedMetallicPath);
+					if (!m.isNull()) lm.metallicImg = m.convertToFormat(QImage::Format_RGBA8888);
+				}
+			}
+
+			if (rebuildNorm)
+			{
+				if (!hints.loadedNormalPath.isEmpty())
+				{
+					QImage nm = LoadImageQuiet(hints.loadedNormalPath);
+					if (!nm.isNull())
+					{
+						nm = nm.convertToFormat(QImage::Format_RGBA8888);
+						if (hints.loadedNormalFlipY)
+						{
+							for (int y = 0; y < nm.height(); y++)
+							{
+								uchar* row = nm.scanLine(y);
+								for (int x = 0; x < nm.width(); x++)
+									row[x * 4 + 1] = 255 - row[x * 4 + 1];
+							}
+						}
+						lm.normalImg = nm;
+					}
+				}
+				if (!hints.loadedBumpPath.isEmpty())
+				{
+					QImage bm = LoadImageQuiet(hints.loadedBumpPath);
+					if (!bm.isNull()) lm.bumpImg = bm.convertToFormat(QImage::Format_RGBA8888);
+				}
+			}
+
+			IntType tmpDiff = -1, tmpMat = -1, tmpNorm = -1;
+			ExternalSubmeshMeta tmpMeta;
+			BuildExternalMaterialTextures(matKey, lm, tmpDiff, tmpMat, tmpNorm, tmpMeta);
+
+			if (rebuildMat && mLabS >= 0 && mMR < 0 && mRough < 0 && mGloss < 0 && mMetal < 0)
+			{
+				QImage labImg = LoadImageQuiet(hints.loadedLabPbrMatPath);
+				if (!labImg.isNull())
+				{
+					if (tmpMat > 0) texture_free(tmpMat);
+					tmpMat = BuildTextureFromQImage(labImg.convertToFormat(QImage::Format_RGBA8888));
+					tmpMeta.hasMaterialMap = (tmpMat > 0);
+				}
+			}
+
+			StringType keyStr = metas[i].key;
+			QVector<IntType> unusedAnim;
+
+			if (rebuildDiff)
+			{
+				SafeReplaceResTex(resId, diffMap, keyStr, tmpDiff, true, metas[i].animDiffuseFrames);
+				metas[i].alphaMode = tmpMeta.alphaMode;
+				metas[i].doubleSided = tmpMeta.doubleSided;
+			}
+			else if (tmpDiff > 0)
+			{
+				texture_free(tmpDiff);
+			}
+
+			if (rebuildMat)
+			{
+				if (tmpMat > 0 && matMap == null_)
+				{
+					matMap = ds_string_map_create();
+					idInt(resId, model_texture_material_map) = matMap;
+				}
+				if (matMap != null_)
+					SafeReplaceResTex(resId, matMap, keyStr, tmpMat, false, metas[i].animMaterialFrames);
+				else if (tmpMat > 0)
+					texture_free(tmpMat);
+				metas[i].hasMaterialMap = (tmpMat > 0);
+				metas[i].emissive = tmpMeta.emissive;
+			}
+			else if (tmpMat > 0)
+			{
+				texture_free(tmpMat);
+			}
+
+			if (rebuildNorm)
+			{
+				if (tmpNorm > 0 && normMap == null_)
+				{
+					normMap = ds_string_map_create();
+					idInt(resId, model_tex_normal_map) = normMap;
+				}
+				if (normMap != null_)
+					SafeReplaceResTex(resId, normMap, keyStr, tmpNorm, false, unusedAnim);
+				else if (tmpNorm > 0)
+					texture_free(tmpNorm);
+				metas[i].hasNormalMap = (tmpNorm > 0);
+			}
+			else if (tmpNorm > 0)
+			{
+				texture_free(tmpNorm);
+			}
+
+			// Keep any companion __blend submesh entry synchronized with its base material slot
+			StringType blendKeyStr(matKey + "__blend");
+			for (int j = 0; j < metas.size(); j++)
+			{
+				if (metas[j].key == blendKeyStr)
+				{
+					if (rebuildDiff && diffMap != null_ && ds_map_exists(diffMap, keyStr))
+						DsMap(diffMap)[blendKeyStr] = DsMap(diffMap).Value(keyStr);
+					if (rebuildMat)
+					{
+						if (matMap != null_ && ds_map_exists(matMap, keyStr))
+							DsMap(matMap)[blendKeyStr] = DsMap(matMap).Value(keyStr);
+						else if (matMap != null_ && ds_map_exists(matMap, blendKeyStr))
+							ds_map_delete(matMap, blendKeyStr);
+						metas[j].hasMaterialMap = metas[i].hasMaterialMap;
+						metas[j].emissive = metas[i].emissive;
+					}
+					if (rebuildNorm)
+					{
+						if (normMap != null_ && ds_map_exists(normMap, keyStr))
+							DsMap(normMap)[blendKeyStr] = DsMap(normMap).Value(keyStr);
+						else if (normMap != null_ && ds_map_exists(normMap, blendKeyStr))
+							ds_map_delete(normMap, blendKeyStr);
+						metas[j].hasNormalMap = metas[i].hasNormalMap;
+					}
+					break;
+				}
+			}
+		}
+
+		global::render_samples = -IntType(1);
+		if (global::_app->res_preview != null_)
+			ObjType(obj_preview, global::_app->res_preview)->update = true;
+		if (global::_app->lib_preview != null_)
+			ObjType(obj_preview, global::_app->lib_preview)->update = true;
+
+		if (showToast)
+		{
+			if (matchedTexCount > 0)
+			{
+				QStringList& savedDirs = g_res_ext_tex_dirs[resId];
+				if (!savedDirs.contains(folderPath))
+					savedDirs.append(folderPath);
+				global::_app->project_changed = true;
+				toast_new(self, e_toast_POSITIVE, text_get({ StringType("alertexttexfound"), string(matchedTexCount), string(matchedMatCount), string(totalMats) }));
+			}
+			else
+			{
+				toast_new(self, e_toast_WARNING, text_get({ StringType("alertexttexnotfound") }));
+			}
+		}
+		log({ StringType("Texture folder scan"), StringType(folderPath), StringType("matched textures=" + QString::number(matchedTexCount) + " materials=" + QString::number(matchedMatCount) + "/" + QString::number(totalMats)) });
+	}
+
+	BoolType ext_mesh_res_is_external(IntType resId)
+	{
+		if (resId == null_ || !instance_exists(resId))
+			return false;
+		if (idVar(resId, type) != e_res_type_MODEL)
+			return false;
+		IntType bmap = idInt(resId, model_block_map);
+		return (bmap != null_ && g_ext_mesh_meta.contains(bmap));
+	}
+
+	void action_ext_mesh_find_textures_folder(ScopeAny self, IntType resId)
+	{
+		if (!ext_mesh_res_is_external(resId))
+			return;
+		IntType bmap = idInt(resId, model_block_map);
+		QString startDir = g_ext_tex_last_search_dir;
+		if (startDir.isEmpty() || !QDir(startDir).exists())
+		{
+			const QStringList& dirs = g_res_ext_tex_dirs.value(resId);
+			for (int i = dirs.size() - 1; i >= 0; i--)
+			{
+				if (QDir(dirs[i]).exists())
+				{
+					startDir = dirs[i];
+					break;
+				}
+			}
+		}
+		if (startDir.isEmpty() || !QDir(startDir).exists())
+			startDir = g_ext_mesh_source_dir.value(bmap);
+		if (startDir.isEmpty() || !QDir(startDir).exists())
+			startDir = global::_app->project_folder.QStr();
+
+		StringType chosen = get_existing_directory(StringType(startDir), text_get({ StringType("filedialogfindtexturescaption") }));
+		QString qChosen = chosen.QStr();
+		if (!qChosen.isEmpty() && QDir(qChosen).exists())
+		{
+			g_ext_tex_last_search_dir = qChosen;
+			ExtMeshApplyTexturesFromFolder(self, resId, qChosen, true);
+		}
+	}
+
+	void ext_mesh_save_res_tex_dirs(IntType resId)
+	{
+		if (!g_res_ext_tex_dirs.contains(resId))
+			return;
+		const QStringList& dirs = g_res_ext_tex_dirs[resId];
+		if (dirs.isEmpty())
+			return;
+		json_save_array_start({ StringType("ext_tex_search_dirs") });
+		for (const QString& d : dirs)
+			json_save_array_value(json_string_encode(StringType(d)));
+		json_save_array_done();
+	}
+
+	void ext_mesh_load_res_tex_dirs(IntType resId, VarType resMap)
+	{
+		if (resId == null_ || !ds_map_valid(resMap))
+			return;
+		VarType listVal = DsMap(resMap).Value(StringType("ext_tex_search_dirs"));
+		if (!ds_list_valid(listVal))
+			return;
+		QStringList dirs;
+		for (IntType i = IntType(0); i < ds_list_size((IntType)listVal); i++)
+		{
+			QString d = value_get_string(DsList(listVal).Value(i)).ToStr().QStr();
+			if (!d.isEmpty() && !dirs.contains(d))
+				dirs.append(d);
+		}
+		if (!dirs.isEmpty())
+			g_res_ext_tex_dirs[resId] = dirs;
 	}
 
 	BoolType res_load_mesh_obj_gltf(ScopeAny self, StringType fn)
 	{
 		QString qfn = fn;
 		QString ext = QFileInfo(qfn).suffix().toLower();
+		BoolType ok = false;
 		if (ext == "obj")
-			return LoadWavefrontObj(self, qfn);
+			ok = LoadWavefrontObj(self, qfn);
 		else if (ext == "gltf" || ext == "glb")
-			return LoadGltfOrGlb(self, qfn);
+			ok = LoadGltfOrGlb(self, qfn);
 		else if (ext == "bbmodel")
-			return LoadBlockbenchBbmodel(self, qfn);
-		return false;
+			ok = LoadBlockbenchBbmodel(self, qfn);
+		else if (ext == "fbx")
+			ok = LoadFbxModel(self, qfn);
+
+		if (ok && g_res_ext_tex_dirs.contains(self->id))
+		{
+			const QStringList dirs = g_res_ext_tex_dirs[self->id];
+			for (const QString& d : dirs)
+			{
+				if (QDir(d).exists())
+					ExtMeshApplyTexturesFromFolder(self, self->id, d, false);
+			}
+		}
+		return ok;
 	}
 
 	// =========================================================================
@@ -3597,6 +9090,7 @@ namespace CppProject
 		BoolType mirror_enable = false;
 		RealType mirror_strength = 0.85;
 		IntType mirror_axis = 1; // 0 = X, 1 = Y (Surface default), 2 = Z (Floor)
+		IntType mirror_cube_mode = 0; // For Cube: 0 = All 6 Faces, 1 = Single Face
 		RealType mirror_blur = 0.0; // 0.0 .. 1.0 (frosted / soft reflection blur)
 		IntType mirror_resolution = 2; // 0 = 25%, 1 = 50%, 2 = 75%, 3 = 100%
 		BoolType mirror_lighting = true;
@@ -3670,6 +9164,29 @@ namespace CppProject
 
 		// Per-material overrides for external 3D models (.obj/.gltf/.glb/.bbmodel)
 		QMap<QString, ExtMatOverride> ext_mat_overrides;
+
+		// Blend shapes / Morph target weights for rigged glTF/GLB models
+		QMap<QString, RealType> morph_weights;
+
+		// Volumetric Sky Clouds per-keyframe parameters (for e_tl_type_BACKGROUND)
+		BoolType has_sky_clouds_vol = false;
+		SkyCloudVolParams sky_clouds_vol;
+
+		// Per-timeline PBR height/normal/3D detail overrides (fallback to Render Settings when < 0 / <= 0)
+		BoolType pbr_override_enable = false;
+		IntType pbr_disp_mode = -1;
+		RealType pbr_pom_depth = -1.0;
+		IntType pbr_disp_res = 0;
+		IntType pbr_pom_samples = 0;
+		RealType pbr_normal_strength = -1.0;
+		IntType pbr_face_mask = 63;
+
+		// Custom model IK chain length (1..8, default 2 = classic 2-bone limb IK)
+		IntType ik_chain_length = 2;
+
+		// Custom model bend bone selector (child bone/part acting as bend joint for this parent bone)
+		QString custom_bend_bone_sid;
+		QString custom_bend_bone_name;
 	};
 
 	IntType g_cat_frame_modifiers = null_;
@@ -3684,10 +9201,23 @@ namespace CppProject
 	VecType g_planar_mirror_orig_cam_from = point3D(0.0, 0.0, 0.0);
 	static IntType g_active_mirror_tl = null_;
 	static IntType g_hdr_shadow_exclude_tl = null_;
+	struct MirrorRenderMeta
+	{
+		IntType mode = 1; // 1 = planar / single-face cube, 2 = sphere cubemap (3x2), 3 = cube 3-face (3x1)
+		VecType faceMask = vec4(0.0, 0.0, 0.0, 0.0);
+		MatrixType vp1 = MatrixType();
+		MatrixType vp2 = MatrixType();
+		VecType axis0 = vec4(0.0, 0.0, 0.0, 0.0);
+		VecType axis1 = vec4(0.0, 0.0, 0.0, 0.0);
+		VecType axis2 = vec4(0.0, 0.0, 0.0, 0.0);
+	};
+
 	static constexpr int kMaxMirrorBounces = 8;
 	static IntType g_mirror_render_depth = 0;
 	static QHash<IntType, VarType> g_mirror_depth_surfs[kMaxMirrorBounces];
 	static QHash<IntType, MatrixType> g_mirror_depth_vps[kMaxMirrorBounces];
+	static QHash<IntType, MirrorRenderMeta> g_mirror_depth_meta[kMaxMirrorBounces];
+	static VarType g_mirror_atlas_faces[kMaxMirrorBounces][6] = {};
 	VecType g_planar_mirror_clip_plane = vec4(0.0, 0.0, 0.0, 0.0);
 	static QHash<IntType, AudioVec3> g_audioPrevTrackPos;
 	static AudioVec3 g_audioPrevLisPos = { 0.0, 0.0, 0.0 };
@@ -3712,8 +9242,12 @@ namespace CppProject
 	struct ExtHistoryRecord
 	{
 		IntType actionTag = 0;
+		StringType subTag;
 		QVector<ExtKfSnapshot> entries;
 		QVector<ExtTlDefSnapshot> tlDefaults;
+		BoolType hasBgVolChange = false;
+		SkyCloudVolParams oldBgVol;
+		SkyCloudVolParams newBgVol;
 	};
 	static QHash<IntType, ExtHistoryRecord> g_extHistoryMap;
 	static QHash<IntType, QHash<RealType, TlExtData>> g_extSavedTlKfs;
@@ -3914,14 +9448,26 @@ namespace CppProject
 			}
 			g_mirror_depth_surfs[d].clear();
 			g_mirror_depth_vps[d].clear();
+			g_mirror_depth_meta[d].clear();
+			for (int f = 0; f < 6; f++)
+			{
+				if (g_mirror_atlas_faces[d][f] != VarType() && surface_exists((IntType)g_mirror_atlas_faces[d][f]))
+					surface_free((IntType)g_mirror_atlas_faces[d][f]);
+				g_mirror_atlas_faces[d][f] = null_;
+			}
 		}
 		g_mirror_render_depth = 0;
 	}
 
+	static QHash<IntType, IntType> g_extRigSelectedMorph; // rootTlId -> morph target index
+
 	void tl_ext_reset_all()
 	{
+		extern void DisplacementClearCache();
+		DisplacementClearCache();
 		tl_ext_free_mirror_surfaces();
 		g_ext_mesh_meta.clear();
+		ext_rig_clear_all();
 		for (auto it = g_extMatTexCache.constBegin(); it != g_extMatTexCache.constEnd(); ++it)
 		{
 			if (it.value() > 0 && sprite_exists(it.value()))
@@ -3932,6 +9478,7 @@ namespace CppProject
 			texture_free(g_extMatWhiteSprite);
 		g_extMatWhiteSprite = null_;
 		g_extMatSelectedSlot.clear();
+		g_extRigSelectedMorph.clear();
 		g_active_mesh_tl = null_;
 		g_tlExtMap.clear();
 		g_tlExtDefault.clear();
@@ -3942,6 +9489,488 @@ namespace CppProject
 		g_rendering_planar_mirror = false;
 		g_audioPrevTrackPos.clear();
 		g_audioPrevLisValid = false;
+		g_bg_sky_clouds_vol = SkyCloudVolParams{};
+
+		extern BoolType g_cam_work_bookmark_used[5];
+		for (int b = 0; b < 5; b++)
+			g_cam_work_bookmark_used[b] = false;
+	}
+
+	void tl_ext_on_keyframe_destroy(IntType kfId)
+	{
+		g_kfExtMap.remove(kfId);
+	}
+
+	void tl_ext_on_timeline_destroy(IntType tlId)
+	{
+		QString destroyedSid;
+		if (tlId > 0 && instance_exists(tlId))
+			destroyedSid = save_id_get(tlId).Str().QStr();
+		g_tlExtMap.remove(tlId);
+		g_tlExtDefault.remove(tlId);
+		g_audioPrevTrackPos.remove(tlId);
+		g_extRigSelectedMorph.remove(tlId);
+		ext_rig_clear_bone_ik(tlId);
+		if (!destroyedSid.isEmpty())
+		{
+			bool anyCleared = false;
+			for (auto it = g_tlExtDefault.begin(); it != g_tlExtDefault.end(); ++it)
+			{
+				if (it.value().custom_bend_bone_sid == destroyedSid)
+				{
+					it.value().custom_bend_bone_sid.clear();
+					it.value().custom_bend_bone_name.clear();
+					if (g_tlExtMap.contains(it.key()))
+					{
+						g_tlExtMap[it.key()].custom_bend_bone_sid.clear();
+						g_tlExtMap[it.key()].custom_bend_bone_name.clear();
+					}
+					ext_rig_clear_bone_ik(it.key());
+					if (it.key() > 0 && instance_exists(it.key()))
+					{
+						withOne (obj_timeline, it.key(), noone)
+							tl_update_value_types(ScopeAny(self));
+						ObjType(obj_timeline, it.key())->update_matrix = true;
+					}
+					anyCleared = true;
+				}
+			}
+			if (anyCleared && global::_app)
+				global::_app->project_ik_part_array = null_;
+		}
+	}
+
+	void tl_ext_on_history_destroy(IntType histId)
+	{
+		g_extHistoryMap.remove(histId);
+	}
+
+	std::shared_ptr<void> tl_ext_clone_kf_shared(IntType kfId)
+	{
+		auto it = g_kfExtMap.constFind(kfId);
+		if (it == g_kfExtMap.constEnd())
+			return nullptr;
+		return std::make_shared<TlExtData>(it.value());
+	}
+
+	void tl_ext_restore_kf_shared(IntType kfId, const std::shared_ptr<void>& ptr)
+	{
+		if (!ptr)
+		{
+			g_kfExtMap.remove(kfId);
+			return;
+		}
+		g_kfExtMap[kfId] = *static_cast<const TlExtData*>(ptr.get());
+	}
+
+	static TlExtData InterpolateTlExtPair(const TlExtData& d0, const TlExtData& d1, RealType p, IntType tlId)
+	{
+		TlExtData out = (p >= 1.0) ? d1 : d0;
+		auto lerpf = [p](RealType a, RealType b) -> RealType { return a + (b - a) * p; };
+		if (p > 0.0 && p < 1.0)
+		{
+			out.mirror_strength = lerpf(d0.mirror_strength, d1.mirror_strength);
+			out.mirror_blur = lerpf(d0.mirror_blur, d1.mirror_blur);
+			out.gobo_scale = lerpf(d0.gobo_scale, d1.gobo_scale);
+			out.gobo_angle = lerpf(d0.gobo_angle, d1.gobo_angle);
+			out.volume_density = lerpf(d0.volume_density, d1.volume_density);
+			out.volume_edge_softness = lerpf(d0.volume_edge_softness, d1.volume_edge_softness);
+			out.volume_noise_softness = lerpf(d0.volume_noise_softness, d1.volume_noise_softness);
+			out.volume_noise_scale = lerpf(d0.volume_noise_scale, d1.volume_noise_scale);
+			out.volume_wind_speed = lerpf(d0.volume_wind_speed, d1.volume_wind_speed);
+			out.hdr_light_color = merge_color(d0.hdr_light_color, d1.hdr_light_color, p);
+			out.hdr_light_strength = lerpf(d0.hdr_light_strength, d1.hdr_light_strength);
+			out.hdr_light_range = lerpf(d0.hdr_light_range, d1.hdr_light_range);
+			out.hdr_light_fade_size = lerpf(d0.hdr_light_fade_size, d1.hdr_light_fade_size);
+			out.hdr_light_halo = lerpf(d0.hdr_light_halo, d1.hdr_light_halo);
+			for (int a = 0; a < 3; a++)
+			{
+				out.mod_shake_pos[a] = lerpf(d0.mod_shake_pos[a], d1.mod_shake_pos[a]);
+				out.mod_shake_pos_speed[a] = lerpf(d0.mod_shake_pos_speed[a], d1.mod_shake_pos_speed[a]);
+				out.mod_shake_rot[a] = lerpf(d0.mod_shake_rot[a], d1.mod_shake_rot[a]);
+				out.mod_shake_rot_speed[a] = lerpf(d0.mod_shake_rot_speed[a], d1.mod_shake_rot_speed[a]);
+				out.mod_wave_pos[a] = lerpf(d0.mod_wave_pos[a], d1.mod_wave_pos[a]);
+				out.mod_wave_pos_speed[a] = lerpf(d0.mod_wave_pos_speed[a], d1.mod_wave_pos_speed[a]);
+				out.mod_wave_rot[a] = lerpf(d0.mod_wave_rot[a], d1.mod_wave_rot[a]);
+				out.mod_wave_rot_speed[a] = lerpf(d0.mod_wave_rot_speed[a], d1.mod_wave_rot_speed[a]);
+				out.mod_spin_speed[a] = lerpf(d0.mod_spin_speed[a], d1.mod_spin_speed[a]);
+				out.mod_bounce_height[a] = lerpf(d0.mod_bounce_height[a], d1.mod_bounce_height[a]);
+				out.mod_bounce_speed[a] = lerpf(d0.mod_bounce_speed[a], d1.mod_bounce_speed[a]);
+				out.mod_bounce_squash[a] = lerpf(d0.mod_bounce_squash[a], d1.mod_bounce_squash[a]);
+				out.mod_bounce_squash_speed[a] = lerpf(d0.mod_bounce_squash_speed[a], d1.mod_bounce_squash_speed[a]);
+			}
+			out.audio_range = lerpf(d0.audio_range, d1.audio_range);
+			out.audio_falloff = lerpf(d0.audio_falloff, d1.audio_falloff);
+			out.audio_doppler = lerpf(d0.audio_doppler, d1.audio_doppler);
+			out.audio_pan = lerpf(d0.audio_pan, d1.audio_pan);
+			out.audio_fade_in = lerpf(d0.audio_fade_in, d1.audio_fade_in);
+			out.audio_fade_out = lerpf(d0.audio_fade_out, d1.audio_fade_out);
+			out.audio_lpf = lerpf(d0.audio_lpf, d1.audio_lpf);
+			out.audio_dist_muffle = lerpf(d0.audio_dist_muffle, d1.audio_dist_muffle);
+			out.audio_hpf_mix = lerpf(d0.audio_hpf_mix, d1.audio_hpf_mix);
+			out.audio_reverb_mix = lerpf(d0.audio_reverb_mix, d1.audio_reverb_mix);
+			out.audio_reverb_decay = lerpf(d0.audio_reverb_decay, d1.audio_reverb_decay);
+			if (!d0.morph_weights.isEmpty() || !d1.morph_weights.isEmpty())
+			{
+				out.morph_weights.clear();
+				QSet<QString> wKeys;
+				for (auto it = d0.morph_weights.constBegin(); it != d0.morph_weights.constEnd(); ++it)
+					wKeys.insert(it.key());
+				for (auto it = d1.morph_weights.constBegin(); it != d1.morph_weights.constEnd(); ++it)
+					wKeys.insert(it.key());
+				for (const QString& wk : wKeys)
+				{
+					RealType w0 = d0.morph_weights.value(wk, 0.0);
+					RealType w1 = d1.morph_weights.value(wk, 0.0);
+					out.morph_weights[wk] = std::clamp((double)lerpf(w0, w1), 0.0, 1.0);
+				}
+			}
+			if (d0.has_sky_clouds_vol || d1.has_sky_clouds_vol)
+			{
+				const SkyCloudVolParams& v0 = d0.has_sky_clouds_vol ? d0.sky_clouds_vol : g_bg_sky_clouds_vol;
+				const SkyCloudVolParams& v1 = d1.has_sky_clouds_vol ? d1.sky_clouds_vol : g_bg_sky_clouds_vol;
+				out.has_sky_clouds_vol = true;
+				SkyCloudVolParams& vo = out.sky_clouds_vol;
+				vo = v0;
+				vo.density = lerpf(v0.density, v1.density);
+				vo.coverage = lerpf(v0.coverage, v1.coverage);
+				vo.bottom_softness = lerpf(v0.bottom_softness, v1.bottom_softness);
+				vo.top_softness = lerpf(v0.top_softness, v1.top_softness);
+				vo.anvil = lerpf(v0.anvil, v1.anvil);
+				vo.noise_scale = lerpf(v0.noise_scale, v1.noise_scale);
+				vo.detail_strength = lerpf(v0.detail_strength, v1.detail_strength);
+				vo.edge_softness = lerpf(v0.edge_softness, v1.edge_softness);
+				vo.evolution_speed = lerpf(v0.evolution_speed, v1.evolution_speed);
+				vo.sun_intensity = lerpf(v0.sun_intensity, v1.sun_intensity);
+				vo.silver_lining = lerpf(v0.silver_lining, v1.silver_lining);
+				vo.silver_spread = lerpf(v0.silver_spread, v1.silver_spread);
+				vo.ambient = lerpf(v0.ambient, v1.ambient);
+				vo.underside_darkness = lerpf(v0.underside_darkness, v1.underside_darkness);
+				vo.night_brightness = lerpf(v0.night_brightness, v1.night_brightness);
+				vo.ray_steps = (IntType)std::llround(lerpf((RealType)v0.ray_steps, (RealType)v1.ray_steps));
+				vo.light_steps = (IntType)std::llround(lerpf((RealType)v0.light_steps, (RealType)v1.light_steps));
+				vo.max_distance = lerpf(v0.max_distance, v1.max_distance);
+				vo.horizon_fade = lerpf(v0.horizon_fade, v1.horizon_fade);
+				vo.resolution_scale = lerpf(v0.resolution_scale, v1.resolution_scale);
+			}
+		}
+		if (g_tlExtDefault.contains(tlId))
+		{
+			out.audio_spatial = g_tlExtDefault[tlId].audio_spatial;
+			out.custom_bend_bone_sid = g_tlExtDefault[tlId].custom_bend_bone_sid;
+			out.custom_bend_bone_name = g_tlExtDefault[tlId].custom_bend_bone_name;
+		}
+		return out;
+	}
+
+	static BoolType EvalTlExtFromKfList(IntType tlId, IntType kfListId, RealType markerPos, TlExtData& outExt)
+	{
+		if (kfListId <= 0 || !ds_list_valid(kfListId))
+			return false;
+		IntType sz = ds_list_size(kfListId);
+		if (sz <= 0)
+			return false;
+
+		IntType kfCurr = null_;
+		IntType kfNext = null_;
+		for (IntType k = 0; k < sz; k++)
+		{
+			IntType kf = (IntType)DsList(kfListId).Value(k);
+			if (kf <= 0 || !instance_exists(kf))
+				continue;
+			RealType kp = ObjType(obj_keyframe, kf)->position;
+			if (kp <= markerPos + 1e-6)
+				kfCurr = kf;
+			if (kp >= markerPos - 1e-6 && kfNext == null_)
+				kfNext = kf;
+		}
+		if (kfCurr == null_ && kfNext == null_)
+			return false;
+		if (kfCurr == null_) kfCurr = kfNext;
+		if (kfNext == null_) kfNext = kfCurr;
+
+		BoolType hasCur = (kfCurr != null_ && g_kfExtMap.contains(kfCurr));
+		BoolType hasNext = (kfNext != null_ && g_kfExtMap.contains(kfNext));
+		if (!hasCur && !hasNext)
+			return false;
+
+		TlExtData fallback = g_tlExtDefault.contains(tlId) ? g_tlExtDefault[tlId] : TlExtData();
+		const TlExtData& d0 = hasCur ? g_kfExtMap[kfCurr] : fallback;
+		const TlExtData& d1 = hasNext ? g_kfExtMap[kfNext] : fallback;
+
+		if (kfCurr == kfNext)
+		{
+			outExt = d0;
+			return true;
+		}
+
+		RealType p0 = ObjType(obj_keyframe, kfCurr)->position;
+		RealType p1 = ObjType(obj_keyframe, kfNext)->position;
+		RealType progress = (std::abs(p1 - p0) > 1e-6) ? std::clamp((markerPos - p0) / (p1 - p0), 0.0, 1.0) : 0.0;
+		obj_keyframe* kc = ObjType(obj_keyframe, kfCurr);
+		VarType trans = kc->value.Value(e_value_TRANSITION);
+		RealType pEase = progress;
+		if (trans == /*"bezier"*/ STR(523))
+		{
+			pEase = (RealType)ease_bezier_curve(
+				ArrType::From({ IntType(0), IntType(0) }),
+				ArrType::From({ kc->value.Value(e_value_EASE_IN_X), kc->value.Value(e_value_EASE_IN_Y) }),
+				ArrType::From({ kc->value.Value(e_value_EASE_OUT_X), kc->value.Value(e_value_EASE_OUT_Y) }),
+				ArrType::From({ IntType(1), IntType(1) }),
+				progress);
+		}
+		else
+		{
+			pEase = (RealType)ease(trans, progress);
+		}
+		outExt = InterpolateTlExtPair(d0, d1, pEase, tlId);
+		return true;
+	}
+
+	static void BlendTlExtData(TlExtData& accum, const TlExtData& layerExt, const TlExtData& baseDef, IntType blendMode, RealType weight)
+	{
+		RealType w = std::clamp((double)weight, 0.0, 1.0);
+		if (w <= 1e-6)
+			return;
+		const bool isOverride = (blendMode == 1);
+		auto blendR = [w, isOverride](RealType a, RealType l, RealType d) -> RealType {
+			return isOverride ? (a + (l - a) * w) : (a + (l - d) * w);
+		};
+
+		if (!layerExt.morph_weights.isEmpty() || !accum.morph_weights.isEmpty())
+		{
+			QSet<QString> keys;
+			for (auto it = accum.morph_weights.constBegin(); it != accum.morph_weights.constEnd(); ++it)
+				keys.insert(it.key());
+			for (auto it = layerExt.morph_weights.constBegin(); it != layerExt.morph_weights.constEnd(); ++it)
+				keys.insert(it.key());
+			for (const QString& k : keys)
+			{
+				RealType a = accum.morph_weights.value(k, 0.0);
+				RealType l = layerExt.morph_weights.value(k, 0.0);
+				RealType d = baseDef.morph_weights.value(k, 0.0);
+				accum.morph_weights[k] = std::clamp((double)blendR(a, l, d), 0.0, 1.0);
+			}
+		}
+
+		if (isOverride && w >= 0.5)
+			accum.mirror_enable = layerExt.mirror_enable;
+		else if (layerExt.mirror_enable && w >= 0.5)
+			accum.mirror_enable = true;
+		accum.mirror_strength = std::clamp((double)blendR(accum.mirror_strength, layerExt.mirror_strength, baseDef.mirror_strength), 0.0, 1.0);
+		accum.mirror_blur = std::clamp((double)blendR(accum.mirror_blur, layerExt.mirror_blur, baseDef.mirror_blur), 0.0, 20.0);
+		accum.gobo_scale = std::clamp((double)blendR(accum.gobo_scale, layerExt.gobo_scale, baseDef.gobo_scale), 0.1, 10.0);
+		accum.gobo_angle = blendR(accum.gobo_angle, layerExt.gobo_angle, baseDef.gobo_angle);
+		accum.volume_density = std::clamp((double)blendR(accum.volume_density, layerExt.volume_density, baseDef.volume_density), 0.0, 10.0);
+		accum.volume_edge_softness = std::clamp((double)blendR(accum.volume_edge_softness, layerExt.volume_edge_softness, baseDef.volume_edge_softness), 0.0, 1.0);
+		accum.volume_noise_softness = std::clamp((double)blendR(accum.volume_noise_softness, layerExt.volume_noise_softness, baseDef.volume_noise_softness), 0.0, 1.0);
+		accum.volume_noise_scale = std::clamp((double)blendR(accum.volume_noise_scale, layerExt.volume_noise_scale, baseDef.volume_noise_scale), 0.05, 10.0);
+		accum.volume_wind_speed = blendR(accum.volume_wind_speed, layerExt.volume_wind_speed, baseDef.volume_wind_speed);
+		if (isOverride)
+			accum.hdr_light_color = merge_color(accum.hdr_light_color, layerExt.hdr_light_color, w);
+		accum.hdr_light_strength = std::max(0.0, (double)blendR(accum.hdr_light_strength, layerExt.hdr_light_strength, baseDef.hdr_light_strength));
+		accum.hdr_light_range = std::max(1.0, (double)blendR(accum.hdr_light_range, layerExt.hdr_light_range, baseDef.hdr_light_range));
+		accum.hdr_light_fade_size = std::clamp((double)blendR(accum.hdr_light_fade_size, layerExt.hdr_light_fade_size, baseDef.hdr_light_fade_size), 0.0, 1.0);
+		accum.hdr_light_halo = std::max(0.0, (double)blendR(accum.hdr_light_halo, layerExt.hdr_light_halo, baseDef.hdr_light_halo));
+
+		for (int a = 0; a < 3; a++)
+		{
+			accum.mod_shake_pos[a] = blendR(accum.mod_shake_pos[a], layerExt.mod_shake_pos[a], baseDef.mod_shake_pos[a]);
+			accum.mod_shake_pos_speed[a] = blendR(accum.mod_shake_pos_speed[a], layerExt.mod_shake_pos_speed[a], baseDef.mod_shake_pos_speed[a]);
+			accum.mod_shake_rot[a] = blendR(accum.mod_shake_rot[a], layerExt.mod_shake_rot[a], baseDef.mod_shake_rot[a]);
+			accum.mod_shake_rot_speed[a] = blendR(accum.mod_shake_rot_speed[a], layerExt.mod_shake_rot_speed[a], baseDef.mod_shake_rot_speed[a]);
+			accum.mod_wave_pos[a] = blendR(accum.mod_wave_pos[a], layerExt.mod_wave_pos[a], baseDef.mod_wave_pos[a]);
+			accum.mod_wave_pos_speed[a] = blendR(accum.mod_wave_pos_speed[a], layerExt.mod_wave_pos_speed[a], baseDef.mod_wave_pos_speed[a]);
+			accum.mod_wave_rot[a] = blendR(accum.mod_wave_rot[a], layerExt.mod_wave_rot[a], baseDef.mod_wave_rot[a]);
+			accum.mod_wave_rot_speed[a] = blendR(accum.mod_wave_rot_speed[a], layerExt.mod_wave_rot_speed[a], baseDef.mod_wave_rot_speed[a]);
+			accum.mod_spin_speed[a] = blendR(accum.mod_spin_speed[a], layerExt.mod_spin_speed[a], baseDef.mod_spin_speed[a]);
+			accum.mod_bounce_height[a] = blendR(accum.mod_bounce_height[a], layerExt.mod_bounce_height[a], baseDef.mod_bounce_height[a]);
+			accum.mod_bounce_speed[a] = blendR(accum.mod_bounce_speed[a], layerExt.mod_bounce_speed[a], baseDef.mod_bounce_speed[a]);
+			accum.mod_bounce_squash[a] = blendR(accum.mod_bounce_squash[a], layerExt.mod_bounce_squash[a], baseDef.mod_bounce_squash[a]);
+			accum.mod_bounce_squash_speed[a] = blendR(accum.mod_bounce_squash_speed[a], layerExt.mod_bounce_squash_speed[a], baseDef.mod_bounce_squash_speed[a]);
+		}
+
+		accum.audio_range = std::clamp((double)blendR(accum.audio_range, layerExt.audio_range, baseDef.audio_range), 8.0, 10000.0);
+		accum.audio_falloff = std::clamp((double)blendR(accum.audio_falloff, layerExt.audio_falloff, baseDef.audio_falloff), 0.1, 4.0);
+		accum.audio_doppler = std::clamp((double)blendR(accum.audio_doppler, layerExt.audio_doppler, baseDef.audio_doppler), 0.0, 3.0);
+		accum.audio_pan = std::clamp((double)blendR(accum.audio_pan, layerExt.audio_pan, baseDef.audio_pan), -1.0, 1.0);
+		accum.audio_lpf = std::clamp((double)blendR(accum.audio_lpf, layerExt.audio_lpf, baseDef.audio_lpf), 0.0, 1.0);
+		accum.audio_dist_muffle = std::clamp((double)blendR(accum.audio_dist_muffle, layerExt.audio_dist_muffle, baseDef.audio_dist_muffle), 0.0, 1.0);
+		accum.audio_hpf_mix = std::clamp((double)blendR(accum.audio_hpf_mix, layerExt.audio_hpf_mix, baseDef.audio_hpf_mix), 0.0, 1.0);
+		accum.audio_reverb_mix = std::clamp((double)blendR(accum.audio_reverb_mix, layerExt.audio_reverb_mix, baseDef.audio_reverb_mix), 0.0, 1.0);
+		accum.audio_reverb_decay = std::clamp((double)blendR(accum.audio_reverb_decay, layerExt.audio_reverb_decay, baseDef.audio_reverb_decay), 0.05, 1.0);
+
+		if (layerExt.has_sky_clouds_vol)
+		{
+			if (!accum.has_sky_clouds_vol)
+			{
+				accum.has_sky_clouds_vol = true;
+				accum.sky_clouds_vol = g_bg_sky_clouds_vol;
+			}
+			const SkyCloudVolParams& lv = layerExt.sky_clouds_vol;
+			const SkyCloudVolParams& dv = baseDef.has_sky_clouds_vol ? baseDef.sky_clouds_vol : SkyCloudVolParams{};
+			SkyCloudVolParams& av = accum.sky_clouds_vol;
+			if (isOverride && w >= 0.5)
+			{
+				av.style = lv.style;
+				av.smooth_texture = lv.smooth_texture;
+			}
+			av.density = std::clamp((double)blendR(av.density, lv.density, dv.density), 0.1, 5.0);
+			av.coverage = std::clamp((double)blendR(av.coverage, lv.coverage, dv.coverage), 0.0, 1.0);
+			av.bottom_softness = std::clamp((double)blendR(av.bottom_softness, lv.bottom_softness, dv.bottom_softness), 0.02, 0.80);
+			av.top_softness = std::clamp((double)blendR(av.top_softness, lv.top_softness, dv.top_softness), 0.02, 0.80);
+			av.anvil = std::clamp((double)blendR(av.anvil, lv.anvil, dv.anvil), 0.0, 1.0);
+			av.noise_scale = std::clamp((double)blendR(av.noise_scale, lv.noise_scale, dv.noise_scale), 0.15, 5.0);
+			av.detail_strength = std::clamp((double)blendR(av.detail_strength, lv.detail_strength, dv.detail_strength), 0.0, 1.0);
+			av.edge_softness = std::clamp((double)blendR(av.edge_softness, lv.edge_softness, dv.edge_softness), 0.0, 1.0);
+			av.evolution_speed = std::clamp((double)blendR(av.evolution_speed, lv.evolution_speed, dv.evolution_speed), 0.0, 4.0);
+			av.sun_intensity = std::clamp((double)blendR(av.sun_intensity, lv.sun_intensity, dv.sun_intensity), 0.0, 3.0);
+			av.silver_lining = std::clamp((double)blendR(av.silver_lining, lv.silver_lining, dv.silver_lining), 0.0, 3.0);
+			av.silver_spread = std::clamp((double)blendR(av.silver_spread, lv.silver_spread, dv.silver_spread), 0.05, 1.0);
+			av.ambient = std::clamp((double)blendR(av.ambient, lv.ambient, dv.ambient), 0.0, 2.5);
+			av.underside_darkness = std::clamp((double)blendR(av.underside_darkness, lv.underside_darkness, dv.underside_darkness), 0.0, 1.0);
+			av.night_brightness = std::clamp((double)blendR(av.night_brightness, lv.night_brightness, dv.night_brightness), 0.0, 2.0);
+			av.max_distance = std::clamp((double)blendR(av.max_distance, lv.max_distance, dv.max_distance), 0.25, 4.0);
+			av.horizon_fade = std::clamp((double)blendR(av.horizon_fade, lv.horizon_fade, dv.horizon_fade), 0.20, 0.98);
+			av.resolution_scale = std::clamp((double)blendR(av.resolution_scale, lv.resolution_scale, dv.resolution_scale), 0.25, 1.0);
+		}
+	}
+
+	void tl_ext_evaluate_layer_stack(IntType tlId, const QVector<IntType>& kfLists, const QVector<IntType>& blendModes, const QVector<RealType>& weights, RealType markerPos)
+	{
+		if (tlId <= 0 || kfLists.isEmpty())
+			return;
+		TlExtData baseDef = g_tlExtDefault.contains(tlId) ? g_tlExtDefault[tlId] : TlExtData();
+		TlExtData accum = baseDef;
+		bool anyLayerHadExt = false;
+		for (int i = 0; i < kfLists.size(); i++)
+		{
+			TlExtData layerExt;
+			if (!EvalTlExtFromKfList(tlId, kfLists[i], markerPos, layerExt))
+				continue;
+			if (!anyLayerHadExt)
+			{
+				if (i == 0)
+					accum = layerExt;
+				else
+					BlendTlExtData(accum, layerExt, baseDef, blendModes[i], weights[i]);
+				anyLayerHadExt = true;
+			}
+			else
+			{
+				BlendTlExtData(accum, layerExt, baseDef, blendModes[i], weights[i]);
+			}
+		}
+		if (anyLayerHadExt)
+		{
+			if (g_tlExtDefault.contains(tlId))
+			{
+				accum.audio_spatial = g_tlExtDefault[tlId].audio_spatial;
+				accum.custom_bend_bone_sid = g_tlExtDefault[tlId].custom_bend_bone_sid;
+				accum.custom_bend_bone_name = g_tlExtDefault[tlId].custom_bend_bone_name;
+			}
+			g_tlExtMap[tlId] = accum;
+			if (accum.has_sky_clouds_vol && instance_exists(tlId) && ObjType(obj_timeline, tlId)->type == e_tl_type_BACKGROUND)
+				g_bg_sky_clouds_vol = accum.sky_clouds_vol;
+		}
+	}
+
+	std::shared_ptr<void> tl_ext_eval_merge_down(IntType tlId, IntType lowListId, IntType upListId, RealType pos, IntType upperBlendMode, RealType upperWeight)
+	{
+		TlExtData lowExt, upExt;
+		BoolType hasLow = EvalTlExtFromKfList(tlId, lowListId, pos, lowExt);
+		BoolType hasUp = EvalTlExtFromKfList(tlId, upListId, pos, upExt);
+		if (!hasLow && !hasUp)
+			return nullptr;
+		TlExtData baseDef = g_tlExtDefault.contains(tlId) ? g_tlExtDefault[tlId] : TlExtData();
+		TlExtData merged = hasLow ? lowExt : baseDef;
+		if (hasUp)
+			BlendTlExtData(merged, upExt, baseDef, upperBlendMode, upperWeight);
+		return std::make_shared<TlExtData>(merged);
+	}
+
+	void tl_ext_save_work_bookmarks_json()
+	{
+		extern BoolType g_cam_work_bookmark_used[5];
+		extern VecType g_cam_work_bookmark_from[5];
+		extern VecType g_cam_work_bookmark_focus[5];
+		extern RealType g_cam_work_bookmark_angle_xy[5];
+		extern RealType g_cam_work_bookmark_angle_z[5];
+		extern RealType g_cam_work_bookmark_angle_look_xy[5];
+		extern RealType g_cam_work_bookmark_angle_look_z[5];
+		extern RealType g_cam_work_bookmark_zoom[5];
+		extern RealType g_cam_work_bookmark_roll[5];
+		extern RealType g_cam_work_bookmark_fov[5];
+
+		bool anyUsed = false;
+		for (int b = 0; b < 5; b++)
+			if (g_cam_work_bookmark_used[b]) { anyUsed = true; break; }
+		if (!anyUsed)
+			return;
+
+		json_save_array_start({ StringType("work_bookmarks") });
+		for (int b = 0; b < 5; b++)
+		{
+			json_save_object_start();
+			json_save_var_bool(StringType("used"), g_cam_work_bookmark_used[b]);
+			if (g_cam_work_bookmark_used[b])
+			{
+				json_save_var_point3D(StringType("from"), g_cam_work_bookmark_from[b]);
+				json_save_var_point3D(StringType("focus"), g_cam_work_bookmark_focus[b]);
+				json_save_var(StringType("angle_xy"), g_cam_work_bookmark_angle_xy[b]);
+				json_save_var(StringType("angle_z"), g_cam_work_bookmark_angle_z[b]);
+				json_save_var(StringType("angle_look_xy"), g_cam_work_bookmark_angle_look_xy[b]);
+				json_save_var(StringType("angle_look_z"), g_cam_work_bookmark_angle_look_z[b]);
+				json_save_var(StringType("zoom"), g_cam_work_bookmark_zoom[b]);
+				json_save_var(StringType("roll"), g_cam_work_bookmark_roll[b]);
+				json_save_var(StringType("fov"), g_cam_work_bookmark_fov[b]);
+			}
+			json_save_object_done();
+		}
+		json_save_array_done();
+	}
+
+	void tl_ext_load_work_bookmarks_json(VarType camMap)
+	{
+		extern BoolType g_cam_work_bookmark_used[5];
+		extern VecType g_cam_work_bookmark_from[5];
+		extern VecType g_cam_work_bookmark_focus[5];
+		extern RealType g_cam_work_bookmark_angle_xy[5];
+		extern RealType g_cam_work_bookmark_angle_z[5];
+		extern RealType g_cam_work_bookmark_angle_look_xy[5];
+		extern RealType g_cam_work_bookmark_angle_look_z[5];
+		extern RealType g_cam_work_bookmark_zoom[5];
+		extern RealType g_cam_work_bookmark_roll[5];
+		extern RealType g_cam_work_bookmark_fov[5];
+
+		for (int b = 0; b < 5; b++)
+			g_cam_work_bookmark_used[b] = false;
+		if (!ds_map_valid(camMap))
+			return;
+		VarType bmList = DsMap(camMap).Value(StringType("work_bookmarks"));
+		if (!ds_list_valid(bmList))
+			return;
+		IntType cnt = std::min<IntType>(5, ds_list_size((IntType)bmList));
+		for (IntType b = 0; b < cnt; b++)
+		{
+			VarType bm = DsList((IntType)bmList).Value(b);
+			if (!ds_map_valid(bm))
+				continue;
+			BoolType used = value_get_real(DsMap(bm).Value(StringType("used")), false) > 0;
+			g_cam_work_bookmark_used[b] = used;
+			if (used)
+			{
+				g_cam_work_bookmark_from[b] = value_get_point3D(DsMap(bm).Value(StringType("from")), point3D(0, 0, 0));
+				g_cam_work_bookmark_focus[b] = value_get_point3D(DsMap(bm).Value(StringType("focus")), point3D(0, 0, 0));
+				g_cam_work_bookmark_angle_xy[b] = value_get_real(DsMap(bm).Value(StringType("angle_xy")), 0.0);
+				g_cam_work_bookmark_angle_z[b] = value_get_real(DsMap(bm).Value(StringType("angle_z")), 0.0);
+				g_cam_work_bookmark_angle_look_xy[b] = value_get_real(DsMap(bm).Value(StringType("angle_look_xy")), 0.0);
+				g_cam_work_bookmark_angle_look_z[b] = value_get_real(DsMap(bm).Value(StringType("angle_look_z")), 0.0);
+				g_cam_work_bookmark_zoom[b] = value_get_real(DsMap(bm).Value(StringType("zoom")), 100.0);
+				g_cam_work_bookmark_roll[b] = value_get_real(DsMap(bm).Value(StringType("roll")), 0.0);
+				g_cam_work_bookmark_fov[b] = value_get_real(DsMap(bm).Value(StringType("fov")), 45.0);
+			}
+		}
 	}
 
 	void tl_ext_copy(IntType fromId, IntType toId)
@@ -4028,6 +10057,11 @@ namespace CppProject
 				out.mod_bounce_squash_speed[a] = lerpf(d0.mod_bounce_squash_speed[a], d1.mod_bounce_squash_speed[a]);
 			}
 			out.audio_spatial = g_tlExtDefault.contains(self->id) ? g_tlExtDefault[self->id].audio_spatial : d0.audio_spatial;
+			if (g_tlExtDefault.contains(self->id))
+			{
+				out.custom_bend_bone_sid = g_tlExtDefault[self->id].custom_bend_bone_sid;
+				out.custom_bend_bone_name = g_tlExtDefault[self->id].custom_bend_bone_name;
+			}
 			out.audio_range = lerpf(d0.audio_range, d1.audio_range);
 			out.audio_falloff = lerpf(d0.audio_falloff, d1.audio_falloff);
 			out.audio_doppler = lerpf(d0.audio_doppler, d1.audio_doppler);
@@ -4101,6 +10135,61 @@ namespace CppProject
 				}
 			}
 
+			if (!d0.morph_weights.isEmpty() || !d1.morph_weights.isEmpty())
+			{
+				out.morph_weights.clear();
+				QSet<QString> morphKeys;
+				for (auto it = d0.morph_weights.constBegin(); it != d0.morph_weights.constEnd(); ++it)
+					morphKeys.insert(it.key());
+				for (auto it = d1.morph_weights.constBegin(); it != d1.morph_weights.constEnd(); ++it)
+					morphKeys.insert(it.key());
+				for (const QString& mname : morphKeys)
+					out.morph_weights[mname] = lerpf(d0.morph_weights.value(mname, 0.0), d1.morph_weights.value(mname, 0.0));
+			}
+
+			if (d0.has_sky_clouds_vol || d1.has_sky_clouds_vol)
+			{
+				const SkyCloudVolParams& v0 = d0.has_sky_clouds_vol ? d0.sky_clouds_vol : g_bg_sky_clouds_vol;
+				const SkyCloudVolParams& v1 = d1.has_sky_clouds_vol ? d1.sky_clouds_vol : g_bg_sky_clouds_vol;
+				out.has_sky_clouds_vol = true;
+				out.sky_clouds_vol = (p >= 1.0) ? v1 : v0;
+				if (p > 0.0 && p < 1.0)
+				{
+					SkyCloudVolParams& vo = out.sky_clouds_vol;
+					vo.density = lerpf(v0.density, v1.density);
+					vo.coverage = lerpf(v0.coverage, v1.coverage);
+					vo.bottom_softness = lerpf(v0.bottom_softness, v1.bottom_softness);
+					vo.top_softness = lerpf(v0.top_softness, v1.top_softness);
+					vo.anvil = lerpf(v0.anvil, v1.anvil);
+					vo.noise_scale = lerpf(v0.noise_scale, v1.noise_scale);
+					vo.detail_strength = lerpf(v0.detail_strength, v1.detail_strength);
+					vo.edge_softness = lerpf(v0.edge_softness, v1.edge_softness);
+					vo.evolution_speed = lerpf(v0.evolution_speed, v1.evolution_speed);
+					vo.sun_intensity = lerpf(v0.sun_intensity, v1.sun_intensity);
+					vo.silver_lining = lerpf(v0.silver_lining, v1.silver_lining);
+					vo.silver_spread = lerpf(v0.silver_spread, v1.silver_spread);
+					vo.ambient = lerpf(v0.ambient, v1.ambient);
+					vo.underside_darkness = lerpf(v0.underside_darkness, v1.underside_darkness);
+					vo.night_brightness = lerpf(v0.night_brightness, v1.night_brightness);
+					vo.ray_steps = (IntType)std::llround(lerpf((RealType)v0.ray_steps, (RealType)v1.ray_steps));
+					vo.light_steps = (IntType)std::llround(lerpf((RealType)v0.light_steps, (RealType)v1.light_steps));
+					vo.max_distance = lerpf(v0.max_distance, v1.max_distance);
+					vo.horizon_fade = lerpf(v0.horizon_fade, v1.horizon_fade);
+					vo.resolution_scale = lerpf(v0.resolution_scale, v1.resolution_scale);
+				}
+			}
+
+			if (d0.pbr_override_enable && d1.pbr_override_enable)
+			{
+				out.pbr_override_enable = true;
+				out.pbr_disp_mode = (p >= 0.5) ? d1.pbr_disp_mode : d0.pbr_disp_mode;
+				out.pbr_pom_depth = (d0.pbr_pom_depth >= 0.0 && d1.pbr_pom_depth >= 0.0) ? lerpf(d0.pbr_pom_depth, d1.pbr_pom_depth) : ((p >= 0.5) ? d1.pbr_pom_depth : d0.pbr_pom_depth);
+				out.pbr_disp_res = (d0.pbr_disp_res > 0 && d1.pbr_disp_res > 0) ? (IntType)std::llround(lerpf((RealType)d0.pbr_disp_res, (RealType)d1.pbr_disp_res)) : ((p >= 0.5) ? d1.pbr_disp_res : d0.pbr_disp_res);
+				out.pbr_pom_samples = (d0.pbr_pom_samples > 0 && d1.pbr_pom_samples > 0) ? (IntType)std::llround(lerpf((RealType)d0.pbr_pom_samples, (RealType)d1.pbr_pom_samples)) : ((p >= 0.5) ? d1.pbr_pom_samples : d0.pbr_pom_samples);
+				out.pbr_normal_strength = (d0.pbr_normal_strength >= 0.0 && d1.pbr_normal_strength >= 0.0) ? lerpf(d0.pbr_normal_strength, d1.pbr_normal_strength) : ((p >= 0.5) ? d1.pbr_normal_strength : d0.pbr_normal_strength);
+				out.pbr_face_mask = (p >= 0.5) ? d1.pbr_face_mask : d0.pbr_face_mask;
+			}
+
 			g_tlExtMap[self->id] = out;
 		}
 		else if (kfCur != null_)
@@ -4152,6 +10241,12 @@ namespace CppProject
 	{
 		if (ext.mirror_enable || ext.gobo_mode > 0 || ext.volume_mode > 0 || ext.hdr_light_enable ||
 		    ext.mod_shake_enable || ext.mod_wave_enable || ext.mod_spin_enable || ext.mod_bounce_enable ||
+		    ext.pbr_override_enable || ext.pbr_disp_mode >= 0 || ext.pbr_pom_depth >= 0.0 ||
+		    ext.pbr_disp_res > 0 || ext.pbr_pom_samples > 0 || ext.pbr_normal_strength >= 0.0 ||
+		    (ext.pbr_face_mask & 63) != 63 ||
+		    ext.ik_chain_length != 2 ||
+		    !ext.custom_bend_bone_sid.isEmpty() ||
+		    !ext.custom_bend_bone_name.isEmpty() ||
 		    AudioExtHasNonDefault(ext))
 			return true;
 		for (auto it = ext.ext_mat_overrides.constBegin(); it != ext.ext_mat_overrides.constEnd(); ++it)
@@ -4159,7 +10254,110 @@ namespace CppProject
 			if (!it.value().IsDefault())
 				return true;
 		}
+		if (!ext.morph_weights.isEmpty())
+			return true;
+		if (ext.has_sky_clouds_vol)
+			return true;
 		return false;
+	}
+
+	static void WriteSkyCloudVolJsonFields(const SkyCloudVolParams& v)
+	{
+		json_save_var(StringType("style"), v.style);
+		json_save_var(StringType("density"), v.density);
+		json_save_var(StringType("coverage"), v.coverage);
+		json_save_var(StringType("bottom_softness"), v.bottom_softness);
+		json_save_var(StringType("top_softness"), v.top_softness);
+		json_save_var(StringType("anvil"), v.anvil);
+		json_save_var(StringType("noise_scale"), v.noise_scale);
+		json_save_var(StringType("detail_strength"), v.detail_strength);
+		json_save_var(StringType("edge_softness"), v.edge_softness);
+		json_save_var_bool(StringType("smooth_texture"), v.smooth_texture);
+		json_save_var(StringType("evolution_speed"), v.evolution_speed);
+		json_save_var(StringType("sun_intensity"), v.sun_intensity);
+		json_save_var(StringType("silver_lining"), v.silver_lining);
+		json_save_var(StringType("silver_spread"), v.silver_spread);
+		json_save_var(StringType("ambient"), v.ambient);
+		json_save_var(StringType("underside_darkness"), v.underside_darkness);
+		json_save_var(StringType("night_brightness"), v.night_brightness);
+		json_save_var(StringType("ray_steps"), v.ray_steps);
+		json_save_var(StringType("light_steps"), v.light_steps);
+		json_save_var(StringType("max_distance"), v.max_distance);
+		json_save_var(StringType("horizon_fade"), v.horizon_fade);
+		json_save_var(StringType("resolution_scale"), v.resolution_scale);
+	}
+
+	static void ReadSkyCloudVolJsonFields(SkyCloudVolParams& v, VarType vmap)
+	{
+		if (!ds_map_valid(vmap))
+			return;
+		v.style = std::clamp((int)value_get_real(DsMap(vmap).Value(StringType("style")), v.style), 0, 1);
+		v.density = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("density")), v.density), 0.1, 5.0);
+		v.coverage = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("coverage")), v.coverage), 0.0, 1.0);
+		v.bottom_softness = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("bottom_softness")), v.bottom_softness), 0.02, 0.80);
+		v.top_softness = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("top_softness")), v.top_softness), 0.02, 0.80);
+		v.anvil = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("anvil")), v.anvil), 0.0, 1.0);
+		v.noise_scale = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("noise_scale")), v.noise_scale), 0.15, 5.0);
+		v.detail_strength = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("detail_strength")), v.detail_strength), 0.0, 1.0);
+		v.edge_softness = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("edge_softness")), v.edge_softness), 0.0, 1.0);
+		v.smooth_texture = value_get_real(DsMap(vmap).Value(StringType("smooth_texture")), v.smooth_texture) > 0;
+		v.evolution_speed = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("evolution_speed")), v.evolution_speed), 0.0, 4.0);
+		v.sun_intensity = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("sun_intensity")), v.sun_intensity), 0.0, 3.0);
+		v.silver_lining = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("silver_lining")), v.silver_lining), 0.0, 3.0);
+		v.silver_spread = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("silver_spread")), v.silver_spread), 0.05, 1.0);
+		v.ambient = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("ambient")), v.ambient), 0.0, 2.5);
+		v.underside_darkness = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("underside_darkness")), v.underside_darkness), 0.0, 1.0);
+		v.night_brightness = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("night_brightness")), v.night_brightness), 0.0, 2.0);
+		v.ray_steps = std::clamp((int)value_get_real(DsMap(vmap).Value(StringType("ray_steps")), v.ray_steps), 12, 96);
+		v.light_steps = std::clamp((int)value_get_real(DsMap(vmap).Value(StringType("light_steps")), v.light_steps), 1, 8);
+		v.max_distance = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("max_distance")), v.max_distance), 0.25, 4.0);
+		v.horizon_fade = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("horizon_fade")), v.horizon_fade), 0.20, 0.98);
+		v.resolution_scale = std::clamp((double)value_get_real(DsMap(vmap).Value(StringType("resolution_scale")), v.resolution_scale), 0.25, 1.0);
+	}
+
+	void bg_sky_clouds_vol_reset_project()
+	{
+		g_bg_sky_clouds_vol = SkyCloudVolParams{};
+	}
+
+	void bg_sky_clouds_vol_save_project()
+	{
+		if (g_bg_sky_clouds_vol != SkyCloudVolParams{})
+		{
+			json_save_object_start({ StringType("sky_clouds_vol") });
+			WriteSkyCloudVolJsonFields(g_bg_sky_clouds_vol);
+			json_save_object_done();
+		}
+	}
+
+	void bg_sky_clouds_vol_load_project(VarType map)
+	{
+		g_bg_sky_clouds_vol = SkyCloudVolParams{};
+		if (!ds_map_valid(map))
+			return;
+		VarType vmap = DsMap(map).Value(StringType("sky_clouds_vol"));
+		if (ds_map_valid(vmap))
+			ReadSkyCloudVolJsonFields(g_bg_sky_clouds_vol, vmap);
+	}
+
+	SkyCloudVolParams SkyCloudVolEffective()
+	{
+		if (global::_app && ds_list_valid(global::_app->project_timeline_list))
+		{
+			for (IntType i = 0; i < ds_list_size(global::_app->project_timeline_list); i++)
+			{
+				IntType tlId = (IntType)DsList(global::_app->project_timeline_list).Value(i);
+				if (tlId > 0 && instance_exists(tlId) && ObjType(obj_timeline, tlId)->type == e_tl_type_BACKGROUND)
+				{
+					if (g_tlExtMap.contains(tlId) && g_tlExtMap[tlId].has_sky_clouds_vol)
+						return g_tlExtMap[tlId].sky_clouds_vol;
+					if (g_tlExtDefault.contains(tlId) && g_tlExtDefault[tlId].has_sky_clouds_vol)
+						return g_tlExtDefault[tlId].sky_clouds_vol;
+					break;
+				}
+			}
+		}
+		return g_bg_sky_clouds_vol;
 	}
 
 	static void WriteExtMatTexPath(const char* fieldName, StringType& texPath)
@@ -4219,6 +10417,7 @@ namespace CppProject
 			json_save_var_bool(StringType("mirror_enable"), ext.mirror_enable);
 			json_save_var(StringType("mirror_strength"), ext.mirror_strength);
 			json_save_var(StringType("mirror_axis"), ext.mirror_axis);
+			json_save_var(StringType("mirror_cube_mode"), ext.mirror_cube_mode);
 			json_save_var(StringType("mirror_blur"), ext.mirror_blur);
 			json_save_var(StringType("mirror_resolution"), ext.mirror_resolution);
 			json_save_var_bool(StringType("mirror_lighting"), ext.mirror_lighting);
@@ -4364,6 +10563,40 @@ namespace CppProject
 			if (anyWritten)
 				json_save_object_done();
 		}
+		if (!ext.morph_weights.isEmpty())
+		{
+			json_save_object_start({ StringType("morph_weights") });
+			for (auto it = ext.morph_weights.constBegin(); it != ext.morph_weights.constEnd(); ++it)
+				json_save_var(StringType(it.key()), it.value());
+			json_save_object_done();
+		}
+		if (ext.has_sky_clouds_vol)
+		{
+			json_save_object_start({ StringType("sky_clouds_vol") });
+			WriteSkyCloudVolJsonFields(ext.sky_clouds_vol);
+			json_save_object_done();
+		}
+		if (ext.pbr_override_enable || ext.pbr_disp_mode >= 0 || ext.pbr_pom_depth >= 0.0 ||
+		    ext.pbr_disp_res > 0 || ext.pbr_pom_samples > 0 || ext.pbr_normal_strength >= 0.0 ||
+		    (ext.pbr_face_mask & 63) != 63 || writeAllFlags)
+		{
+			json_save_var_bool(StringType("pbr_override_enable"), ext.pbr_override_enable);
+			json_save_var(StringType("pbr_disp_mode"), ext.pbr_disp_mode);
+			json_save_var(StringType("pbr_pom_depth"), ext.pbr_pom_depth);
+			json_save_var(StringType("pbr_disp_res"), ext.pbr_disp_res);
+			json_save_var(StringType("pbr_pom_samples"), ext.pbr_pom_samples);
+			json_save_var(StringType("pbr_normal_strength"), ext.pbr_normal_strength);
+			json_save_var(StringType("pbr_face_mask"), ext.pbr_face_mask & 63);
+		}
+		if (ext.ik_chain_length != 2 || writeAllFlags)
+			json_save_var(StringType("ik_chain_length"), ext.ik_chain_length);
+		if (!ext.custom_bend_bone_sid.isEmpty() || !ext.custom_bend_bone_name.isEmpty())
+		{
+			if (!ext.custom_bend_bone_sid.isEmpty())
+				json_save_var(StringType("custom_bend_bone_sid"), StringType(ext.custom_bend_bone_sid));
+			if (!ext.custom_bend_bone_name.isEmpty())
+				json_save_var(StringType("custom_bend_bone_name"), StringType(ext.custom_bend_bone_name));
+		}
 	}
 
 	static void ReadExtDataFields(TlExtData& ext, VarType extmap)
@@ -4371,6 +10604,7 @@ namespace CppProject
 		ext.mirror_enable = value_get_real(DsMap(extmap).Value(StringType("mirror_enable")), ext.mirror_enable) > 0;
 		ext.mirror_strength = value_get_real(DsMap(extmap).Value(StringType("mirror_strength")), ext.mirror_strength);
 		ext.mirror_axis = (IntType)value_get_real(DsMap(extmap).Value(StringType("mirror_axis")), ext.mirror_axis);
+		ext.mirror_cube_mode = (IntType)value_get_real(DsMap(extmap).Value(StringType("mirror_cube_mode")), ext.mirror_cube_mode);
 		ext.mirror_blur = value_get_real(DsMap(extmap).Value(StringType("mirror_blur")), ext.mirror_blur);
 		ext.mirror_resolution = (IntType)value_get_real(DsMap(extmap).Value(StringType("mirror_resolution")), ext.mirror_resolution);
 		ext.mirror_lighting = value_get_real(DsMap(extmap).Value(StringType("mirror_lighting")), ext.mirror_lighting) > 0;
@@ -4393,7 +10627,7 @@ namespace CppProject
 				resolvedPath = savedGoboPath;
 			if (resolvedPath != /*""*/ STR(0))
 			{
-				IntType spr = texture_create(resolvedPath);
+				IntType spr = LoadExtMatTextureCached(resolvedPath);
 				if (spr > 0)
 				{
 					ext.gobo_tex_sprite = spr;
@@ -4552,10 +10786,85 @@ namespace CppProject
 				mkey = ds_map_find_next((IntType)matsMap, mkey);
 			}
 		}
+
+		VarType mwMap = DsMap(extmap).Value(StringType("morph_weights"));
+		if (ds_map_valid(mwMap))
+		{
+			VarType mk = ds_map_find_first((IntType)mwMap);
+			while (!is_undefined(mk))
+			{
+				ext.morph_weights[mk.Str().QStr()] = value_get_real(DsMap(mwMap).Value(mk), 0.0);
+				mk = ds_map_find_next((IntType)mwMap, mk);
+			}
+		}
+
+		VarType svMap = DsMap(extmap).Value(StringType("sky_clouds_vol"));
+		if (ds_map_valid(svMap))
+		{
+			ext.has_sky_clouds_vol = true;
+			ReadSkyCloudVolJsonFields(ext.sky_clouds_vol, svMap);
+		}
+
+		ext.pbr_override_enable = value_get_real(DsMap(extmap).Value(StringType("pbr_override_enable")), ext.pbr_override_enable) > 0;
+		ext.pbr_disp_mode = (IntType)std::clamp((int)value_get_real(DsMap(extmap).Value(StringType("pbr_disp_mode")), ext.pbr_disp_mode), -1, 3);
+		ext.pbr_pom_depth = value_get_real(DsMap(extmap).Value(StringType("pbr_pom_depth")), ext.pbr_pom_depth);
+		if (ext.pbr_pom_depth >= 0.0)
+			ext.pbr_pom_depth = std::clamp((double)ext.pbr_pom_depth, 0.0, 0.25);
+		ext.pbr_disp_res = (IntType)value_get_real(DsMap(extmap).Value(StringType("pbr_disp_res")), ext.pbr_disp_res);
+		if (ext.pbr_disp_res > 0)
+			ext.pbr_disp_res = (IntType)std::clamp((int)ext.pbr_disp_res, 8, 512);
+		ext.pbr_pom_samples = (IntType)value_get_real(DsMap(extmap).Value(StringType("pbr_pom_samples")), ext.pbr_pom_samples);
+		if (ext.pbr_pom_samples > 0)
+			ext.pbr_pom_samples = (IntType)std::clamp((int)ext.pbr_pom_samples, 4, 32);
+		ext.pbr_normal_strength = value_get_real(DsMap(extmap).Value(StringType("pbr_normal_strength")), ext.pbr_normal_strength);
+		if (ext.pbr_normal_strength >= 0.0)
+			ext.pbr_normal_strength = std::clamp((double)ext.pbr_normal_strength, 0.0, 2.0);
+		ext.pbr_face_mask = ((IntType)value_get_real(DsMap(extmap).Value(StringType("pbr_face_mask")), ext.pbr_face_mask)) & IntType(63);
+
+		ext.ik_chain_length = (IntType)std::clamp((int)value_get_real(DsMap(extmap).Value(StringType("ik_chain_length")), ext.ik_chain_length), 1, 8);
+		StringType savedBendSid = value_get_string(DsMap(extmap).Value(StringType("custom_bend_bone_sid")), /*""*/ STR(0));
+		if (savedBendSid != /*""*/ STR(0))
+			ext.custom_bend_bone_sid = savedBendSid.QStr();
+		StringType savedBendName = value_get_string(DsMap(extmap).Value(StringType("custom_bend_bone_name")), /*""*/ STR(0));
+		if (savedBendName != /*""*/ STR(0))
+			ext.custom_bend_bone_name = savedBendName.QStr();
+	}
+
+	void tl_ext_get_morph_weights(IntType rootTlId, const QStringList& names, const QVector<RealType>& defaults, QVector<RealType>& outWeights)
+	{
+		outWeights.resize(names.size());
+		const bool hasLive = g_tlExtMap.contains(rootTlId);
+		const bool hasDef = g_tlExtDefault.contains(rootTlId);
+		const TlExtData* ext = hasLive ? &g_tlExtMap[rootTlId] : (hasDef ? &g_tlExtDefault[rootTlId] : nullptr);
+		for (int i = 0; i < names.size(); i++)
+		{
+			RealType defW = (i < defaults.size()) ? defaults[i] : 0.0;
+			if (ext && ext->morph_weights.contains(names[i]))
+				outWeights[i] = ext->morph_weights.value(names[i], defW);
+			else
+				outWeights[i] = defW;
+		}
+	}
+
+	void tl_ext_set_morph_weight_at_kf(ScopeAny self, IntType rootTlId, IntType kfId, const QString& name, RealType val, bool isUndo, bool eraseKey)
+	{
+		(void)self;
+		(void)isUndo;
+		if (rootTlId == null_ || kfId == null_)
+			return;
+		if (!g_kfExtMap.contains(kfId))
+			g_kfExtMap[kfId] = g_tlExtMap.contains(rootTlId) ? g_tlExtMap[rootTlId] : TlExtData();
+		if (eraseKey)
+			g_kfExtMap[kfId].morph_weights.remove(name);
+		else
+			g_kfExtMap[kfId].morph_weights[name] = val;
 	}
 
 	void tl_ext_save_json(IntType tlId)
 	{
+		extern void anim_layers_save_tl_json(IntType tlId);
+		anim_layers_save_tl_json(tlId);
+
 		if (g_tlExtDefault.contains(tlId) && TlExtHasNonDefault(g_tlExtDefault[tlId]))
 		{
 			json_save_object_start({ StringType("ext_props") });
@@ -4640,13 +10949,18 @@ namespace CppProject
 			obj_timeline* tlObj = ObjType(obj_timeline, tlId);
 			if (tlObj && migrateVolumeShadows)
 				tlObj->shadows = true;
-			if (tlObj && tlObj->type == e_tl_type_AUDIO)
+			if (tlObj && (tlObj->type == e_tl_type_AUDIO || tl_ext_is_volume_obj(tlId) ||
+				(g_tlExtDefault.contains(tlId) && (!g_tlExtDefault[tlId].custom_bend_bone_sid.isEmpty() || !g_tlExtDefault[tlId].custom_bend_bone_name.isEmpty()))))
 			{
 				withOne (obj_timeline, tlId, noone)
 					tl_update_value_types(ScopeAny(self));
 				tlObj->update_matrix = true;
+				if (global::_app)
+					global::_app->project_ik_part_array = null_;
 			}
 		}
+		extern void anim_layers_load_tl_json(IntType tlId, VarType tlMap);
+		anim_layers_load_tl_json(tlId, map);
 	}
 
 	// Apply procedural Animation Modifiers non-destructively at the end of tl_update_values
@@ -4660,7 +10974,7 @@ namespace CppProject
 
 		RealType tempo = (global::_app && global::_app->project_tempo > 0) ? (RealType)global::_app->project_tempo : 24.0;
 		RealType t = (RealType)global::_app->timeline_marker / tempo;
-		RealType seed = (RealType)(self->id % 997) * 1.37;
+		RealType seed = (RealType)(qHash(((StringType)save_id_get(self->id)).QStr()) % 997) * 1.37;
 
 		if (ext.mod_shake_enable)
 		{
@@ -4756,6 +11070,168 @@ namespace CppProject
 		VecType worldPos;
 	};
 
+	static void RenderOneMirrorView(
+		ScopeAny self,
+		BoolType highQuality,
+		IntType mirrorTl,
+		int depth,
+		bool& anyHqShadowsRendered,
+		const TlExtData& mext,
+		const VecType& camFrom,
+		const VecType& camTo,
+		const VecType& camUp,
+		const VecType& clipPlane,
+		IntType mw,
+		IntType mh,
+		RealType rScale,
+		VarType origShadows,
+		VarType origSsao,
+		VarType& targetSurf,
+		MatrixType& outVP)
+	{
+		global::cam_from = camFrom;
+		global::cam_to = camTo;
+		global::cam_up = camUp;
+		global::render_width = mw;
+		global::render_height = mh;
+		global::render_ratio = (RealType)mw / (RealType)max({ IntType(1), mh });
+		global::render_background = mext.mirror_sky;
+		global::render_shadows = (highQuality && mext.mirror_lighting && mext.mirror_shadows) ? origShadows : VarType(false);
+		global::render_ssao = (highQuality && mext.mirror_lighting && mext.mirror_ssao) ? origSsao : VarType(false);
+		global::render_pass = e_render_pass_COMBINED;
+
+		targetSurf = surface_require(targetSurf, mw, mh);
+		g_active_mirror_tl = mirrorTl;
+		g_mirror_render_depth = depth;
+		g_rendering_planar_mirror = true;
+		g_planar_mirror_clip_plane = clipPlane;
+
+		render_world_start();
+		outVP = global::view_proj_matrix;
+		render_world_done();
+
+		if (highQuality && mext.mirror_lighting)
+		{
+			VarType mSsao = null_;
+			VarType mShadows = null_;
+			VarType mFog = null_;
+			if (global::render_ssao > 0)
+			{
+				render_high_gbuffer(self);
+				mSsao = render_high_ssao(self);
+			}
+			if (global::render_shadows > 0)
+			{
+				anyHqShadowsRendered = true;
+				mShadows = render_high_shadows(self);
+			}
+			if (mext.mirror_fog && (sVar(background_fog_show) > 0 || sVar(project_render_height_fog) > 0))
+				mFog = render_high_fog(self);
+
+			VarType mFinal = render_high_scene(self, mSsao, mShadows);
+			render_high_scene_post(self, mFinal, mShadows, mFog);
+
+			surface_set_target((IntType)targetSurf);
+			{
+				draw_clear_alpha(c_black, 1.0);
+				render_set_projection_ortho(IntType(0), IntType(0), mw, mh, IntType(0));
+				gpu_set_blendmode_ext(bm_one, bm_zero);
+				draw_surface_exists(mFinal, IntType(0), IntType(0));
+				gpu_set_blendmode(bm_normal);
+			}
+			surface_reset_target();
+		}
+		else
+		{
+			surface_set_target((IntType)targetSurf);
+			{
+				draw_clear_alpha(c_black, 1.0);
+				if (mext.mirror_sky)
+					render_world_background(self);
+				render_world_start();
+				if (mext.mirror_sky)
+					render_world_sky(self);
+				render_world(self, mext.mirror_lighting ? e_render_mode_COLOR_FOG_LIGHTS : e_render_mode_COLOR_FOG);
+				render_world_done();
+			}
+			surface_reset_target();
+		}
+
+		if (mext.mirror_sky)
+		{
+			const BoolType allowMirrorFog = !highQuality || !mext.mirror_lighting || mext.mirror_fog;
+			RenderSkyClouds(self, targetSurf, highQuality, allowMirrorFog);
+		}
+
+		if (mext.mirror_blur > 0.005)
+		{
+			RealType blurRad = mext.mirror_blur * 14.0 * rScale;
+			global::render_surface[IntType(4)] = surface_require(global::render_surface.Value(IntType(4)), mw, mh);
+			VarType blurTmp = global::render_surface.Value(IntType(4));
+			surface_set_target((IntType)blurTmp);
+			{
+				draw_clear_alpha(c_black, 1.0);
+				render_set_projection_ortho(IntType(0), IntType(0), mw, mh, IntType(0));
+				gpu_set_texfilter(true);
+				gpu_set_texrepeat(false);
+				global::render_shader_obj = DsMap(global::shader_map).Value(ID_shader_blur);
+				withOne (Object, global::render_shader_obj, noone)
+				{
+					shader_set(sInt(shader));
+					shader_blur_set(global::render_blur_kernel, blurRad, IntType(1), IntType(0));
+				}
+				draw_surface_exists(targetSurf, IntType(0), IntType(0));
+				withOne (Object, global::render_shader_obj, noone)
+					shader_clear();
+				gpu_set_texfilter(false);
+				gpu_set_texrepeat(true);
+			}
+			surface_reset_target();
+			surface_set_target((IntType)targetSurf);
+			{
+				draw_clear_alpha(c_black, 1.0);
+				render_set_projection_ortho(IntType(0), IntType(0), mw, mh, IntType(0));
+				gpu_set_texfilter(true);
+				gpu_set_texrepeat(false);
+				global::render_shader_obj = DsMap(global::shader_map).Value(ID_shader_blur);
+				withOne (Object, global::render_shader_obj, noone)
+				{
+					shader_set(sInt(shader));
+					shader_blur_set(global::render_blur_kernel, blurRad, IntType(0), IntType(1));
+				}
+				draw_surface_exists(blurTmp, IntType(0), IntType(0));
+				withOne (Object, global::render_shader_obj, noone)
+					shader_clear();
+				gpu_set_texfilter(false);
+				gpu_set_texrepeat(true);
+			}
+			surface_reset_target();
+		}
+	}
+
+	static void ComputeCubeFacePlane(const VecType& center, const VecType& eAxis, const VecType& eOrthoA, const VecType& eOrthoB, const VecType& camFrom, VecType& outPos, VecType& outNorm, bool& outOk)
+	{
+		VecType rawN = vec3_cross(eOrthoA, eOrthoB);
+		RealType nLen2 = vec3_dot(rawN, rawN);
+		if (nLen2 < 1e-8)
+		{
+			outOk = false;
+			return;
+		}
+		VecType N = vec3_normalize(rawN);
+		VecType offset = eAxis;
+		if (vec3_dot(offset, N) < 0.0)
+			N = vec3_mul(N, -1.0);
+		if (vec3_dot(vec3_sub(camFrom, center), N) < 0.0)
+		{
+			N = vec3_mul(N, -1.0);
+			offset = vec3_mul(offset, -1.0);
+		}
+		outPos = vec3_add(center, offset);
+		outNorm = N;
+		outOk = true;
+	}
+
 	static void render_single_mirror_bounce(
 		ScopeAny self,
 		BoolType highQuality,
@@ -4779,21 +11255,199 @@ namespace CppProject
 			return;
 
 		const TlExtData mext = g_tlExtMap[mirrorTl];
+		const IntType tlType = (IntType)idVar(mirrorTl, type);
 		MatrixType mmat = idMat(mirrorTl, matrix_render);
-		VecType mpos = point3D_mul_matrix(point3D(0, 0, 0), mmat);
-		VecType localN = (mext.mirror_axis == 0) ? vec3(1.0, 0.0, 0.0) : ((mext.mirror_axis == 2) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0));
-		VecType p1 = point3D_mul_matrix(localN, mmat);
-		VecType N = vec3_normalize(vec3_sub(p1, mpos));
+		VecType center = point3D_mul_matrix(point3D(0, 0, 0), mmat);
+
+		static const RealType resScales[4] = { 0.25, 0.50, 0.75, 1.00 };
+		RealType depthScale = (depth == 0) ? 1.0 : ((depth == 1) ? 0.75 : 0.50);
+		IntType resIdx = std::clamp((int)mext.mirror_resolution, 0, 3);
+		RealType rScale = resScales[resIdx] * depthScale;
+
+		// 1. Sphere: true 360° 3x2 cubemap reflection rendered from sphere center at 90° FOV
+		if (tlType == e_tl_type_SPHERE)
+		{
+			if (bouncesUsed >= maxBudget)
+				return;
+			bouncesUsed++;
+
+			RealType savedFov = global::cam_fov;
+			global::cam_fov = 90.0;
+			IntType faceMax = std::min(IntType(512), maxsurf / IntType(3));
+			IntType faceSize = (IntType)clamp(round(std::min((RealType)origW, (RealType)origH) * 0.5 * rScale), IntType(64), faceMax);
+
+			static const VecType faceLooks[6] = {
+				vec3( 1.0,  0.0,  0.0), vec3(-1.0,  0.0,  0.0), vec3( 0.0,  1.0,  0.0),
+				vec3( 0.0, -1.0,  0.0), vec3( 0.0,  0.0,  1.0), vec3( 0.0,  0.0, -1.0)
+			};
+			static const VecType faceUps[6] = {
+				vec3(0.0,  0.0, 1.0), vec3(0.0,  0.0, 1.0), vec3(0.0,  0.0, 1.0),
+				vec3(0.0,  0.0, 1.0), vec3(0.0, -1.0, 0.0), vec3(0.0,  1.0, 0.0)
+			};
+			static const int tileCol[6] = { 0, 1, 2, 0, 1, 2 };
+			static const int tileRow[6] = { 0, 0, 0, 1, 1, 1 };
+
+			for (int fi = 0; fi < 6; fi++)
+			{
+				MatrixType dummyVP;
+				VecType lookTo = vec3_add(center, faceLooks[fi]);
+				RenderOneMirrorView(
+					self, highQuality, mirrorTl, depth, anyHqShadowsRendered, mext,
+					center, lookTo, faceUps[fi], vec4(0.0, 0.0, 0.0, 0.0),
+					faceSize, faceSize, rScale, origShadows, origSsao,
+					g_mirror_atlas_faces[depth][fi], dummyVP);
+			}
+			global::cam_fov = savedFov;
+
+			IntType atlasW = faceSize * 3;
+			IntType atlasH = faceSize * 2;
+			VarType& msurf = g_mirror_depth_surfs[depth][mirrorTl];
+			msurf = surface_require(msurf, atlasW, atlasH);
+			surface_set_target((IntType)msurf);
+			{
+				draw_clear_alpha(c_black, 1.0);
+				render_set_projection_ortho(IntType(0), IntType(0), atlasW, atlasH, IntType(0));
+				gpu_set_texfilter(false);
+				gpu_set_blendmode_ext(bm_one, bm_zero);
+				for (int fi = 0; fi < 6; fi++)
+					draw_surface_exists(g_mirror_atlas_faces[depth][fi], tileCol[fi] * faceSize, tileRow[fi] * faceSize);
+				gpu_set_blendmode(bm_normal);
+			}
+			surface_reset_target();
+
+			MirrorRenderMeta meta;
+			meta.mode = 2;
+			meta.faceMask = vec4(center.Real(X_), center.Real(Y_), center.Real(Z_), 1.0);
+			g_mirror_depth_meta[depth][mirrorTl] = meta;
+			g_mirror_depth_vps[depth][mirrorTl] = Matrix::Identity();
+			return;
+		}
+
+		// 2. Cube (All 6 Faces mode): render up to 3 camera-facing orthogonal planes into a 3x1 atlas
+		if (tlType == e_tl_type_CUBE && mext.mirror_cube_mode == 0)
+		{
+			VecType eX = vec3_sub(point3D_mul_matrix(point3D(8.0, 0.0, 0.0), mmat), center);
+			VecType eY = vec3_sub(point3D_mul_matrix(point3D(0.0, 8.0, 0.0), mmat), center);
+			VecType eZ = vec3_sub(point3D_mul_matrix(point3D(0.0, 0.0, 8.0), mmat), center);
+
+			VecType fPos[3], fNorm[3];
+			bool ok[3] = { false, false, false };
+			ComputeCubeFacePlane(center, eX, eY, eZ, camFrom, fPos[0], fNorm[0], ok[0]);
+			ComputeCubeFacePlane(center, eY, eZ, eX, camFrom, fPos[1], fNorm[1], ok[1]);
+			ComputeCubeFacePlane(center, eZ, eX, eY, camFrom, fPos[2], fNorm[2], ok[2]);
+
+			bool vis[3] = { false, false, false };
+			bool anyVis = false;
+			for (int i = 0; i < 3; i++)
+			{
+				if (ok[i] && vec3_dot(vec3_sub(camFrom, fPos[i]), fNorm[i]) > 0.05)
+				{
+					vis[i] = true;
+					anyVis = true;
+				}
+			}
+			if (!anyVis || bouncesUsed >= maxBudget)
+				return;
+			bouncesUsed++;
+
+			IntType tw = (IntType)clamp(round((RealType)origW * rScale * 0.75), IntType(64), maxsurf / IntType(3));
+			IntType th = (IntType)clamp(round((RealType)origH * rScale * 0.75), IntType(64), maxsurf);
+
+			MatrixType vps[3];
+			for (int i = 0; i < 3; i++)
+			{
+				if (!vis[i])
+					continue;
+				VecType N = fNorm[i];
+				VecType P = fPos[i];
+				auto reflPt = [&](VecType pt) -> VecType {
+					RealType d = vec3_dot(vec3_sub(pt, P), N);
+					return vec3_sub(pt, vec3_mul(N, 2.0 * d));
+				};
+				auto reflDir = [&](VecType dir) -> VecType {
+					RealType d = vec3_dot(dir, N);
+					return vec3_sub(dir, vec3_mul(N, 2.0 * d));
+				};
+				VecType clipPl = vec4(N.Real(X_), N.Real(Y_), N.Real(Z_), -vec3_dot(P, N));
+				RenderOneMirrorView(
+					self, highQuality, mirrorTl, depth, anyHqShadowsRendered, mext,
+					reflPt(camFrom), reflPt(camTo), reflDir(camUp), clipPl,
+					tw, th, rScale, origShadows, origSsao,
+					g_mirror_atlas_faces[depth][i], vps[i]);
+			}
+
+			IntType atlasW = tw * 3;
+			VarType& msurf = g_mirror_depth_surfs[depth][mirrorTl];
+			msurf = surface_require(msurf, atlasW, th);
+			surface_set_target((IntType)msurf);
+			{
+				draw_clear_alpha(c_black, 1.0);
+				render_set_projection_ortho(IntType(0), IntType(0), atlasW, th, IntType(0));
+				gpu_set_texfilter(false);
+				gpu_set_blendmode_ext(bm_one, bm_zero);
+				for (int i = 0; i < 3; i++)
+				{
+					if (vis[i])
+						draw_surface_exists(g_mirror_atlas_faces[depth][i], i * tw, 0);
+				}
+				gpu_set_blendmode(bm_normal);
+			}
+			surface_reset_target();
+
+			MirrorRenderMeta meta;
+			meta.mode = 3;
+			meta.vp1 = vps[1];
+			meta.vp2 = vps[2];
+			meta.axis0 = vec4(fNorm[0].Real(X_), fNorm[0].Real(Y_), fNorm[0].Real(Z_), vis[0] ? 1.0 : 0.0);
+			meta.axis1 = vec4(fNorm[1].Real(X_), fNorm[1].Real(Y_), fNorm[1].Real(Z_), vis[1] ? 1.0 : 0.0);
+			meta.axis2 = vec4(fNorm[2].Real(X_), fNorm[2].Real(Y_), fNorm[2].Real(Z_), vis[2] ? 1.0 : 0.0);
+			g_mirror_depth_meta[depth][mirrorTl] = meta;
+			g_mirror_depth_vps[depth][mirrorTl] = vps[0];
+			return;
+		}
+
+		// 3. Standard Planar / Cube Single-Face mode
+		VecType mpos = center;
+		VecType N;
+		MirrorRenderMeta meta;
+		meta.mode = 1;
+		if (tlType == e_tl_type_CUBE)
+		{
+			VecType eX = vec3_sub(point3D_mul_matrix(point3D(8.0, 0.0, 0.0), mmat), center);
+			VecType eY = vec3_sub(point3D_mul_matrix(point3D(0.0, 8.0, 0.0), mmat), center);
+			VecType eZ = vec3_sub(point3D_mul_matrix(point3D(0.0, 0.0, 8.0), mmat), center);
+			bool ok = false;
+			if (mext.mirror_axis == 0)
+				ComputeCubeFacePlane(center, eX, eY, eZ, camFrom, mpos, N, ok);
+			else if (mext.mirror_axis == 2)
+				ComputeCubeFacePlane(center, eZ, eX, eY, camFrom, mpos, N, ok);
+			else
+				ComputeCubeFacePlane(center, eY, eZ, eX, camFrom, mpos, N, ok);
+			if (!ok)
+			{
+				VecType localN = (mext.mirror_axis == 0) ? vec3(1.0, 0.0, 0.0) : ((mext.mirror_axis == 2) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0));
+				N = vec3_normalize(vec3_sub(point3D_mul_matrix(localN, mmat), center));
+			}
+		}
+		else
+		{
+			VecType localN = (mext.mirror_axis == 0) ? vec3(1.0, 0.0, 0.0) : ((mext.mirror_axis == 2) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0));
+			VecType p1 = point3D_mul_matrix(localN, mmat);
+			N = vec3_normalize(vec3_sub(p1, mpos));
+		}
 
 		VecType camToPlane = vec3_sub(camFrom, mpos);
 		RealType distToPlane = vec3_dot(camToPlane, N);
-		if (distToPlane < 0.0)
+		if (tlType != e_tl_type_CUBE && distToPlane < 0.0)
 		{
 			N = vec3_mul(N, -1.0);
 			distToPlane = -distToPlane;
 		}
 		if (distToPlane < 0.05)
 			return;
+
+		if (tlType == e_tl_type_CUBE)
+			meta.faceMask = vec4(N.Real(X_), N.Real(Y_), N.Real(Z_), 1.0);
 
 		auto reflectPoint = [&](VecType pt) -> VecType {
 			RealType d = vec3_dot(vec3_sub(pt, mpos), N);
@@ -4811,6 +11465,7 @@ namespace CppProject
 		if (depth + 1 < maxBounces && bouncesUsed < maxBudget)
 		{
 			g_mirror_depth_vps[depth + 1].clear();
+			g_mirror_depth_meta[depth + 1].clear();
 			QVector<MirrorCandidate> subMirrors;
 			for (const MirrorCandidate& cand : activeMirrors)
 			{
@@ -4838,136 +11493,17 @@ namespace CppProject
 			return;
 		bouncesUsed++;
 
-		static const RealType resScales[4] = { 0.25, 0.50, 0.75, 1.00 };
-		RealType depthScale = (depth == 0) ? 1.0 : ((depth == 1) ? 0.75 : 0.50);
-		IntType resIdx = std::clamp((int)mext.mirror_resolution, 0, 3);
-		RealType rScale = resScales[resIdx] * depthScale;
 		IntType mw = (IntType)clamp(round((RealType)origW * rScale), IntType(64), maxsurf);
 		IntType mh = (IntType)clamp(round((RealType)origH * rScale), IntType(64), maxsurf);
-
-		global::cam_from = refFrom;
-		global::cam_to = refTo;
-		global::cam_up = refUp;
-		global::render_width = mw;
-		global::render_height = mh;
-		global::render_ratio = (RealType)mw / (RealType)max({ IntType(1), mh });
-		global::render_background = mext.mirror_sky;
-		global::render_shadows = (highQuality && mext.mirror_lighting && mext.mirror_shadows) ? origShadows : VarType(false);
-		global::render_ssao = (highQuality && mext.mirror_lighting && mext.mirror_ssao) ? origSsao : VarType(false);
-		global::render_pass = e_render_pass_COMBINED;
-
+		VecType clipPl = vec4(N.Real(X_), N.Real(Y_), N.Real(Z_), -vec3_dot(mpos, N));
 		VarType& msurf = g_mirror_depth_surfs[depth][mirrorTl];
-		msurf = surface_require(msurf, mw, mh);
-		g_active_mirror_tl = mirrorTl;
-		g_mirror_render_depth = depth;
-		g_rendering_planar_mirror = true;
-		g_planar_mirror_clip_plane = vec4(N.Real(X_), N.Real(Y_), N.Real(Z_), -vec3_dot(mpos, N));
-
-		// Compute reflected view-projection matrix for shader sampling
-		render_world_start();
-		g_mirror_depth_vps[depth][mirrorTl] = global::view_proj_matrix;
-		render_world_done();
-
-		if (highQuality && mext.mirror_lighting)
-		{
-			// Full High-Quality Mirror Pass: Shadows, Sun/Point/Spot/HDR Lighting, SSAO, Fog, Glint
-			VarType mSsao = null_;
-			VarType mShadows = null_;
-			VarType mFog = null_;
-			if (global::render_ssao > 0)
-			{
-				render_high_gbuffer(self);
-				mSsao = render_high_ssao(self);
-			}
-			if (global::render_shadows > 0)
-			{
-				anyHqShadowsRendered = true;
-				mShadows = render_high_shadows(self);
-			}
-			if (mext.mirror_fog && (sVar(background_fog_show) > 0 || sVar(project_render_height_fog) > 0))
-				mFog = render_high_fog(self);
-
-			VarType mFinal = render_high_scene(self, mSsao, mShadows);
-			render_high_scene_post(self, mFinal, mShadows, mFog);
-
-			surface_set_target((IntType)msurf);
-			{
-				draw_clear_alpha(c_black, 1.0);
-				render_set_projection_ortho(IntType(0), IntType(0), mw, mh, IntType(0));
-				gpu_set_blendmode_ext(bm_one, bm_zero);
-				draw_surface_exists(mFinal, IntType(0), IntType(0));
-				gpu_set_blendmode(bm_normal);
-			}
-			surface_reset_target();
-		}
-		else
-		{
-			// Fast Viewport / Unlit Mirror Pass
-			surface_set_target((IntType)msurf);
-			{
-				draw_clear_alpha(c_black, 1.0);
-				if (mext.mirror_sky)
-					render_world_background(self);
-				render_world_start();
-				if (mext.mirror_sky)
-					render_world_sky(self);
-				render_world(self, mext.mirror_lighting ? e_render_mode_COLOR_FOG_LIGHTS : e_render_mode_COLOR_FOG);
-				render_world_done();
-			}
-			surface_reset_target();
-		}
-
-		if (mext.mirror_sky)
-		{
-			const BoolType allowMirrorFog = !highQuality || !mext.mirror_lighting || mext.mirror_fog;
-			RenderSkyClouds(self, msurf, highQuality, allowMirrorFog);
-		}
-
-		// Optional 2-Pass Gaussian Reflection Blur / Frosting
-		if (mext.mirror_blur > 0.005)
-		{
-			RealType blurRad = mext.mirror_blur * 14.0 * rScale;
-			global::render_surface[IntType(4)] = surface_require(global::render_surface.Value(IntType(4)), mw, mh);
-			VarType blurTmp = global::render_surface.Value(IntType(4));
-			surface_set_target((IntType)blurTmp);
-			{
-				draw_clear_alpha(c_black, 1.0);
-				render_set_projection_ortho(IntType(0), IntType(0), mw, mh, IntType(0));
-				gpu_set_texfilter(true);
-				gpu_set_texrepeat(false);
-				global::render_shader_obj = DsMap(global::shader_map).Value(ID_shader_blur);
-				withOne (Object, global::render_shader_obj, noone)
-				{
-					shader_set(sInt(shader));
-					shader_blur_set(global::render_blur_kernel, blurRad, IntType(1), IntType(0));
-				}
-				draw_surface_exists(msurf, IntType(0), IntType(0));
-				withOne (Object, global::render_shader_obj, noone)
-					shader_clear();
-				gpu_set_texfilter(false);
-				gpu_set_texrepeat(true);
-			}
-			surface_reset_target();
-			surface_set_target((IntType)msurf);
-			{
-				draw_clear_alpha(c_black, 1.0);
-				render_set_projection_ortho(IntType(0), IntType(0), mw, mh, IntType(0));
-				gpu_set_texfilter(true);
-				gpu_set_texrepeat(false);
-				global::render_shader_obj = DsMap(global::shader_map).Value(ID_shader_blur);
-				withOne (Object, global::render_shader_obj, noone)
-				{
-					shader_set(sInt(shader));
-					shader_blur_set(global::render_blur_kernel, blurRad, IntType(0), IntType(1));
-				}
-				draw_surface_exists(blurTmp, IntType(0), IntType(0));
-				withOne (Object, global::render_shader_obj, noone)
-					shader_clear();
-				gpu_set_texfilter(false);
-				gpu_set_texrepeat(true);
-			}
-			surface_reset_target();
-		}
+		MatrixType outVP;
+		RenderOneMirrorView(
+			self, highQuality, mirrorTl, depth, anyHqShadowsRendered, mext,
+			refFrom, refTo, refUp, clipPl,
+			mw, mh, rScale, origShadows, origSsao, msurf, outVP);
+		g_mirror_depth_vps[depth][mirrorTl] = outVP;
+		g_mirror_depth_meta[depth][mirrorTl] = meta;
 	}
 
 	void render_planar_mirrors(ScopeAny self, BoolType highQuality)
@@ -5004,6 +11540,13 @@ namespace CppProject
 				}
 				g_mirror_depth_surfs[d].clear();
 				g_mirror_depth_vps[d].clear();
+				g_mirror_depth_meta[d].clear();
+				for (int f = 0; f < 6; f++)
+				{
+					if (g_mirror_atlas_faces[d][f] != VarType() && surface_exists((IntType)g_mirror_atlas_faces[d][f]))
+						surface_free((IntType)g_mirror_atlas_faces[d][f]);
+					g_mirror_atlas_faces[d][f] = null_;
+				}
 				continue;
 			}
 			QList<IntType> staleKeys;
@@ -5021,6 +11564,7 @@ namespace CppProject
 					surface_free((IntType)g_mirror_depth_surfs[d][sk]);
 				g_mirror_depth_surfs[d].remove(sk);
 				g_mirror_depth_vps[d].remove(sk);
+				g_mirror_depth_meta[d].remove(sk);
 			}
 		}
 
@@ -5038,6 +11582,7 @@ namespace CppProject
 		g_planar_mirror_orig_cam_from = point3D_copy(origFrom);
 		VecType origTo = point3D_copy(global::cam_to);
 		VecType origUp = vec3(global::cam_up.Real(X_), global::cam_up.Real(Y_), global::cam_up.Real(Z_));
+		RealType origFov = global::cam_fov;
 		MatrixType origView = global::view_matrix;
 		MatrixType origProj = global::proj_matrix;
 		MatrixType origViewProj = global::view_proj_matrix;
@@ -5052,6 +11597,7 @@ namespace CppProject
 		IntType maxsurf = surface_get_max_size();
 
 		g_mirror_depth_vps[0].clear();
+		g_mirror_depth_meta[0].clear();
 		int maxBudget = highQuality ? 64 : 32;
 		int bouncesUsed = 0;
 		bool anyHqShadowsRendered = false;
@@ -5069,6 +11615,7 @@ namespace CppProject
 		g_mirror_render_depth = 0;
 		g_planar_mirror_orig_cam_from = point3D(0.0, 0.0, 0.0);
 		g_planar_mirror_clip_plane = vec4(0.0, 0.0, 0.0, 0.0);
+		global::cam_fov = origFov;
 		global::render_width = origW;
 		global::render_height = origH;
 		global::render_ratio = origRatio;
@@ -5132,9 +11679,14 @@ namespace CppProject
 					if (kfId != null_ && instance_exists(kfId))
 					{
 						g_kfExtMap.remove(kfId);
-						// Deselect first so the timeline's keyframe_select never points at a destroyed keyframe
+						// Deselect first without dropping the parent timeline's selection
 						if (ObjType(obj_keyframe, kfId)->selected > 0)
+						{
+							BoolType wasTlSelected = (tlObj->selected > 0);
 							tl_keyframe_deselect(kfId);
+							if (wasTlSelected && !(tlObj->selected > 0))
+								tl_select(ScopeAny(tlObj->id));
+						}
 						withOne (obj_keyframe, kfId, self->id)
 							instance_destroy(ScopeAny(self));
 						tlObj->update_matrix = true;
@@ -5165,11 +11717,13 @@ namespace CppProject
 			withOne (obj_timeline, tlId, self->id)
 			{
 				tl_update_values(ScopeAny(self));
+				if (rec.actionTag == 2916)
+					tl_update_value_types(ScopeAny(self));
 				self->update_matrix = true;
 			}
 		}
 
-		BoolType audioTabsDirty = false;
+		BoolType tabsDirty = (rec.actionTag == 2916 && !rec.entries.isEmpty());
 		for (const ExtTlDefSnapshot& dsnap : rec.tlDefaults)
 		{
 			IntType tlId = (IntType)save_id_find(dsnap.tlSaveId);
@@ -5196,24 +11750,33 @@ namespace CppProject
 			}
 			withOne (obj_timeline, tlId, self->id)
 			{
-				if (tlObj->type == e_tl_type_AUDIO)
+				if (tlObj->type == e_tl_type_AUDIO || rec.actionTag == 3071)
 				{
+					if (rec.actionTag == 3071)
+					{
+						ext_rig_clear_bone_ik(tlId);
+						if (global::_app)
+							global::_app->project_ik_part_array = null_;
+					}
 					tl_update_value_types(ScopeAny(self));
-					audioTabsDirty = true;
+					tabsDirty = true;
 				}
 				tl_update_values(ScopeAny(self));
 				self->update_matrix = true;
 			}
 		}
 
+		if (rec.hasBgVolChange)
+			g_bg_sky_clouds_vol = isUndo ? rec.oldBgVol : rec.newBgVol;
+
 		tl_update_matrix(self);
 		withOne (app, global::_app->id, self->id)
 		{
 			app_update_tl_edit(ScopeAny(self));
-			if (audioTabsDirty)
+			if (tabsDirty)
 				app_update_tl_edit_tabs(ScopeAny(self));
 		}
-		if (rec.actionTag >= 2998 && rec.actionTag <= 3014)
+		if (rec.hasBgVolChange || (rec.actionTag >= 2998 && rec.actionTag <= 3014) || (rec.actionTag >= 3031 && rec.actionTag <= 3052) || (rec.actionTag >= 3059 && rec.actionTag <= 3062) || rec.actionTag == 3068)
 		{
 			extern void render_invalidate_shadow_cache();
 			render_invalidate_shadow_cache();
@@ -5224,6 +11787,9 @@ namespace CppProject
 	template<typename Mutator>
 	static void EditSelectedFrameExt(ScopeAny self, Mutator&& mutate, IntType actionTag = 0, BoolType combine = false)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked())
+			return;
 		withOne (app, global::_app->id, self->id)
 		{
 			action_tl_play_break(ScopeAny(self));
@@ -5313,6 +11879,8 @@ namespace CppProject
 			}
 
 			tl_update_values(ScopeAny(self));
+			if (actionTag == 2916)
+				tl_update_value_types(ScopeAny(self));
 			self->update_matrix = true;
 		}
 
@@ -5362,12 +11930,16 @@ namespace CppProject
 		}
 
 		tl_update_matrix(self);
-		if (createdAny)
+		if (createdAny || actionTag == 2916)
 		{
 			withOne (app, global::_app->id, self->id)
+			{
 				app_update_tl_edit(ScopeAny(self));
+				if (actionTag == 2916)
+					app_update_tl_edit_tabs(ScopeAny(self));
+			}
 		}
-		if (actionTag >= 2998 && actionTag <= 3014)
+		if ((actionTag >= 2998 && actionTag <= 3014) || (actionTag >= 3031 && actionTag <= 3052) || (actionTag >= 3059 && actionTag <= 3062) || actionTag == 3068)
 		{
 			extern void render_invalidate_shadow_cache();
 			render_invalidate_shadow_cache();
@@ -5381,6 +11953,9 @@ namespace CppProject
 	template<typename Mutator>
 	static void EditSelectedAudioTlExt(ScopeAny self, Mutator&& mutate, IntType actionTag = 0, BoolType combine = false, BoolType updateModeTabs = false)
 	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked())
+			return;
 		ExtHistoryRecord rec;
 		rec.actionTag = actionTag;
 
@@ -5575,6 +12150,13 @@ namespace CppProject
 		EditSelectedFrameExt(self, [res](TlExtData& ed) { ed.mirror_resolution = res; }, 2950, false);
 	}
 
+	// ID 3066: Cube Mirror reflection mode (0=All 6 Faces, 1=Single Face)
+	void action_tl_ext_mirror_cube_mode(ScopeAny self, VarType val)
+	{
+		IntType mode = std::clamp((int)(IntType)val, 0, 1);
+		EditSelectedFrameExt(self, [mode](TlExtData& ed) { ed.mirror_cube_mode = mode; }, 3066, false);
+	}
+
 	// ID 2951: Planar Mirror lighting toggle
 	void action_tl_ext_mirror_lighting(ScopeAny self, VarType enable)
 	{
@@ -5608,6 +12190,420 @@ namespace CppProject
 	{
 		BoolType en = (enable > 0);
 		EditSelectedFrameExt(self, [en](TlExtData& ed) { ed.mirror_sky = en; }, 2955, false);
+	}
+
+	// ID 3059..3064: Per-timeline PBR height/normal/3D detail overrides
+	void action_tl_ext_pbr_override_enable(ScopeAny self, VarType enable)
+	{
+		BoolType en = (enable > 0);
+		EditSelectedFrameExt(self, [en](TlExtData& ed) { ed.pbr_override_enable = en; }, 3059, false);
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+	}
+
+	void action_tl_ext_pbr_disp_mode(ScopeAny self, VarType val)
+	{
+		IntType dm = (IntType)std::clamp((int)std::llround((double)val), -1, 3);
+		EditSelectedFrameExt(self, [dm](TlExtData& ed) {
+			ed.pbr_override_enable = true;
+			ed.pbr_disp_mode = dm;
+		}, 3060, false);
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+	}
+
+	void action_tl_ext_pbr_pom_depth(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		extern RealType g_project_render_pbr_pom_depth;
+		EditSelectedFrameExt(self, [val, addMul](TlExtData& ed) {
+			ed.pbr_override_enable = true;
+			RealType base = (ed.pbr_pom_depth >= 0.0) ? ed.pbr_pom_depth : g_project_render_pbr_pom_depth;
+			ed.pbr_pom_depth = std::clamp((double)(base * addMul + val / 100.0), 0.0, 0.25);
+		}, 3061, true);
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+	}
+
+	void action_tl_ext_pbr_disp_res(ScopeAny self, VarType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		extern IntType g_project_render_pbr_disp_res;
+		EditSelectedFrameExt(self, [val, addMul](TlExtData& ed) {
+			ed.pbr_override_enable = true;
+			RealType base = (ed.pbr_disp_res > 0) ? (RealType)ed.pbr_disp_res : (RealType)g_project_render_pbr_disp_res;
+			ed.pbr_disp_res = (IntType)std::clamp((int)std::llround((double)base * (double)addMul + (double)val), 8, 512);
+		}, 3062, true);
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+	}
+
+	void action_tl_ext_pbr_pom_samples(ScopeAny self, VarType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		extern IntType g_project_render_pbr_pom_samples;
+		EditSelectedFrameExt(self, [val, addMul](TlExtData& ed) {
+			ed.pbr_override_enable = true;
+			RealType base = (ed.pbr_pom_samples > 0) ? (RealType)ed.pbr_pom_samples : (RealType)g_project_render_pbr_pom_samples;
+			ed.pbr_pom_samples = (IntType)std::clamp((int)std::llround((double)base * (double)addMul + (double)val), 4, 32);
+		}, 3063, true);
+	}
+
+	void action_tl_ext_pbr_normal_strength(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		extern RealType g_project_render_pbr_normal_strength;
+		EditSelectedFrameExt(self, [val, addMul](TlExtData& ed) {
+			ed.pbr_override_enable = true;
+			RealType base = (ed.pbr_normal_strength >= 0.0) ? ed.pbr_normal_strength : g_project_render_pbr_normal_strength;
+			ed.pbr_normal_strength = std::clamp((double)(base * addMul + val / 100.0), 0.0, 2.0);
+		}, 3064, true);
+	}
+
+	// ID 3068: Per-timeline PBR displacement / POM face bitmask (Top, Bottom, Front, Back, Right, Left)
+	void action_tl_ext_pbr_face_mask(ScopeAny self, VarType bit, VarType enable)
+	{
+		int b = std::clamp((int)std::llround((double)bit), 0, 5);
+		bool en = (enable > 0);
+		EditSelectedFrameExt(self, [b, en](TlExtData& ed) {
+			ed.pbr_override_enable = true;
+			if (en)
+				ed.pbr_face_mask |= (1 << b);
+			else
+				ed.pbr_face_mask &= ~(1 << b);
+		}, 3068, false);
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+	}
+
+	// ID 3067: Custom model bone IK chain length (1..8, default 2)
+	void action_tl_ext_ik_chain_length(ScopeAny self, VarType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSelectedFrameExt(self, [val, addMul](TlExtData& ed) {
+			ed.ik_chain_length = (IntType)std::clamp((int)std::llround((double)ed.ik_chain_length * (double)addMul + (double)val), 1, 8);
+		}, 3067, true);
+	}
+
+	IntType tl_ext_get_ik_chain_length(IntType tlId)
+	{
+		if (HasTlExt(tlId))
+			return (IntType)std::clamp((int)GetTlExt(tlId).ik_chain_length, 1, 8);
+		return IntType(2);
+	}
+
+	static BoolType IsStrictDescendantInSameModel(IntType ancestorTl, IntType candidateTl)
+	{
+		if (ancestorTl <= 0 || candidateTl <= 0 || ancestorTl == candidateTl)
+			return false;
+		if (!instance_exists(ancestorTl) || !instance_exists(candidateTl))
+			return false;
+		obj_timeline* ancObj = ObjType(obj_timeline, ancestorTl);
+		obj_timeline* candObj = ObjType(obj_timeline, candidateTl);
+		if (!ancObj || !candObj || candObj->type != e_tl_type_BODYPART)
+			return false;
+		if (ancObj->part_of != null_ && candObj->part_of != ancObj->part_of)
+			return false;
+		IntType cur = candidateTl;
+		for (int guard = 0; guard < 64 && cur > 0 && instance_exists(cur); guard++)
+		{
+			VarType pVar = ObjType(obj_timeline, cur)->parent;
+			if (pVar == null_ || !instance_exists(pVar))
+				return false;
+			IntType pTl = (IntType)pVar;
+			if (pTl == ancestorTl)
+				return true;
+			cur = pTl;
+		}
+		return false;
+	}
+
+	static IntType FindDescendantBoneByName(IntType parentTl, VarType partOf, const QString& partName, int depth = 0)
+	{
+		if (depth > 32 || parentTl <= 0 || !instance_exists(parentTl))
+			return null_;
+		obj_timeline* pObj = ObjType(obj_timeline, parentTl);
+		if (!pObj || !ds_list_valid(pObj->tree_list))
+			return null_;
+		for (IntType i = 0; i < ds_list_size(pObj->tree_list); i++)
+		{
+			IntType childTl = (IntType)DsList(pObj->tree_list).Value(i);
+			if (childTl <= 0 || !instance_exists(childTl))
+				continue;
+			obj_timeline* cObj = ObjType(obj_timeline, childTl);
+			if (cObj && cObj->type == e_tl_type_BODYPART && (partOf == null_ || cObj->part_of == partOf))
+			{
+				if (cObj->model_part_name.Str().QStr() == partName)
+					return childTl;
+			}
+			IntType nested = FindDescendantBoneByName(childTl, partOf, partName, depth + 1);
+			if (nested != null_)
+				return nested;
+		}
+		return null_;
+	}
+
+	static BoolType HasDescendantBodypart(IntType parentTl, VarType partOf, int depth = 0)
+	{
+		if (depth > 32 || parentTl <= 0 || !instance_exists(parentTl))
+			return false;
+		obj_timeline* pObj = ObjType(obj_timeline, parentTl);
+		if (!pObj || !ds_list_valid(pObj->tree_list))
+			return false;
+		for (IntType i = 0; i < ds_list_size(pObj->tree_list); i++)
+		{
+			IntType childTl = (IntType)DsList(pObj->tree_list).Value(i);
+			if (childTl <= 0 || !instance_exists(childTl))
+				continue;
+			obj_timeline* cObj = ObjType(obj_timeline, childTl);
+			if (cObj && cObj->type == e_tl_type_BODYPART && (partOf == null_ || cObj->part_of == partOf))
+				return true;
+			if (HasDescendantBodypart(childTl, partOf, depth + 1))
+				return true;
+		}
+		return false;
+	}
+
+	BoolType tl_ext_supports_custom_bend_selector(IntType tlId)
+	{
+		if (tlId <= 0 || !instance_exists(tlId))
+			return false;
+		obj_timeline* tlObj = ObjType(obj_timeline, tlId);
+		if (!tlObj || tlObj->type != e_tl_type_BODYPART)
+			return false;
+		// Native Mine-imator bendable bodyparts already have built-in bending
+		if (tlObj->model_part != null_ && instance_exists(tlObj->model_part) && idInt(tlObj->model_part, bend_part) != null_)
+			return false;
+		if (!ext_rig_is_bone_tl(tlId) && tlObj->part_of == null_)
+			return false;
+		return HasDescendantBodypart(tlId, tlObj->part_of);
+	}
+
+	IntType tl_ext_get_custom_bend_bone(IntType parentTl)
+	{
+		if (parentTl <= 0 || !instance_exists(parentTl))
+			return null_;
+		const TlExtData* ext = nullptr;
+		if (g_tlExtDefault.contains(parentTl))
+			ext = &g_tlExtDefault[parentTl];
+		else if (g_tlExtMap.contains(parentTl))
+			ext = &g_tlExtMap[parentTl];
+		if (!ext || (ext->custom_bend_bone_sid.isEmpty() && ext->custom_bend_bone_name.isEmpty()))
+			return null_;
+
+		obj_timeline* parentObj = ObjType(obj_timeline, parentTl);
+		if (!parentObj || parentObj->type != e_tl_type_BODYPART)
+			return null_;
+		if (parentObj->model_part != null_ && instance_exists(parentObj->model_part) && idInt(parentObj->model_part, bend_part) != null_)
+			return null_;
+
+		if (!ext->custom_bend_bone_sid.isEmpty())
+		{
+			VarType found = save_id_find(StringType(ext->custom_bend_bone_sid));
+			if (found != null_ && instance_exists(found) && IsStrictDescendantInSameModel(parentTl, (IntType)found))
+				return (IntType)found;
+		}
+		if (!ext->custom_bend_bone_name.isEmpty())
+		{
+			IntType byName = FindDescendantBoneByName(parentTl, parentObj->part_of, ext->custom_bend_bone_name);
+			if (byName != null_ && IsStrictDescendantInSameModel(parentTl, byName))
+				return byName;
+		}
+		return null_;
+	}
+
+	BoolType tl_ext_has_custom_bend_bone(IntType parentTl)
+	{
+		if (tl_ext_get_custom_bend_bone(parentTl) != null_)
+			return true;
+		// During project load before child tree_list is fully linked, preserve e_value_type_TRANSFORM_BEND
+		if (parentTl > 0 && instance_exists(parentTl))
+		{
+			obj_timeline* tlObj = ObjType(obj_timeline, parentTl);
+			if (tlObj && tlObj->type == e_tl_type_BODYPART &&
+				(tlObj->model_part == null_ || !instance_exists(tlObj->model_part) || idInt(tlObj->model_part, bend_part) == null_))
+			{
+				if (g_tlExtDefault.contains(parentTl) &&
+					(!g_tlExtDefault[parentTl].custom_bend_bone_sid.isEmpty() || !g_tlExtDefault[parentTl].custom_bend_bone_name.isEmpty()))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	BoolType tl_ext_get_incoming_custom_bend(IntType boneTl, VecType& outBendAngles)
+	{
+		if (boneTl <= 0 || !instance_exists(boneTl))
+			return false;
+		obj_timeline* boneObj = ObjType(obj_timeline, boneTl);
+		if (!boneObj || boneObj->type != e_tl_type_BODYPART)
+			return false;
+		IntType cur = boneTl;
+		for (int guard = 0; guard < 16 && cur > 0 && instance_exists(cur); guard++)
+		{
+			VarType pVar = ObjType(obj_timeline, cur)->parent;
+			if (pVar == null_ || !instance_exists(pVar) || pVar == global::_app->id)
+				break;
+			IntType pTl = (IntType)pVar;
+			if (tl_ext_get_custom_bend_bone(pTl) == boneTl)
+			{
+				obj_timeline* pObj = ObjType(obj_timeline, pTl);
+				if (!pObj)
+					return false;
+				RealType ikBlend = 0.0;
+				VarType ikTarget = pObj->value.Value(e_value_IK_TARGET);
+				if (ikTarget != null_ && instance_exists(ikTarget))
+					ikBlend = std::clamp((double)pObj->value.Value(e_value_IK_BLEND).ToReal(), 0.0, 1.0);
+				RealType manualScale = 1.0 - ikBlend;
+				RealType bx = (RealType)pObj->value.Value(e_value_BEND_ANGLE_X).ToReal() * manualScale;
+				RealType by = (RealType)pObj->value.Value(e_value_BEND_ANGLE_Y).ToReal() * manualScale;
+				RealType bz = (RealType)pObj->value.Value(e_value_BEND_ANGLE_Z).ToReal() * manualScale;
+				if (std::abs((double)bx) > 1e-6 || std::abs((double)by) > 1e-6 || std::abs((double)bz) > 1e-6)
+				{
+					outBendAngles = vec3(bx, by, bz);
+					return true;
+				}
+				return false;
+			}
+			cur = pTl;
+		}
+		return false;
+	}
+
+	static void PopulateDescendantBendMenu(IntType parentTl, VarType partOf, int depth)
+	{
+		if (depth > 16 || parentTl <= 0 || !instance_exists(parentTl))
+			return;
+		obj_timeline* pObj = ObjType(obj_timeline, parentTl);
+		if (!pObj || !ds_list_valid(pObj->tree_list))
+			return;
+		for (IntType i = 0; i < ds_list_size(pObj->tree_list); i++)
+		{
+			IntType childTl = (IntType)DsList(pObj->tree_list).Value(i);
+			if (childTl <= 0 || !instance_exists(childTl))
+				continue;
+			obj_timeline* cObj = ObjType(obj_timeline, childTl);
+			if (cObj && cObj->type == e_tl_type_BODYPART && (partOf == null_ || cObj->part_of == partOf))
+			{
+				QString prefix(depth * 2, QChar(' '));
+				if (depth > 0)
+					prefix += QString::fromUtf8("└ ");
+				QString dispName = cObj->display_name.Str().QStr();
+				if (dispName.isEmpty())
+					dispName = cObj->model_part_name.Str().QStr();
+				menu_add_item({ save_id_get(childTl), StringType(prefix + dispName) });
+			}
+			PopulateDescendantBendMenu(childTl, partOf, depth + 1);
+		}
+	}
+
+	void tl_ext_populate_custom_bend_bone_menu(ScopeAny self)
+	{
+		(void)self;
+		menu_add_item({ StringType(""), text_get({ /*"listnone"*/ STR(880) }) });
+		if (global::tl_edit == null_ || !instance_exists(global::tl_edit))
+			return;
+		obj_timeline* tlObj = ObjType(obj_timeline, global::tl_edit);
+		if (!tlObj)
+			return;
+		PopulateDescendantBendMenu(global::tl_edit, tlObj->part_of, 0);
+	}
+
+	// ID 3071: Select custom bend bone for a parent bone/part
+	void action_tl_ext_custom_bend_bone(ScopeAny self, VarType boneSidVar)
+	{
+		if (global::tl_edit == null_ || !instance_exists(global::tl_edit))
+			return;
+		IntType tlId = global::tl_edit;
+		if (!tl_ext_supports_custom_bend_selector(tlId) && !tl_ext_has_custom_bend_bone(tlId))
+			return;
+
+		QString newSid = boneSidVar.Str().QStr().trimmed();
+		QString newName;
+		if (!newSid.isEmpty())
+		{
+			VarType found = save_id_find(StringType(newSid));
+			if (found == null_ || !instance_exists(found) || !IsStrictDescendantInSameModel(tlId, (IntType)found))
+			{
+				newSid.clear();
+			}
+			else
+			{
+				obj_timeline* bObj = ObjType(obj_timeline, (IntType)found);
+				if (bObj)
+					newName = bObj->model_part_name.Str().QStr();
+			}
+		}
+
+		BoolType hadDef = g_tlExtDefault.contains(tlId);
+		TlExtData oldDef = hadDef ? g_tlExtDefault[tlId] : TlExtData();
+		if (oldDef.custom_bend_bone_sid == newSid && oldDef.custom_bend_bone_name == newName)
+			return;
+
+		IntType oldBendTl = tl_ext_get_custom_bend_bone(tlId);
+
+		TlExtData newDef = oldDef;
+		newDef.custom_bend_bone_sid = newSid;
+		newDef.custom_bend_bone_name = newName;
+
+		ExtHistoryRecord rec;
+		rec.actionTag = 3071;
+		ExtTlDefSnapshot dsnap;
+		dsnap.tlSaveId = save_id_get(tlId);
+		dsnap.hadDefBefore = hadDef;
+		dsnap.oldDef = oldDef;
+		dsnap.newDef = newDef;
+		rec.tlDefaults.append(dsnap);
+
+		IntType hobj = history_set(self, IntType(2948));
+		g_extHistoryMap[hobj] = rec;
+
+		g_tlExtDefault[tlId] = newDef;
+		g_tlExtMap[tlId] = newDef;
+		ext_rig_clear_bone_ik(tlId);
+		if (oldBendTl != null_ && instance_exists(oldBendTl))
+		{
+			ext_rig_clear_bone_ik(oldBendTl);
+			ObjType(obj_timeline, oldBendTl)->update_matrix = true;
+		}
+		if (global::_app)
+			global::_app->project_ik_part_array = null_;
+
+		withOne (obj_timeline, tlId, self->id)
+		{
+			tl_update_value_types(ScopeAny(self));
+			tl_update_values(ScopeAny(self));
+			self->update_matrix = true;
+		}
+		tl_update_matrix(self);
+		withOne (app, global::_app->id, self->id)
+		{
+			app_update_tl_edit(ScopeAny(self));
+			app_update_tl_edit_tabs(ScopeAny(self));
+		}
+		global::render_samples = -IntType(1);
+	}
+
+	void tab_frame_editor_custom_bend_selector(ScopeAny self)
+	{
+		if (global::tl_edit == null_ || !instance_exists(global::tl_edit))
+			return;
+		if (!tl_ext_supports_custom_bend_selector(global::tl_edit) && !tl_ext_has_custom_bend_bone(global::tl_edit))
+			return;
+
+		IntType bendTl = tl_ext_get_custom_bend_bone(global::tl_edit);
+		VarType curVal = (bendTl != null_ && instance_exists(bendTl)) ? VarType(save_id_get(bendTl)) : VarType(StringType(""));
+		VarType curText = text_get({ /*"listnone"*/ STR(880) });
+		if (bendTl != null_ && instance_exists(bendTl))
+		{
+			obj_timeline* bObj = ObjType(obj_timeline, bendTl);
+			if (bObj)
+				curText = (bObj->display_name != /*""*/ STR(0)) ? bObj->display_name : bObj->model_part_name;
+		}
+
+		tab_control_menu(self);
+		draw_button_menu(self, { StringType("tlextcustombendbone"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), curVal, curText, IntType(3071) });
+		tab_next(self);
 	}
 
 	// ID 2913: Spotlight Gobo mode (0..6) (per keyframe)
@@ -5989,6 +12985,7 @@ namespace CppProject
 		tlObj->value[e_value_SCA_X] = 3.0;
 		tlObj->value[e_value_SCA_Y] = 3.0;
 		tlObj->value[e_value_SCA_Z] = 3.0;
+		tl_update_value_types(ScopeAny(tlId));
 		tlObj->update_matrix = true;
 		global::render_samples = -IntType(1);
 	}
@@ -6043,40 +13040,72 @@ namespace CppProject
 		temp->name = itemName;
 		temp_update_display_name(ScopeAny(temp->id));
 		tl_update_display_name(ScopeAny(tlId));
-		tlObj->value_default[e_value_SCA_X] = 4.0;
-		tlObj->value_default[e_value_SCA_Y] = 1.0;
-		tlObj->value_default[e_value_SCA_Z] = 2.25;
-		tlObj->value[e_value_SCA_X] = 4.0;
-		tlObj->value[e_value_SCA_Y] = 1.0;
-		tlObj->value[e_value_SCA_Z] = 2.25;
+		const IntType tmpType = (IntType)temp->type;
+		const BoolType is3DVideoShape = (tmpType == e_temp_type_CYLINDER || tmpType == e_temp_type_SPHERE || tmpType == e_temp_type_CONE);
+		if (is3DVideoShape)
+		{
+			tlObj->value_default[e_value_SCA_X] = 2.0;
+			tlObj->value_default[e_value_SCA_Y] = 2.0;
+			tlObj->value_default[e_value_SCA_Z] = 2.0;
+			tlObj->value[e_value_SCA_X] = 2.0;
+			tlObj->value[e_value_SCA_Y] = 2.0;
+			tlObj->value[e_value_SCA_Z] = 2.0;
+		}
+		else
+		{
+			tlObj->value_default[e_value_SCA_X] = 4.0;
+			tlObj->value_default[e_value_SCA_Y] = 1.0;
+			tlObj->value_default[e_value_SCA_Z] = 2.25;
+			tlObj->value[e_value_SCA_X] = 4.0;
+			tlObj->value[e_value_SCA_Y] = 1.0;
+			tlObj->value[e_value_SCA_Z] = 2.25;
+		}
 		tlObj->value_default[e_value_EMISSIVE] = 0.65;
 		tlObj->value[e_value_EMISSIVE] = 0.65;
 		tlObj->update_matrix = true;
 
 		global::render_samples = -IntType(1);
 		IntType sound = save_id_find(history.bench_sound_save_id);
-		if (!redo && ObjType(obj_bench_settings, sInt(bench_settings))->video_audio && !filename.IsEmpty())
+		if (sound == null_ && (!redo || history.bench_sound_created) &&
+			ObjType(obj_bench_settings, sInt(bench_settings))->video_audio && !filename.IsEmpty())
 		{
 			const StringType ext = string_lower(filename_ext(filename));
-			const StringType path = sStr(project_folder) + "/" + filename;
-			if ((ext == StringType(".mp4") || ext == StringType(".webm") || ext == StringType(".mov") || ext == StringType(".avi") ||
-				ext == StringType(".mkv") || ext == StringType(".m4v")) && Sound::HasAudioStream(path))
+			StringType path = sStr(project_folder) + "/" + filename;
+			if (!file_exists_lib(path) && !global::load_folder.IsEmpty())
 			{
-				withAll (obj_resource, self->id)
+				StringType altPath = global::load_folder + "/" + filename;
+				if (file_exists_lib(altPath))
+					path = altPath;
+			}
+			if ((ext == StringType(".mp4") || ext == StringType(".webm") || ext == StringType(".mov") || ext == StringType(".avi") ||
+				ext == StringType(".mkv") || ext == StringType(".m4v")) && file_exists_lib(path) && Sound::HasAudioStream(path))
+			{
+				if (!redo)
 				{
-					if (self->type == e_res_type_SOUND && self->filename == filename)
+					withAll (obj_resource, self->id)
 					{
-						sound = self->id;
-						break;
+						if (self->type == e_res_type_SOUND && self->filename == filename)
+						{
+							sound = self->id;
+							history.bench_sound_save_id = save_id_get(sound);
+							history.bench_sound_created = false;
+							break;
+						}
 					}
 				}
 				if (sound == null_)
 				{
 					sound = new_res(self, path, e_res_type_SOUND);
+					if (redo && is_string(history.bench_sound_save_id))
+						ObjType(obj_resource, sound)->save_id = history.bench_sound_save_id;
+					else
+					{
+						history.bench_sound_save_id = save_id_get(sound);
+						history.bench_sound_created = true;
+					}
 					withOne (obj_resource, sound, self->id)
 						res_load(self);
 				}
-				history.bench_sound_save_id = save_id_get(sound);
 			}
 		}
 		if (sound == null_)
@@ -6116,14 +13145,14 @@ namespace CppProject
 		global::render_samples = -IntType(1);
 	}
 
-	static IntType GetExtTbx(int slot, bool isPercent = false, bool isDeg = false, bool isSec = false, bool allowNeg = false)
+	static IntType GetExtTbx(int slot, bool isPercent = false, bool isDeg = false, bool isSec = false, bool allowNeg = false, bool isInt = false)
 	{
-		static IntType tbxArr[128] = { 0 };
-		if (slot < 0 || slot >= 128)
+		static IntType tbxArr[192] = { 0 };
+		if (slot < 0 || slot >= 192)
 			return IntType(0);
 		if (tbxArr[slot] <= 0)
 		{
-			tbxArr[slot] = allowNeg ? new_textbox_ndecimals() : new_textbox_decimals();
+			tbxArr[slot] = isInt ? new_textbox_integer() : (allowNeg ? new_textbox_ndecimals() : new_textbox_decimals());
 			if (isPercent)
 				ObjType(obj_textbox, tbxArr[slot])->suffix = /*"%"*/ STR(633);
 			else if (isDeg)
@@ -6132,6 +13161,11 @@ namespace CppProject
 				ObjType(obj_textbox, tbxArr[slot])->suffix = StringType("s");
 		}
 		return tbxArr[slot];
+	}
+
+	IntType tl_ext_get_ik_chain_tbx()
+	{
+		return GetExtTbx(121, false, false, false, false, true);
 	}
 
 	IntType GetRenderSettingTbx(int slot, bool isPercent = false, bool isInt = false)
@@ -6144,6 +13178,8 @@ namespace CppProject
 			tbxArr[slot] = isInt ? new_textbox_integer() : new_textbox_decimals();
 			if (isPercent)
 				ObjType(obj_textbox, tbxArr[slot])->suffix = /*"%"*/ STR(633);
+			else if (slot == 8)
+				ObjType(obj_textbox, tbxArr[slot])->suffix = StringType("K");
 		}
 		return tbxArr[slot];
 	}
@@ -6464,6 +13500,22 @@ namespace CppProject
 		return bmap;
 	}
 
+	static IntType GetExtMeshResIdForTl(IntType tlId)
+	{
+		if (tlId == null_ || !instance_exists(tlId))
+			return null_;
+		obj_timeline* tlObj = ObjType(obj_timeline, tlId);
+		if (tlObj == nullptr || tlObj->type != e_tl_type_MODEL)
+			return null_;
+		VarType tmp = tlObj->temp;
+		if (tmp == null_ || !instance_exists((IntType)tmp))
+			return null_;
+		VarType mdl = idVar(tmp, model);
+		if (mdl == null_ || !instance_exists((IntType)mdl))
+			return null_;
+		return (IntType)mdl;
+	}
+
 	static QString GetActiveExtMatSlot(IntType tlId, IntType bmap)
 	{
 		QString sel = g_extMatSelectedSlot.value(tlId, QString());
@@ -6684,6 +13736,270 @@ namespace CppProject
 		EditSelectedExtMatSlot(self, [mode](ExtMatOverride& ov) { ov.cast_shadows_mode = mode; }, 3013, false);
 	}
 
+	// =========================================================================
+	// External Model Rigging, Bones Overlay & Blend Shapes Actions (3015..3028)
+	// =========================================================================
+
+	// ID 3015: X-Ray bone click-through picking toggle
+	void action_tl_ext_rig_xray_pick(ScopeAny self, VarType enable)
+	{
+		(void)self;
+		g_ext_rig_xray_pick = (enable > 0);
+	}
+
+	// ID 3016: Always show skeleton overlays for external rigs toggle
+	void action_tl_ext_rig_always_show(ScopeAny self, VarType enable)
+	{
+		(void)self;
+		g_ext_rig_always_show = (enable > 0);
+	}
+
+	// ID 3017: Bone overlay style (0=Octahedron, 1=Stick, 2=Spheres)
+	void action_tl_ext_rig_bone_style(ScopeAny self, VarType val)
+	{
+		(void)self;
+		g_ext_rig_bone_style = std::clamp((int)(IntType)val, 0, 2);
+	}
+
+	// ID 3018: Bone overlay scale (25%..300%)
+	void action_tl_ext_rig_bone_size(ScopeAny self, RealType val, VarType add)
+	{
+		(void)self;
+		RealType addMul = (RealType)add;
+		g_ext_rig_bone_size = std::clamp((double)(g_ext_rig_bone_size * addMul + val / 100.0), 0.25, 3.0);
+	}
+
+	// ID 3019: Reset selected bone(s) to rest pose
+	void action_tl_ext_rig_reset_bone(ScopeAny self)
+	{
+		ext_rig_action_reset_bone(self);
+	}
+
+	// ID 3020: Reset full rig pose to rest pose
+	void action_tl_ext_rig_reset_pose(ScopeAny self)
+	{
+		ext_rig_action_reset_pose(self);
+	}
+
+	// ID 3021: Mirror pose Left <-> Right
+	void action_tl_ext_rig_mirror_pose(ScopeAny self)
+	{
+		ext_rig_action_mirror_pose(self);
+	}
+
+	// ID 3022: Select embedded animation clip
+	void action_tl_ext_rig_select_anim(ScopeAny self, VarType val)
+	{
+		(void)self;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		if (rootTl != null_)
+			g_ext_rig_selected_anim[rootTl] = (IntType)val;
+	}
+
+	// ID 3023: Import selected embedded animation onto keyframes
+	void action_tl_ext_rig_import_anim(ScopeAny self)
+	{
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		if (rootTl == null_)
+			return;
+		IntType idx = g_ext_rig_selected_anim.value(rootTl, IntType(0));
+		ext_rig_action_import_animation(self, idx);
+	}
+
+	// ID 3055: Embedded animation repeat count on import
+	void action_tl_ext_rig_import_loops(ScopeAny self, VarType val, VarType add)
+	{
+		(void)self;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		if (rootTl == null_)
+			return;
+		IntType cur = g_ext_rig_import_loops.value(rootTl, IntType(1));
+		IntType next = (add > 0) ? (cur + (IntType)round(val)) : (IntType)round(val);
+		g_ext_rig_import_loops[rootTl] = std::clamp((int)next, 1, 100);
+	}
+
+	// ID 3024: Rig pose / animation import atomic Undo/Redo handler
+	void action_tl_ext_rig_history(ScopeAny self)
+	{
+		ext_rig_action_history(self);
+	}
+
+	// ID 3028: Select morph target / blend shape slot
+	void action_tl_ext_rig_morph_select(ScopeAny self, VarType val)
+	{
+		(void)self;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		if (rootTl != null_)
+			g_extRigSelectedMorph[rootTl] = (IntType)val;
+	}
+
+	// ID 3025: Keyframeable morph target / blend shape weight (0..100%)
+	void action_tl_ext_rig_morph(ScopeAny self, RealType val, VarType add)
+	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked())
+			return;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		auto rig = ext_rig_get_model_for_tl(rootTl);
+		if (rootTl == null_ || !rig || rig->morphTargets.isEmpty())
+			return;
+		obj_timeline* rootObj = ObjType(obj_timeline, rootTl);
+		if (!rootObj || rootObj->lock > 0)
+			return;
+
+		int mIdx = std::clamp((int)g_extRigSelectedMorph.value(rootTl, 0), 0, (int)rig->morphTargets.size() - 1);
+		const QString morphName = rig->morphTargets[mIdx].name;
+		const RealType defW = rig->morphTargets[mIdx].defaultWeight;
+		RealType addMul = (RealType)add;
+
+		withOne (app, global::_app->id, self->id)
+		{
+			action_tl_play_break(ScopeAny(self));
+			global::_app->timeline_marker = round(global::_app->timeline_marker);
+		}
+
+		rootObj = ObjType(obj_timeline, rootTl);
+		if (!rootObj)
+			return;
+
+		TlExtData baseExt = g_tlExtMap.contains(rootTl) ? g_tlExtMap[rootTl] : (g_tlExtDefault.contains(rootTl) ? g_tlExtDefault[rootTl] : TlExtData());
+		IntType matchKf = null_;
+		if (ds_list_valid(rootObj->keyframe_list))
+		{
+			for (IntType k = 0; k < ds_list_size(rootObj->keyframe_list); k++)
+			{
+				IntType kfId = (IntType)DsList(rootObj->keyframe_list).Value(k);
+				if (std::abs((RealType)ObjType(obj_keyframe, kfId)->position - (RealType)global::_app->timeline_marker) < 0.001)
+				{
+					matchKf = kfId;
+					break;
+				}
+			}
+		}
+
+		BoolType wasNew = false;
+		if (matchKf == null_)
+		{
+			withOne (obj_timeline, rootTl, self->id)
+			{
+				matchKf = tl_keyframe_add(ScopeAny(self), global::_app->timeline_marker);
+				tl_keyframe_select(matchKf);
+			}
+			wasNew = true;
+		}
+		if (matchKf == null_)
+			return;
+
+		BoolType hadExt = (!wasNew && g_kfExtMap.contains(matchKf));
+		TlExtData oldData = hadExt ? g_kfExtMap[matchKf] : baseExt;
+		if (!g_kfExtMap.contains(matchKf))
+			g_kfExtMap[matchKf] = baseExt;
+
+		RealType prevW = g_kfExtMap[matchKf].morph_weights.value(morphName, baseExt.morph_weights.value(morphName, defW));
+		RealType nextW = std::clamp((double)(prevW * addMul + val / 100.0), 0.0, 1.0);
+		g_kfExtMap[matchKf].morph_weights[morphName] = nextW;
+
+		ExtHistoryRecord rec;
+		rec.actionTag = 3025;
+		rec.subTag = morphName;
+		ExtKfSnapshot snap;
+		snap.tlSaveId = save_id_get(rootTl);
+		snap.pos = (RealType)ObjType(obj_keyframe, matchKf)->position;
+		snap.hadKfBefore = !wasNew;
+		snap.hadExtBefore = hadExt;
+		snap.oldExt = oldData;
+		snap.newExt = g_kfExtMap[matchKf];
+		rec.entries.append(snap);
+
+		withOne (app, global::_app->id, self->id)
+		{
+			history_pop(ScopeAny(self));
+			BoolType merged = false;
+			if (!wasNew && self->history_amount > IntType(0))
+			{
+				IntType topH = (IntType)self->history.Value(IntType(0));
+				if (topH != null_ && instance_exists(topH) &&
+					ObjType(obj_history, topH)->script == IntType(2948) &&
+					g_extHistoryMap.contains(topH) &&
+					g_extHistoryMap[topH].actionTag == 3025 &&
+					g_extHistoryMap[topH].subTag == rec.subTag &&
+					g_extHistoryMap[topH].entries.size() == 1 &&
+					g_extHistoryMap[topH].entries[0].tlSaveId == snap.tlSaveId &&
+					std::abs(g_extHistoryMap[topH].entries[0].pos - snap.pos) < 0.001)
+				{
+					g_extHistoryMap[topH].entries[0].newExt = snap.newExt;
+					merged = true;
+				}
+			}
+			if (!merged)
+			{
+				history_push(ScopeAny(self));
+				IntType hobj = new_history(IntType(2948));
+				g_extHistoryMap[hobj] = rec;
+				self->history[IntType(0)] = hobj;
+			}
+			self->history_resource_update = true;
+		}
+
+		withOne (obj_timeline, rootTl, self->id)
+		{
+			tl_update_values(ScopeAny(self));
+			self->update_matrix = true;
+		}
+		tl_update_matrix(self);
+		if (wasNew)
+		{
+			withOne (app, global::_app->id, self->id)
+				app_update_tl_edit(ScopeAny(self));
+		}
+		global::render_samples = -IntType(1);
+	}
+
+	// ID 3026: Reset morph targets to defaults
+	void action_tl_ext_rig_reset_morphs(ScopeAny self)
+	{
+		ext_rig_action_reset_morphs(self);
+	}
+
+	// ID 3027: Expand / collapse all rig bones in timeline
+	void action_tl_ext_rig_expand_bones(ScopeAny self, VarType expand)
+	{
+		ext_rig_action_expand_bones(self, expand > 0);
+	}
+
+	void tl_ext_populate_rig_anim_menu(ScopeAny self)
+	{
+		(void)self;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		auto rig = ext_rig_get_model_for_tl(rootTl);
+		if (!rig)
+			return;
+		for (int i = 0; i < rig->animations.size(); i++)
+		{
+			const ExtRigAnimation& a = rig->animations[i];
+			QString loopTag = a.loop ? QString(" [Loop]") : QString();
+			StringType label = StringType(QString("%1 (%2s)%3").arg(a.name).arg(QString::number(a.duration, 'f', 2)).arg(loopTag));
+			menu_add_item({ IntType(i), label });
+		}
+	}
+
+	void tl_ext_populate_rig_morph_menu(ScopeAny self)
+	{
+		(void)self;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		auto rig = ext_rig_get_model_for_tl(rootTl);
+		if (!rig || rig->morphTargets.isEmpty())
+			return;
+		QVector<RealType> weights;
+		ext_rig_get_morph_weights_for_tl(rootTl, weights);
+		for (int i = 0; i < rig->morphTargets.size(); i++)
+		{
+			int pct = (int)std::round(((i < weights.size()) ? (double)weights[i] : 0.0) * 100.0);
+			StringType label = StringType(QString("%1 (%2%)").arg(rig->morphTargets[i].name).arg(pct));
+			menu_add_item({ IntType(i), label });
+		}
+	}
+
 	// Drawn inside Timeline Editor -> AUDIO category (below Add sound button)
 	void tab_timeline_editor_audio_ext(ScopeAny self)
 	{
@@ -6816,7 +14132,7 @@ namespace CppProject
 					StringType fn = file_dialog_open_image();
 					if (fn != /*""*/ STR(0) && file_exists_lib(fn))
 					{
-						IntType spr = texture_create(fn);
+						IntType spr = LoadExtMatTextureCached(fn);
 						if (spr > 0)
 						{
 							StringType disp = filename_name(fn);
@@ -6832,7 +14148,7 @@ namespace CppProject
 				if (ext.gobo_tex_name != /*""*/ STR(0))
 				{
 					tab_control(self, IntType(16));
-					draw_label(self, { ext.gobo_tex_name, sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_caption) });
+					draw_label(self, { string_limit(ext.gobo_tex_name, sVar(dw)), sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_caption) });
 					tab_next(self);
 				}
 			}
@@ -6964,7 +14280,7 @@ namespace CppProject
 		global::axis_edit = oldAxis;
 	}
 
-	// Drawn inside MATERIAL -> Surface (right below Emissive): Emit light
+	// Drawn inside MATERIAL -> Surface (right below Emissive): Emit light + per-object PBR overrides
 	void tab_frame_editor_surface_ext(ScopeAny self)
 	{
 		if (global::tl_edit == null_)
@@ -6980,6 +14296,88 @@ namespace CppProject
 		tab_control_switch(self);
 		draw_switch(self, StringType("tlexthdrlightenable"), sVar(dx), sVar(dy), ext.hdr_light_enable, IntType(2920), StringType("tlexthdrlightenabletip"));
 		tab_next(self);
+
+		// Per-block / per-object PBR Height Depth, 3D Detail, and Normal Strength overrides
+		extern IntType g_project_render_pbr_disp_mode;
+		extern IntType g_project_render_pbr_disp_res;
+		extern RealType g_project_render_pbr_pom_depth;
+		extern IntType g_project_render_pbr_pom_samples;
+		extern RealType g_project_render_pbr_normal_strength;
+
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("tl_pbr_override"), DsMap(global::collapse_map).Value(StringType("tl_pbr_override")), IntType(3059), ext.pbr_override_enable, StringType("tlextpbroverride"), StringType("tlextpbroverridetip"));
+		tab_next(self);
+
+		if (ext.pbr_override_enable && DsMap(global::collapse_map).Value(StringType("tl_pbr_override")) > 0)
+		{
+			tab_collapse_start(self);
+
+			IntType modeVal = std::clamp((int)ext.pbr_disp_mode, -1, 3);
+			VarType modeText =
+				(modeVal < 0) ? VarType(StringType("Use render settings")) :
+				(modeVal == 1) ? text_get({ StringType("renderpbrdispmodevoxel") }) :
+				((modeVal == 2) ? text_get({ StringType("renderpbrdispmodesmooth") }) :
+				((modeVal == 3) ? text_get({ StringType("renderpbrdispmodepom") }) :
+				text_get({ StringType("renderpbrdispmodeoff") })));
+
+			tab_control_menu(self);
+			draw_button_menu(self, { StringType("tlextpbrdispmode"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), modeVal, modeText, IntType(3060) });
+			tab_next(self);
+
+			RealType effNormal = (ext.pbr_normal_strength >= 0.0) ? ext.pbr_normal_strength : g_project_render_pbr_normal_strength;
+			tab_control_meter(self);
+			draw_meter(self, StringType("tlextpbrnormalstrength"), sVar(dx), sVar(dy), sVar(dw), round(effNormal * 100.0), IntType(0), IntType(200), round(g_project_render_pbr_normal_strength * 100.0), IntType(1), GetExtTbx(120, true), IntType(3064), StringType("tlextpbrnormalstrengthtip"));
+			tab_next(self);
+
+			IntType effMode = (modeVal >= 0) ? modeVal : g_project_render_pbr_disp_mode;
+			if (effMode > IntType(0))
+			{
+				RealType effDepth = (ext.pbr_pom_depth >= 0.0) ? ext.pbr_pom_depth : g_project_render_pbr_pom_depth;
+				tab_control_meter(self);
+				draw_meter(self, StringType("tlextpbrpomdepth"), sVar(dx), sVar(dy), sVar(dw), round(effDepth * 200.0) / 2.0, IntType(0), IntType(25), round(g_project_render_pbr_pom_depth * 200.0) / 2.0, 0.5, GetExtTbx(117, true), IntType(3061), StringType("tlextpbrpomdepthtip"));
+				tab_next(self);
+
+				if (effMode == IntType(1) || effMode == IntType(2))
+				{
+					IntType effRes = (ext.pbr_disp_res > 0) ? ext.pbr_disp_res : g_project_render_pbr_disp_res;
+					tab_control_meter(self);
+					draw_meter(self, StringType("tlextpbrdispres"), sVar(dx), sVar(dy), sVar(dw), effRes, IntType(8), IntType(512), g_project_render_pbr_disp_res, IntType(4), GetExtTbx(118, false, false, false, false, true), IntType(3062), StringType("tlextpbrdisprestip"));
+					tab_next(self);
+				}
+				else if (effMode == IntType(3))
+				{
+					IntType effSamples = (ext.pbr_pom_samples > 0) ? ext.pbr_pom_samples : g_project_render_pbr_pom_samples;
+					tab_control_meter(self);
+					draw_meter(self, StringType("tlextpbrpomsamples"), sVar(dx), sVar(dy), sVar(dw), effSamples, IntType(4), IntType(32), g_project_render_pbr_pom_samples, IntType(1), GetExtTbx(119, false, false, false, false, true), IntType(3063), StringType("tlextpbrpomsamplestip"));
+					tab_next(self);
+				}
+
+				struct PbrFaceItem { int bit; const char* key; const char* tip; };
+				static const PbrFaceItem faceItems[6] = {
+					{ 0, "tlextpbrfacetop", "tlextpbrfacetoptip" },
+					{ 1, "tlextpbrfacebottom", "tlextpbrfacebottomtip" },
+					{ 2, "tlextpbrfacefront", "tlextpbrfacefronttip" },
+					{ 3, "tlextpbrfaceback", "tlextpbrfacebacktip" },
+					{ 5, "tlextpbrfaceleft", "tlextpbrfacelefttip" },
+					{ 4, "tlextpbrfaceright", "tlextpbrfacerighttip" }
+				};
+				tab_control(self, IntType(18));
+				draw_label(self, { text_get({ StringType("tlextpbrfaces") }), sVar(dx), sVar(dy) + IntType(9), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
+				tab_next(self);
+				tab_set_collumns(self, { true, IntType(2) });
+				for (int fi = 0; fi < 6; ++fi)
+				{
+					bool isOn = (ext.pbr_face_mask & (1 << faceItems[fi].bit)) != 0;
+					tab_control_checkbox(self);
+					if (draw_checkbox(self, StringType(faceItems[fi].key), sVar(dx), sVar(dy), isOn, null_, StringType(faceItems[fi].tip)) > 0)
+						action_tl_ext_pbr_face_mask(self, IntType(faceItems[fi].bit), !isOn);
+					tab_next(self);
+				}
+				tab_set_collumns(self, { false });
+			}
+
+			tab_collapse_end(self);
+		}
 	}
 
 	// ID 2947: Dedicated MIRROR category inside <Planar Mirror> (Frame X) — shown ONLY on Planar Mirror items
@@ -7008,11 +14406,25 @@ namespace CppProject
 			draw_meter(self, StringType("tlextmirrorblur"), sVar(dx), sVar(dy), sVar(dw), round(ext.mirror_blur * 100.0), IntType(0), IntType(100), IntType(0), IntType(1), GetExtTbx(21, true), IntType(2949));
 			tab_next(self);
 
-			static const char* axisNames[3] = { "X Axis", "Y Axis (Surface Default)", "Z Axis (Floor / Ceiling)" };
-			IntType ax = std::clamp((int)ext.mirror_axis, 0, 2);
-			tab_control_menu(self);
-			draw_button_menu(self, { StringType("tlextmirroraxis"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), ax, StringType(axisNames[ax]), IntType(2912) });
-			tab_next(self);
+			IntType tlType = (IntType)idVar(tl, type);
+			if (tlType == e_tl_type_CUBE)
+			{
+				static const char* cubeModeNames[2] = { "All 6 Faces", "Single Face" };
+				IntType cm = std::clamp((int)ext.mirror_cube_mode, 0, 1);
+				tab_control_menu(self);
+				draw_button_menu(self, { StringType("tlextmirrorcubemode"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), cm, StringType(cubeModeNames[cm]), IntType(3066), null_, false, null_ });
+				tip_set(self, text_get({ StringType("tlextmirrorcubemodetip") }), sVar(dx), sVar(dy), sVar(dw), IntType(24));
+				tab_next(self);
+			}
+
+			if (tlType != e_tl_type_SPHERE && (tlType != e_tl_type_CUBE || ext.mirror_cube_mode == 1))
+			{
+				static const char* axisNames[3] = { "X Axis", "Y Axis (Surface Default)", "Z Axis (Floor / Ceiling)" };
+				IntType ax = std::clamp((int)ext.mirror_axis, 0, 2);
+				tab_control_menu(self);
+				draw_button_menu(self, { StringType("tlextmirroraxis"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), ax, StringType(axisNames[ax]), IntType(2912) });
+				tab_next(self);
+			}
 
 			static const char* resNames[4] = { "25% (Fast)", "50% (Balanced)", "75% (High)", "100% (Full)" };
 			IntType ri = std::clamp((int)ext.mirror_resolution, 0, 3);
@@ -7153,7 +14565,7 @@ namespace CppProject
 		if (curTexName != /*""*/ STR(0))
 		{
 			tab_control(self, IntType(16));
-			draw_label(self, { curTexName, sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_caption) });
+			draw_label(self, { string_limit(curTexName, sVar(dw)), sVar(dx), sVar(dy) + IntType(8), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_caption) });
 			tab_next(self);
 		}
 	}
@@ -7185,7 +14597,13 @@ namespace CppProject
 			draw_button_menu(self, { StringType("tlextmatselect"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), StringType(slotKey), slotDisplay, IntType(2997) });
 			tab_next(self);
 
-			// 2. Reset Material button
+			// 2. Find Textures in Folder + Reset Material buttons
+			tab_control_button_label(self);
+			tip_set(self, text_get({ StringType("tlextmatfindfoldertip") }), sVar(dx), sVar(dy), sVar(dw), IntType(32));
+			if (draw_button_label(self, StringType("tlextmatfindfolder"), sVar(dx), sVar(dy), sVar(dw), icons_FOLDER, e_button_SECONDARY))
+				action_ext_mesh_find_textures_folder(self, GetExtMeshResIdForTl(global::tl_edit));
+			tab_next(self);
+
 			tab_control_button_label(self);
 			if (draw_button_label(self, StringType("tlextmatreset"), sVar(dx), sVar(dy), sVar(dw), icons_RESET, e_button_SECONDARY, null_, e_anchor_LEFT, ov.IsDefault()))
 				EditSelectedExtMatSlot(self, [](ExtMatOverride& o) { o = ExtMatOverride(); }, 3014, false);
@@ -7314,6 +14732,648 @@ namespace CppProject
 
 			tab_collapse_end(self);
 		}
+	}
+
+	void tab_frame_editor_ext_rig(ScopeAny self)
+	{
+		if (global::tl_edit == null_ || !ext_rig_tl_has_rig(global::tl_edit))
+			return;
+		IntType rootTl = ext_rig_get_root_tl(global::tl_edit);
+		auto rig = ext_rig_get_model_for_tl(rootTl);
+		if (rootTl == null_ || !rig || rig->bones.isEmpty())
+			return;
+
+		const BoolType isBone = ext_rig_is_bone_tl(global::tl_edit);
+		QString infoStr = QString("%1 Rig (%2 bones)").arg(rig->format.toUpper()).arg(rig->bones.size());
+		if (isBone)
+			infoStr += QString("  •  %1").arg(idVar(global::tl_edit, model_part_name).Str().QStr());
+
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("ext_rig"), DsMap(global::collapse_map).Value(StringType("ext_rig")), null_, true, StringType("extrigsection"));
+		tab_next(self);
+
+		if (DsMap(global::collapse_map).Value(StringType("ext_rig")) > 0)
+		{
+			tab_collapse_start(self);
+
+			// Rig summary label
+			tab_control(self, IntType(20));
+			draw_label(self, { string_limit(StringType(infoStr), sVar(dw)), sVar(dx), sVar(dy) + IntType(10), fa_left, fa_middle, global::c_text_secondary, global::a_text_secondary, sInt(font_label) });
+			tab_next(self);
+
+			// Viewport X-Ray bone picking & Always Show skeleton switches
+			tab_control_switch(self);
+			draw_switch(self, StringType("tlextrigxray"), sVar(dx), sVar(dy), g_ext_rig_xray_pick, IntType(3029), StringType("tlextrigxraytip"));
+			tab_next(self);
+
+			tab_control_switch(self);
+			draw_switch(self, StringType("tlextrigalwaysshow"), sVar(dx), sVar(dy), g_ext_rig_always_show, IntType(3016), StringType("tlextrigalwaysshowtip"));
+			tab_next(self);
+
+			// Bone overlay style (Octahedron / Stick / Spheres)
+			tab_control_togglebutton(self);
+			togglebutton_add(self, { StringType("tlextrigstyleocta"), null_, IntType(0), g_ext_rig_bone_style == 0, IntType(3017) });
+			togglebutton_add(self, { StringType("tlextrigstylestick"), null_, IntType(1), g_ext_rig_bone_style == 1, IntType(3017) });
+			togglebutton_add(self, { StringType("tlextrigstylesphere"), null_, IntType(2), g_ext_rig_bone_style == 2, IntType(3017) });
+			draw_togglebutton(self, StringType("tlextrigbonestyle"), sVar(dx), sVar(dy), true, true);
+			tab_next(self);
+
+			// Bone overlay size slider
+			tab_control_meter(self);
+			draw_meter(self, StringType("tlextrigbonesize"), sVar(dx), sVar(dy), sVar(dw), round(g_ext_rig_bone_size * 100.0), IntType(25), IntType(300), IntType(100), IntType(5), GetExtTbx(96, true), IntType(3018));
+			tab_next(self);
+
+			// Per-bone quick controls when a bone is selected
+			if (isBone)
+			{
+				tab_control_button_label(self);
+				if (draw_button_label(self, StringType("tlextrigresetbone"), sVar(dx), sVar(dy), sVar(dw), icons_RESET, e_button_SECONDARY))
+					action_tl_ext_rig_reset_bone(self);
+				tab_next(self);
+
+				tab_control_switch(self);
+				if (draw_switch(self, StringType("tlextriglockbone"), sVar(dx), sVar(dy), idVar(global::tl_edit, lock), null_))
+					action_tl_lock(self, global::tl_edit);
+				tab_next(self);
+
+				tab_control_switch(self);
+				if (draw_switch(self, StringType("tlextrighidebone"), sVar(dx), sVar(dy), idVar(global::tl_edit, hide), null_))
+					action_tl_hide(self, global::tl_edit);
+				tab_next(self);
+			}
+
+			// Full rig pose tools
+			RealType halfW = floor(((RealType)sVar(dw) - 8.0) * 0.5);
+			tab_control_button_label(self);
+			if (draw_button_label(self, StringType("tlextrigresetpose"), sVar(dx), sVar(dy), halfW, icons_RESET, e_button_SECONDARY))
+				action_tl_ext_rig_reset_pose(self);
+			if (draw_button_label(self, StringType("tlextrigmirrorpose"), sVar(dx) + halfW + 8.0, sVar(dy), halfW, null_, e_button_SECONDARY))
+				action_tl_ext_rig_mirror_pose(self);
+			tab_next(self);
+
+			// Timeline hierarchy expand / collapse helpers
+			tab_control_button_label(self);
+			if (draw_button_label(self, StringType("tlextrigexpandbones"), sVar(dx), sVar(dy), halfW, null_, e_button_SECONDARY))
+				action_tl_ext_rig_expand_bones(self, true);
+			if (draw_button_label(self, StringType("tlextrigcollapsebones"), sVar(dx) + halfW + 8.0, sVar(dy), halfW, null_, e_button_SECONDARY))
+				action_tl_ext_rig_expand_bones(self, false);
+			tab_next(self);
+
+			// Embedded Animations importer (glTF/GLB & Blockbench)
+			if (!rig->animations.isEmpty())
+			{
+				IntType animIdx = std::clamp((int)g_ext_rig_selected_anim.value(rootTl, 0), 0, (int)rig->animations.size() - 1);
+				const ExtRigAnimation& selAnim = rig->animations[animIdx];
+				QString loopTag = selAnim.loop ? QString(" [Loop]") : QString();
+				StringType animDisplay = StringType(QString("%1 (%2s)%3").arg(selAnim.name).arg(QString::number(selAnim.duration, 'f', 2)).arg(loopTag));
+				IntType loops = std::clamp((int)g_ext_rig_import_loops.value(rootTl, 1), 1, 100);
+
+				tab_control_menu(self);
+				draw_button_menu(self, { StringType("tlextrigselectanim"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), animIdx, animDisplay, IntType(3022) });
+				tab_next(self);
+
+				tab_control_dragger(self);
+				draw_dragger(self, StringType("tlextrigimportloops"), sVar(dx), sVar(dy), dragger_width, loops, 0.1, IntType(1), IntType(100), IntType(1), IntType(1), GetExtTbx(122), IntType(3055));
+				tab_next(self);
+
+				tab_control_button_label(self);
+				if (draw_button_label(self, StringType("tlextrigimportanim"), sVar(dx), sVar(dy), halfW, icons_KEYFRAME, e_button_PRIMARY))
+					action_tl_ext_rig_import_anim(self);
+				if (draw_button_label(self, StringType("tlextrigreplaceanim"), sVar(dx) + halfW + 8.0, sVar(dy), halfW, icons_RESET, e_button_SECONDARY))
+					ext_rig_action_import_animation_for_tl(self, rootTl, animIdx, loops, true, true);
+				tab_next(self);
+			}
+
+			// Blend Shapes / Morph Targets
+			if (!rig->morphTargets.isEmpty())
+			{
+				int mIdx = std::clamp((int)g_extRigSelectedMorph.value(rootTl, 0), 0, (int)rig->morphTargets.size() - 1);
+				QVector<RealType> mWeights;
+				ext_rig_get_morph_weights_for_tl(rootTl, mWeights);
+				RealType curW = (mIdx < mWeights.size()) ? mWeights[mIdx] : 0.0;
+				RealType defW = rig->morphTargets[mIdx].defaultWeight;
+
+				tab_control_switch(self);
+				draw_button_collapse(self, StringType("ext_rig_morphs"), DsMap(global::collapse_map).Value(StringType("ext_rig_morphs")), null_, true, StringType("extrigmorphs"));
+				tab_next(self);
+
+				if (DsMap(global::collapse_map).Value(StringType("ext_rig_morphs")) > 0)
+				{
+					tab_collapse_start(self);
+
+					StringType morphDisplay = StringType(QString("%1 (%2%)").arg(rig->morphTargets[mIdx].name).arg((int)std::round(curW * 100.0)));
+					tab_control_menu(self);
+					draw_button_menu(self, { StringType("tlextrigmorphselect"), e_menu_LIST, sVar(dx), sVar(dy), sVar(dw), IntType(24), IntType(mIdx), morphDisplay, IntType(3028) });
+					tab_next(self);
+
+					tab_control_meter(self);
+					draw_meter(self, StringType("tlextrigmorphweight"), sVar(dx), sVar(dy), sVar(dw), round(curW * 100.0), IntType(0), IntType(100), round(defW * 100.0), IntType(1), GetExtTbx(97, true), IntType(3025));
+					tab_next(self);
+
+					// Show summary of active non-zero morph targets
+					QStringList activeParts;
+					for (int i = 0; i < rig->morphTargets.size(); i++)
+					{
+						RealType w = (i < mWeights.size()) ? mWeights[i] : 0.0;
+						if (std::abs((double)w - (double)rig->morphTargets[i].defaultWeight) > 0.005 || std::abs((double)w) > 0.005)
+							activeParts.append(QString("%1: %2%").arg(rig->morphTargets[i].name).arg((int)std::round(w * 100.0)));
+					}
+					if (!activeParts.isEmpty())
+					{
+						QString activeSummary = activeParts.mid(0, 6).join("  •  ");
+						if (activeParts.size() > 6)
+							activeSummary += QString("  (+%1)").arg(activeParts.size() - 6);
+						tab_control(self, IntType(18));
+						draw_label(self, { string_limit(StringType(activeSummary), sVar(dw)), sVar(dx), sVar(dy) + IntType(9), fa_left, fa_middle, global::c_accent, global::a_text_main, sInt(font_caption) });
+						tab_next(self);
+					}
+
+					tab_control_button_label(self);
+					if (draw_button_label(self, StringType("tlextrigmorphreset"), sVar(dx), sVar(dy), sVar(dw), icons_RESET, e_button_SECONDARY))
+						action_tl_ext_rig_reset_morphs(self);
+					tab_next(self);
+
+					tab_collapse_end(self);
+				}
+			}
+
+			tab_collapse_end(self);
+		}
+	}
+
+	// =========================================================================
+	// Volumetric Sky Clouds Actions (3031..3052) & Properties Panel
+	// =========================================================================
+	template<typename Mutator>
+	static void EditSkyCloudVol(ScopeAny self, Mutator&& mutate, IntType actionTag = 0, BoolType combine = true)
+	{
+		extern BoolType anim_layers_is_active_locked();
+		if (anim_layers_is_active_locked())
+			return;
+		IntType bgTl = null_;
+		if (global::_app && ds_list_valid(global::_app->project_timeline_list))
+		{
+			for (IntType i = 0; i < ds_list_size(global::_app->project_timeline_list); i++)
+			{
+				IntType tid = (IntType)DsList(global::_app->project_timeline_list).Value(i);
+				if (tid > 0 && instance_exists(tid) && ObjType(obj_timeline, tid)->type == e_tl_type_BACKGROUND)
+				{
+					bgTl = tid;
+					break;
+				}
+			}
+		}
+
+		ExtHistoryRecord rec;
+		rec.actionTag = actionTag;
+		BoolType createdAny = false;
+
+		if (bgTl != null_ && instance_exists(bgTl))
+		{
+			withOne (app, global::_app->id, self->id)
+			{
+				action_tl_play_break(ScopeAny(self));
+				global::_app->timeline_marker = round(global::_app->timeline_marker);
+			}
+
+			obj_timeline* bgObj = ObjType(obj_timeline, bgTl);
+			TlExtData baseExt = g_tlExtMap.contains(bgTl) ? g_tlExtMap[bgTl]
+				: (g_tlExtDefault.contains(bgTl) ? g_tlExtDefault[bgTl] : TlExtData());
+			if (!baseExt.has_sky_clouds_vol)
+			{
+				baseExt.has_sky_clouds_vol = true;
+				baseExt.sky_clouds_vol = g_bg_sky_clouds_vol;
+			}
+
+			QVector<IntType> targetKfs;
+			QVector<BoolType> targetCreated;
+			if (ds_list_valid(bgObj->keyframe_list))
+			{
+				if (bgObj->selected > 0)
+				{
+					for (IntType k = 0; k < ds_list_size(bgObj->keyframe_list); k++)
+					{
+						IntType kfid = (IntType)DsList(bgObj->keyframe_list).Value(k);
+						if (kfid > 0 && instance_exists(kfid) && ObjType(obj_keyframe, kfid)->selected > 0)
+						{
+							targetKfs.append(kfid);
+							targetCreated.append(false);
+						}
+					}
+				}
+				if (targetKfs.isEmpty())
+				{
+					RealType marker = global::_app->timeline_marker;
+					IntType foundKf = null_;
+					for (IntType k = 0; k < ds_list_size(bgObj->keyframe_list); k++)
+					{
+						IntType kfid = (IntType)DsList(bgObj->keyframe_list).Value(k);
+						if (kfid > 0 && instance_exists(kfid) && std::abs((RealType)ObjType(obj_keyframe, kfid)->position - marker) < 0.001)
+						{
+							foundKf = kfid;
+							break;
+						}
+					}
+					if (foundKf != null_)
+					{
+						targetKfs.append(foundKf);
+						targetCreated.append(false);
+					}
+					else
+					{
+						withOne (obj_timeline, bgTl, self->id)
+						{
+							IntType newKf = tl_keyframe_add(ScopeAny(self), marker);
+							if (bgObj->selected > 0)
+								tl_keyframe_select(newKf);
+							targetKfs.append(newKf);
+							targetCreated.append(true);
+							createdAny = true;
+						}
+					}
+				}
+			}
+
+			StringType tlSid = save_id_get(bgTl);
+			for (int i = 0; i < targetKfs.size(); i++)
+			{
+				IntType kfId = targetKfs[i];
+				BoolType wasNew = targetCreated[i];
+				BoolType hadExt = g_kfExtMap.contains(kfId);
+				TlExtData oldData = hadExt ? g_kfExtMap[kfId] : baseExt;
+				if (!oldData.has_sky_clouds_vol)
+				{
+					oldData.has_sky_clouds_vol = true;
+					oldData.sky_clouds_vol = g_bg_sky_clouds_vol;
+				}
+				if (!hadExt)
+					g_kfExtMap[kfId] = oldData;
+				else if (!g_kfExtMap[kfId].has_sky_clouds_vol)
+				{
+					g_kfExtMap[kfId].has_sky_clouds_vol = true;
+					g_kfExtMap[kfId].sky_clouds_vol = g_bg_sky_clouds_vol;
+				}
+
+				mutate(g_kfExtMap[kfId].sky_clouds_vol);
+				g_kfExtMap[kfId].has_sky_clouds_vol = true;
+
+				ExtKfSnapshot snap;
+				snap.tlSaveId = tlSid;
+				snap.pos = (RealType)ObjType(obj_keyframe, kfId)->position;
+				snap.hadKfBefore = !wasNew;
+				snap.hadExtBefore = hadExt;
+				snap.oldExt = oldData;
+				snap.newExt = g_kfExtMap[kfId];
+				rec.entries.append(snap);
+			}
+
+			withOne (obj_timeline, bgTl, self->id)
+			{
+				tl_update_values(ScopeAny(self));
+				self->update_matrix = true;
+			}
+		}
+		else
+		{
+			rec.hasBgVolChange = true;
+			rec.oldBgVol = g_bg_sky_clouds_vol;
+			mutate(g_bg_sky_clouds_vol);
+			rec.newBgVol = g_bg_sky_clouds_vol;
+		}
+
+		// Record Undo / Redo (coalescing slider drags cleanly on both Timeline and Project mode)
+		if (!rec.entries.isEmpty() || rec.hasBgVolChange)
+		{
+			withOne (app, global::_app->id, self->id)
+			{
+				history_pop(ScopeAny(self));
+				BoolType merged = false;
+				if (combine && !createdAny && actionTag != 0 && self->history_amount > IntType(0))
+				{
+					IntType topH = (IntType)self->history.Value(IntType(0));
+					if (topH != null_ && instance_exists(topH) &&
+						ObjType(obj_history, topH)->script == IntType(2948) &&
+						g_extHistoryMap.contains(topH) &&
+						g_extHistoryMap[topH].actionTag == actionTag)
+					{
+						ExtHistoryRecord& prev = g_extHistoryMap[topH];
+						if (rec.hasBgVolChange && prev.hasBgVolChange && rec.entries.isEmpty() && prev.entries.isEmpty())
+						{
+							prev.newBgVol = rec.newBgVol;
+							merged = true;
+						}
+						else if (!rec.hasBgVolChange && !prev.hasBgVolChange && prev.entries.size() == rec.entries.size() && !rec.entries.isEmpty())
+						{
+							BoolType sameTargets = true;
+							for (int i = 0; i < rec.entries.size(); i++)
+							{
+								if (prev.entries[i].tlSaveId != rec.entries[i].tlSaveId ||
+									std::abs(prev.entries[i].pos - rec.entries[i].pos) > 0.001)
+								{
+									sameTargets = false;
+									break;
+								}
+							}
+							if (sameTargets)
+							{
+								for (int i = 0; i < rec.entries.size(); i++)
+									prev.entries[i].newExt = rec.entries[i].newExt;
+								merged = true;
+							}
+						}
+					}
+				}
+				if (!merged)
+				{
+					history_push(ScopeAny(self));
+					IntType hobj = new_history(IntType(2948));
+					g_extHistoryMap[hobj] = rec;
+					self->history[IntType(0)] = hobj;
+				}
+				self->history_resource_update = true;
+			}
+		}
+
+		extern void render_invalidate_shadow_cache();
+		render_invalidate_shadow_cache();
+		global::render_samples = -IntType(1);
+	}
+
+	void action_background_sky_clouds_vol_style(ScopeAny self, VarType val)
+	{
+		IntType s = std::clamp((int)val, 0, 1);
+		EditSkyCloudVol(self, [s](SkyCloudVolParams& v) { v.style = s; }, 3031, false);
+	}
+	void action_background_sky_clouds_vol_reset(ScopeAny self)
+	{
+		EditSkyCloudVol(self, [](SkyCloudVolParams& v) { v = SkyCloudVolParams{}; }, 3032, false);
+	}
+	void action_background_sky_clouds_vol_density(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.density = std::clamp((double)(v.density * addMul + val / 100.0), 0.1, 5.0); }, 3033, true);
+	}
+	void action_background_sky_clouds_vol_coverage(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.coverage = std::clamp((double)(v.coverage * addMul + val / 100.0), 0.0, 1.0); }, 3034, true);
+	}
+	void action_background_sky_clouds_vol_bottom_soft(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.bottom_softness = std::clamp((double)(v.bottom_softness * addMul + val / 100.0), 0.02, 0.80); }, 3035, true);
+	}
+	void action_background_sky_clouds_vol_top_soft(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.top_softness = std::clamp((double)(v.top_softness * addMul + val / 100.0), 0.02, 0.80); }, 3036, true);
+	}
+	void action_background_sky_clouds_vol_anvil(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.anvil = std::clamp((double)(v.anvil * addMul + val / 100.0), 0.0, 1.0); }, 3037, true);
+	}
+	void action_background_sky_clouds_vol_noise_scale(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.noise_scale = std::clamp((double)(v.noise_scale * addMul + val / 100.0), 0.15, 5.0); }, 3038, true);
+	}
+	void action_background_sky_clouds_vol_detail(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.detail_strength = std::clamp((double)(v.detail_strength * addMul + val / 100.0), 0.0, 1.0); }, 3039, true);
+	}
+	void action_background_sky_clouds_vol_edge_soft(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.edge_softness = std::clamp((double)(v.edge_softness * addMul + val / 100.0), 0.0, 1.0); }, 3040, true);
+	}
+	void action_background_sky_clouds_vol_smooth_tex(ScopeAny self, VarType enable)
+	{
+		BoolType b = (enable > 0);
+		EditSkyCloudVol(self, [b](SkyCloudVolParams& v) { v.smooth_texture = b; }, 3041, false);
+	}
+	void action_background_sky_clouds_vol_evolution(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.evolution_speed = std::clamp((double)(v.evolution_speed * addMul + val / 100.0), 0.0, 4.0); }, 3042, true);
+	}
+	void action_background_sky_clouds_vol_sun_intensity(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.sun_intensity = std::clamp((double)(v.sun_intensity * addMul + val / 100.0), 0.0, 3.0); }, 3043, true);
+	}
+	void action_background_sky_clouds_vol_silver_lining(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.silver_lining = std::clamp((double)(v.silver_lining * addMul + val / 100.0), 0.0, 3.0); }, 3044, true);
+	}
+	void action_background_sky_clouds_vol_silver_spread(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.silver_spread = std::clamp((double)(v.silver_spread * addMul + val / 100.0), 0.05, 1.0); }, 3045, true);
+	}
+	void action_background_sky_clouds_vol_ambient(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.ambient = std::clamp((double)(v.ambient * addMul + val / 100.0), 0.0, 2.5); }, 3046, true);
+	}
+	void action_background_sky_clouds_vol_underside(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.underside_darkness = std::clamp((double)(v.underside_darkness * addMul + val / 100.0), 0.0, 1.0); }, 3047, true);
+	}
+	void action_background_sky_clouds_vol_night(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.night_brightness = std::clamp((double)(v.night_brightness * addMul + val / 100.0), 0.0, 2.0); }, 3048, true);
+	}
+	void action_background_sky_clouds_vol_ray_steps(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.ray_steps = std::clamp((int)std::llround((double)v.ray_steps * addMul + (double)val), 12, 96); }, 3049, true);
+	}
+	void action_background_sky_clouds_vol_light_steps(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.light_steps = std::clamp((int)std::llround((double)v.light_steps * addMul + (double)val), 1, 8); }, 3050, true);
+	}
+	void action_background_sky_clouds_vol_max_dist(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.max_distance = std::clamp((double)(v.max_distance * addMul + val / 100.0), 0.25, 4.0); }, 3051, true);
+	}
+	void action_background_sky_clouds_vol_horizon_fade(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.horizon_fade = std::clamp((double)(v.horizon_fade * addMul + val / 100.0), 0.20, 0.98); }, 3052, true);
+	}
+	void action_background_sky_clouds_vol_resolution(ScopeAny self, RealType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSkyCloudVol(self, [val, addMul](SkyCloudVolParams& v) { v.resolution_scale = std::clamp((double)(v.resolution_scale * addMul + val / 100.0), 0.25, 1.0); }, 3072, true);
+	}
+
+	// Called inside Project Properties -> Background -> Clouds whenever Volumetric mode is selected
+	void tab_background_sky_clouds_vol(ScopeAny self)
+	{
+		if (!SkyCloudsVolumetric())
+			return;
+
+		const SkyCloudVolParams vol = SkyCloudVolEffective();
+
+		// Surface thickness slider even when Advanced mode is off so layer depth is always tunable
+		if (!(sReal(setting_advanced_mode) > 0))
+		{
+			tab_control_dragger(self);
+			draw_dragger(self, /*"backgroundskycloudsthickness"*/ STR(3511), sVar(dx), sVar(dy), dragger_width, sVar(background_sky_clouds_thickness), IntType(2), IntType(0), no_limit, IntType(64), IntType(0), ObjType(obj_category, idInt(sVar(tab), background))->tbx_sky_clouds_thickness, ID_action_background_sky_clouds_thickness);
+			tab_next(self);
+		}
+
+		// Volumetric generation source: Texture / Procedural 3D
+		tab_control_togglebutton(self);
+		togglebutton_add(self, { StringType("bgcloudvolstyletex"), null_, IntType(0), vol.style == 0, IntType(3031) });
+		togglebutton_add(self, { StringType("bgcloudvolstyleproc"), null_, IntType(1), vol.style == 1, IntType(3031) });
+		draw_togglebutton(self, StringType("bgcloudvolstyle"), sVar(dx), sVar(dy), true, true);
+		tab_next(self);
+
+		const bool isProc = (vol.style == 1);
+
+		// 1. Shape, Density & Vertical Profile
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("sky_clouds_vol_shape"), DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_shape")), null_, true, StringType("bgcloudvolsecshape"));
+		tab_next(self);
+		if (DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_shape")) > 0)
+		{
+			tab_collapse_start(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvoldensity"), sVar(dx), sVar(dy), sVar(dw), round(vol.density * 100.0), IntType(10), IntType(500), IntType(100), IntType(5), GetExtTbx(98, true), IntType(3033));
+			tab_next(self);
+
+			if (isProc)
+			{
+				tab_control_meter(self);
+				draw_meter(self, StringType("bgcloudvolcoverage"), sVar(dx), sVar(dy), sVar(dw), round(vol.coverage * 100.0), IntType(0), IntType(100), IntType(55), IntType(1), GetExtTbx(99, true), IntType(3034));
+				tab_next(self);
+			}
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolbottomsoft"), sVar(dx), sVar(dy), sVar(dw), round(vol.bottom_softness * 100.0), IntType(2), IntType(80), IntType(20), IntType(1), GetExtTbx(100, true), IntType(3035));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvoltopsoft"), sVar(dx), sVar(dy), sVar(dw), round(vol.top_softness * 100.0), IntType(2), IntType(80), IntType(28), IntType(1), GetExtTbx(101, true), IntType(3036));
+			tab_next(self);
+
+			if (isProc)
+			{
+				tab_control_meter(self);
+				draw_meter(self, StringType("bgcloudvolanvil"), sVar(dx), sVar(dy), sVar(dw), round(vol.anvil * 100.0), IntType(0), IntType(100), IntType(0), IntType(1), GetExtTbx(102, true), IntType(3037));
+				tab_next(self);
+			}
+			else
+			{
+				tab_control_switch(self);
+				draw_switch(self, StringType("bgcloudvolsmoothtex"), sVar(dx), sVar(dy), vol.smooth_texture, IntType(3041), StringType("bgcloudvolsmoothtextip"));
+				tab_next(self);
+			}
+			tab_collapse_end(self);
+		}
+
+		// 2. 3D Noise & Detail (Procedural only)
+		if (isProc)
+		{
+			tab_control_switch(self);
+			draw_button_collapse(self, StringType("sky_clouds_vol_noise"), DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_noise")), null_, true, StringType("bgcloudvolsecnoise"));
+			tab_next(self);
+			if (DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_noise")) > 0)
+			{
+				tab_collapse_start(self);
+				tab_control_meter(self);
+				draw_meter(self, StringType("bgcloudvolnoisescale"), sVar(dx), sVar(dy), sVar(dw), round(vol.noise_scale * 100.0), IntType(15), IntType(500), IntType(100), IntType(5), GetExtTbx(103, true), IntType(3038));
+				tab_next(self);
+
+				tab_control_meter(self);
+				draw_meter(self, StringType("bgcloudvoldetail"), sVar(dx), sVar(dy), sVar(dw), round(vol.detail_strength * 100.0), IntType(0), IntType(100), IntType(35), IntType(1), GetExtTbx(104, true), IntType(3039));
+				tab_next(self);
+
+				tab_control_meter(self);
+				draw_meter(self, StringType("bgcloudvoledgesoft"), sVar(dx), sVar(dy), sVar(dw), round(vol.edge_softness * 100.0), IntType(0), IntType(100), IntType(30), IntType(1), GetExtTbx(105, true), IntType(3040));
+				tab_next(self);
+
+				tab_control_meter(self);
+				draw_meter(self, StringType("bgcloudvolevolution"), sVar(dx), sVar(dy), sVar(dw), round(vol.evolution_speed * 100.0), IntType(0), IntType(400), IntType(25), IntType(5), GetExtTbx(106, true), IntType(3042));
+				tab_next(self);
+				tab_collapse_end(self);
+			}
+		}
+
+		// 3. Lighting & Scattering
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("sky_clouds_vol_light"), DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_light")), null_, true, StringType("bgcloudvolseclight"));
+		tab_next(self);
+		if (DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_light")) > 0)
+		{
+			tab_collapse_start(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolsunintensity"), sVar(dx), sVar(dy), sVar(dw), round(vol.sun_intensity * 100.0), IntType(0), IntType(300), IntType(100), IntType(5), GetExtTbx(107, true), IntType(3043));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolsilverlining"), sVar(dx), sVar(dy), sVar(dw), round(vol.silver_lining * 100.0), IntType(0), IntType(300), IntType(50), IntType(5), GetExtTbx(108, true), IntType(3044));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolsilverspread"), sVar(dx), sVar(dy), sVar(dw), round(vol.silver_spread * 100.0), IntType(5), IntType(100), IntType(50), IntType(1), GetExtTbx(109, true), IntType(3045));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolambient"), sVar(dx), sVar(dy), sVar(dw), round(vol.ambient * 100.0), IntType(0), IntType(250), IntType(100), IntType(5), GetExtTbx(110, true), IntType(3046));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolunderside"), sVar(dx), sVar(dy), sVar(dw), round(vol.underside_darkness * 100.0), IntType(0), IntType(100), IntType(45), IntType(1), GetExtTbx(111, true), IntType(3047));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolnight"), sVar(dx), sVar(dy), sVar(dw), round(vol.night_brightness * 100.0), IntType(0), IntType(200), IntType(35), IntType(5), GetExtTbx(112, true), IntType(3048));
+			tab_next(self);
+			tab_collapse_end(self);
+		}
+
+		// 4. Quality & Distance
+		tab_control_switch(self);
+		draw_button_collapse(self, StringType("sky_clouds_vol_quality"), DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_quality")), null_, true, StringType("bgcloudvolsecquality"));
+		tab_next(self);
+		if (DsMap(global::collapse_map).Value(StringType("sky_clouds_vol_quality")) > 0)
+		{
+			tab_collapse_start(self);
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolraysteps"), sVar(dx), sVar(dy), sVar(dw), vol.ray_steps, IntType(12), IntType(96), IntType(48), IntType(2), GetExtTbx(113, false), IntType(3049));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvollightsteps"), sVar(dx), sVar(dy), sVar(dw), vol.light_steps, IntType(1), IntType(8), IntType(4), IntType(1), GetExtTbx(114, false), IntType(3050));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolmaxdist"), sVar(dx), sVar(dy), sVar(dw), round(vol.max_distance * 100.0), IntType(25), IntType(400), IntType(100), IntType(5), GetExtTbx(115, true), IntType(3051));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolhorizonfade"), sVar(dx), sVar(dy), sVar(dw), round(vol.horizon_fade * 100.0), IntType(20), IntType(98), IntType(72), IntType(1), GetExtTbx(116, true), IntType(3052));
+			tab_next(self);
+
+			tab_control_meter(self);
+			draw_meter(self, StringType("bgcloudvolresolution"), sVar(dx), sVar(dy), sVar(dw), round(vol.resolution_scale * 100.0), IntType(25), IntType(100), IntType(75), IntType(5), GetExtTbx(123, true), IntType(3072), StringType("bgcloudvolresolutiontip"));
+			tab_next(self);
+			tab_collapse_end(self);
+		}
+
+		tab_control_button_label(self);
+		if (draw_button_label(self, StringType("bgcloudvolreset"), sVar(dx), sVar(dy), sVar(dw), icons_RESET, e_button_SECONDARY))
+			action_background_sky_clouds_vol_reset(self);
+		tab_next(self);
 	}
 
 	// Legacy stub (properties now live natively inside the Frame Editor categories)
@@ -7940,7 +16000,7 @@ namespace CppProject
 		}
 
 		// 8. Character / Model Bone & IK Skeleton Gizmos (Live-Bending Warm Gold + Elbow Pivot)
-		if (g_setting_gizmo_bones && isSel && tlObj->type == e_tl_type_BODYPART)
+		if (g_setting_gizmo_bones && isSel && tlObj->type == e_tl_type_BODYPART && !ext_rig_is_bone_tl(tl))
 		{
 			if (tlObj->value.Value(e_value_IK_TARGET) != null_ && array_length(VarType::CreateRef(tlObj->part_joints_pos)) > IntType(1))
 			{
@@ -7962,6 +16022,8 @@ namespace CppProject
 				}
 			}
 		}
+		if (g_setting_gizmo_custom_bones && tlObj->type == e_tl_type_MODEL)
+			ext_rig_draw_overlays(self, view, tl);
 
 		// 9. Extended Feature Gizmos: Planar Mirror, 3D Volume, HDR Emissive Light, & Animation Modifiers
 		if (HasTlExt(tl))
@@ -8710,11 +16772,164 @@ namespace CppProject
 		}
 	}
 
+	extern void DisplacementSetObjectOverride(IntType dispMode, RealType pomDepth, IntType dispRes, IntType faceMask = IntType(63));
+	extern void DisplacementSetCurrentTimeline(IntType tlId);
+	static bool s_pbrUniformsOverridden = false;
+
+	static bool ResolveEffectivePbr(IntType tlId, TlExtData& outExt)
+	{
+		if (HasTlExt(tlId))
+		{
+			const TlExtData& ext = GetTlExt(tlId);
+			if (ext.pbr_override_enable)
+			{
+				outExt = ext;
+				return true;
+			}
+		}
+		obj_timeline* tlObj = FindSubAssetOpt(obj_timeline, Object, tlId);
+		if (tlObj && tlObj->part_of != null_ && HasTlExt((IntType)tlObj->part_of))
+		{
+			const TlExtData& pext = GetTlExt((IntType)tlObj->part_of);
+			if (pext.pbr_override_enable)
+			{
+				outExt = pext;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void tl_ext_get_effective_pbr_disp(IntType tlId, IntType& outMode, IntType& outFaceMask)
+	{
+		extern IntType g_project_render_pbr_disp_mode;
+		TlExtData effPbr;
+		if (ResolveEffectivePbr(tlId, effPbr))
+		{
+			outMode = (effPbr.pbr_disp_mode >= 0) ? effPbr.pbr_disp_mode : g_project_render_pbr_disp_mode;
+			outFaceMask = effPbr.pbr_face_mask & IntType(63);
+		}
+		else
+		{
+			outMode = g_project_render_pbr_disp_mode;
+			outFaceMask = IntType(63);
+		}
+	}
+
+	static void SubmitPbrShaderUniforms(
+		Shader* sh, RealType normalStrength, IntType pomEnable, RealType pomDepth, IntType pomSamples,
+		IntType faceMask, const double ox[3], const double oy[3], const double oz[3])
+	{
+		if (!sh)
+			return;
+		IntType uNormStr = sh->GetUniformIndex(StringType("uPbrNormalStrength"));
+		IntType uPomEn = sh->GetUniformIndex(StringType("uPbrPomEnable"));
+		IntType uPomDepth = sh->GetUniformIndex(StringType("uPbrPomDepth"));
+		IntType uPomSamples = sh->GetUniformIndex(StringType("uPbrPomSamples"));
+		IntType uFaceMask = sh->GetUniformIndex(StringType("uPbrFaceMask"));
+		IntType uObjX = sh->GetUniformIndex(StringType("uPbrObjX"));
+		IntType uObjY = sh->GetUniformIndex(StringType("uPbrObjY"));
+		IntType uObjZ = sh->GetUniformIndex(StringType("uPbrObjZ"));
+		if (uNormStr < 0 && uPomEn < 0 && uPomDepth < 0 && uPomSamples < 0 &&
+		    uFaceMask < 0 && uObjX < 0 && uObjY < 0 && uObjZ < 0)
+			return;
+		GFX->SubmitBatch();
+		if (uNormStr >= 0)
+			sh->SubmitFloat(uNormStr, normalStrength);
+		if (uPomEn >= 0)
+			sh->SubmitInt(uPomEn, pomEnable);
+		if (uPomDepth >= 0)
+			sh->SubmitFloat(uPomDepth, pomDepth);
+		if (uPomSamples >= 0)
+			sh->SubmitInt(uPomSamples, pomSamples);
+		if (uFaceMask >= 0)
+			sh->SubmitInt(uFaceMask, faceMask & IntType(63));
+		if (uObjX >= 0)
+			sh->SubmitVec4(uObjX, ox[0], ox[1], ox[2], 0.0);
+		if (uObjY >= 0)
+			sh->SubmitVec4(uObjY, oy[0], oy[1], oy[2], 0.0);
+		if (uObjZ >= 0)
+			sh->SubmitVec4(uObjZ, oz[0], oz[1], oz[2], 0.0);
+	}
+
+	void tl_ext_reset_pbr_render_state()
+	{
+		DisplacementSetCurrentTimeline(null_);
+		DisplacementSetObjectOverride(-1, -1.0, -1, IntType(63));
+		if (s_pbrUniformsOverridden)
+		{
+			Shader* sh = GFX ? GFX->shader : nullptr;
+			extern IntType g_project_render_pbr_disp_mode;
+			extern RealType g_project_render_pbr_pom_depth;
+			extern IntType g_project_render_pbr_pom_samples;
+			extern RealType g_project_render_pbr_normal_strength;
+			IntType defPomEn = (global::_app && global::_app->project_render_material_maps > 0 && g_project_render_pbr_disp_mode == IntType(3)) ? IntType(1) : IntType(0);
+			static const double kIdX[3] = { 1.0, 0.0, 0.0 };
+			static const double kIdY[3] = { 0.0, 1.0, 0.0 };
+			static const double kIdZ[3] = { 0.0, 0.0, 1.0 };
+			SubmitPbrShaderUniforms(sh, g_project_render_pbr_normal_strength, defPomEn, g_project_render_pbr_pom_depth, g_project_render_pbr_pom_samples, IntType(63), kIdX, kIdY, kIdZ);
+			s_pbrUniformsOverridden = false;
+		}
+	}
+
 	void tl_ext_setup_render_uniforms(IntType tlId)
 	{
+		DisplacementSetCurrentTimeline(tlId);
 		Shader* sh = GFX ? GFX->shader : nullptr;
 		if (!sh)
 			return;
+
+		// Per-timeline / parent-part PBR overrides (displacement mesh + shader POM/normal + face mask)
+		TlExtData effPbr;
+		if (ResolveEffectivePbr(tlId, effPbr))
+		{
+			extern IntType g_project_render_pbr_disp_mode;
+			extern RealType g_project_render_pbr_pom_depth;
+			extern IntType g_project_render_pbr_disp_res;
+			extern IntType g_project_render_pbr_pom_samples;
+			extern RealType g_project_render_pbr_normal_strength;
+
+			IntType effDispMode = (effPbr.pbr_disp_mode >= 0) ? effPbr.pbr_disp_mode : g_project_render_pbr_disp_mode;
+			RealType effPomDepth = (effPbr.pbr_pom_depth >= 0.0) ? effPbr.pbr_pom_depth : g_project_render_pbr_pom_depth;
+			IntType effDispRes = (effPbr.pbr_disp_res > 0) ? effPbr.pbr_disp_res : g_project_render_pbr_disp_res;
+			IntType effPomSamples = (effPbr.pbr_pom_samples > 0) ? effPbr.pbr_pom_samples : g_project_render_pbr_pom_samples;
+			RealType effNormStr = (effPbr.pbr_normal_strength >= 0.0) ? effPbr.pbr_normal_strength : g_project_render_pbr_normal_strength;
+			IntType effFaceMask = effPbr.pbr_face_mask & IntType(63);
+
+			double ox[3] = { 1.0, 0.0, 0.0 };
+			double oy[3] = { 0.0, 1.0, 0.0 };
+			double oz[3] = { 0.0, 0.0, 1.0 };
+			if (effFaceMask != IntType(63))
+			{
+				obj_timeline* tlObj = FindSubAssetOpt(obj_timeline, Object, tlId);
+				if (tlObj)
+				{
+					const Matrix& wm = tlObj->matrix_render.matrix;
+					auto normCol = [](double x, double y, double z, double out[3]) {
+						double l = std::sqrt(x * x + y * y + z * z);
+						if (l > 1e-6 && std::isfinite(l)) { out[0] = x / l; out[1] = y / l; out[2] = z / l; }
+					};
+					normCol(wm.m[0], wm.m[1], wm.m[2], ox);
+					normCol(wm.m[4], wm.m[5], wm.m[6], oy);
+					normCol(wm.m[8], wm.m[9], wm.m[10], oz);
+				}
+			}
+
+			DisplacementSetObjectOverride(effDispMode, effPomDepth, effDispRes, effFaceMask);
+			IntType pomEn = (global::_app && global::_app->project_render_material_maps > 0 && effDispMode == IntType(3)) ? IntType(1) : IntType(0);
+			SubmitPbrShaderUniforms(sh, effNormStr, pomEn, effPomDepth, effPomSamples, effFaceMask, ox, oy, oz);
+			s_pbrUniformsOverridden = true;
+		}
+		else
+		{
+			if (s_pbrUniformsOverridden)
+			{
+				tl_ext_reset_pbr_render_state();
+				DisplacementSetCurrentTimeline(tlId);
+			}
+			else
+				DisplacementSetObjectOverride(-1, -1.0, -1, IntType(63));
+		}
 
 		IntType uIsMirror = sh->GetUniformIndex(StringType("uIsPlanarMirror"));
 		int sampleDepth = g_rendering_planar_mirror ? ((int)g_mirror_render_depth + 1) : 0;
@@ -8730,10 +16945,14 @@ namespace CppProject
 				if (uIsMirror >= 0)
 				{
 					GFX->SubmitBatch();
-					sh->SubmitInt(uIsMirror, 1);
+					MirrorRenderMeta meta = g_mirror_depth_meta[sampleDepth].value(tlId);
+					sh->SubmitInt(uIsMirror, meta.mode);
 					IntType uStr = sh->GetUniformIndex(StringType("uMirrorStrength"));
 					if (uStr >= 0)
 						sh->SubmitFloat(uStr, ext.mirror_strength);
+					IntType uMask = sh->GetUniformIndex(StringType("uMirrorFaceMask"));
+					if (uMask >= 0)
+						sh->SubmitVec4(uMask, meta.faceMask.Real(X_), meta.faceMask.Real(Y_), meta.faceMask.Real(Z_), meta.faceMask.Real(W_));
 					MatrixType mvp = g_mirror_depth_vps[sampleDepth][tlId];
 					IntType uVPX = sh->GetUniformIndex(StringType("uMirrorVPX"));
 					IntType uVPY = sh->GetUniformIndex(StringType("uMirrorVPY"));
@@ -8744,6 +16963,36 @@ namespace CppProject
 						sh->SubmitVec4(uVPY, mvp.Real(1), mvp.Real(5), mvp.Real(9), mvp.Real(13));
 					if (uVPW >= 0)
 						sh->SubmitVec4(uVPW, mvp.Real(3), mvp.Real(7), mvp.Real(11), mvp.Real(15));
+					if (meta.mode == 3)
+					{
+						IntType uVP1X = sh->GetUniformIndex(StringType("uMirrorVP1X"));
+						IntType uVP1Y = sh->GetUniformIndex(StringType("uMirrorVP1Y"));
+						IntType uVP1W = sh->GetUniformIndex(StringType("uMirrorVP1W"));
+						if (uVP1X >= 0)
+							sh->SubmitVec4(uVP1X, meta.vp1.Real(0), meta.vp1.Real(4), meta.vp1.Real(8), meta.vp1.Real(12));
+						if (uVP1Y >= 0)
+							sh->SubmitVec4(uVP1Y, meta.vp1.Real(1), meta.vp1.Real(5), meta.vp1.Real(9), meta.vp1.Real(13));
+						if (uVP1W >= 0)
+							sh->SubmitVec4(uVP1W, meta.vp1.Real(3), meta.vp1.Real(7), meta.vp1.Real(11), meta.vp1.Real(15));
+						IntType uVP2X = sh->GetUniformIndex(StringType("uMirrorVP2X"));
+						IntType uVP2Y = sh->GetUniformIndex(StringType("uMirrorVP2Y"));
+						IntType uVP2W = sh->GetUniformIndex(StringType("uMirrorVP2W"));
+						if (uVP2X >= 0)
+							sh->SubmitVec4(uVP2X, meta.vp2.Real(0), meta.vp2.Real(4), meta.vp2.Real(8), meta.vp2.Real(12));
+						if (uVP2Y >= 0)
+							sh->SubmitVec4(uVP2Y, meta.vp2.Real(1), meta.vp2.Real(5), meta.vp2.Real(9), meta.vp2.Real(13));
+						if (uVP2W >= 0)
+							sh->SubmitVec4(uVP2W, meta.vp2.Real(3), meta.vp2.Real(7), meta.vp2.Real(11), meta.vp2.Real(15));
+						IntType uAx0 = sh->GetUniformIndex(StringType("uMirrorAxis0"));
+						IntType uAx1 = sh->GetUniformIndex(StringType("uMirrorAxis1"));
+						IntType uAx2 = sh->GetUniformIndex(StringType("uMirrorAxis2"));
+						if (uAx0 >= 0)
+							sh->SubmitVec4(uAx0, meta.axis0.Real(X_), meta.axis0.Real(Y_), meta.axis0.Real(Z_), meta.axis0.Real(W_));
+						if (uAx1 >= 0)
+							sh->SubmitVec4(uAx1, meta.axis1.Real(X_), meta.axis1.Real(Y_), meta.axis1.Real(Z_), meta.axis1.Real(W_));
+						if (uAx2 >= 0)
+							sh->SubmitVec4(uAx2, meta.axis2.Real(X_), meta.axis2.Real(Y_), meta.axis2.Real(Z_), meta.axis2.Real(W_));
+					}
 					IntType sMirror = sh->GetSamplerIndex(StringType("uMirrorTexture"));
 					if (sMirror >= 0)
 					{

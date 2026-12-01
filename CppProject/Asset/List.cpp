@@ -79,7 +79,7 @@ namespace CppProject
 		if (vec.size() == 0)
 			return -1;
 
-		IntType maxPrio = 0, maxId = 0, i = 0;
+		IntType maxPrio = vec[0].prio, maxId = 0, i = 0;
 		for (auto it = vec.begin(); it != vec.end(); it++, i++)
 		{
 			if (it->prio > maxPrio)

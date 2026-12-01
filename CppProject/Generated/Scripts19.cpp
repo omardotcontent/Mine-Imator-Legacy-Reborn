@@ -1067,6 +1067,11 @@ namespace CppProject
 			}
 			if (ObjType(obj_keybind, global::keybinds.Value(e_keybind_SNAP))->pressed)
 				sReal(setting_snap) = !(sReal(setting_snap) > 0);
+			if (keyboard_check_pressed((IntType)'L') && !keyboard_check(vk_control) && !keyboard_check(vk_shift) && !keyboard_check(vk_alt))
+			{
+				extern IntType g_setting_rot_space;
+				g_setting_rot_space = (g_setting_rot_space == IntType(0)) ? IntType(1) : IntType(0);
+			}
 		}
 		else
 			if (sBool(textbox_jump) || (sBool(textbox_isediting) && keyboard_check_pressed(vk_tab)))
