@@ -989,6 +989,18 @@ namespace CppProject
 			return ang + 360.0 * std::round((ref - ang) / 360.0);
 		}
 
+		RealType RotationTwistAngle(const MatrixType& rotation, IntType axis)
+		{
+			const IntType first = (axis + 1) % 3;
+			const IntType second = (axis + 2) % 3;
+			const RealType* m = rotation.matrix.m;
+			// The sum and difference in the perpendicular plane give the twist about the drag axis.
+			const RealType cosine = m[first * 5] + m[second * 5];
+			const RealType sine = m[first + second * 4] - m[second + first * 4];
+			// A perpendicular half-turn has no defined twist. Use zero as its snap origin.
+			return std::hypot(sine, cosine) > 1e-6 ? std::atan2(sine, cosine) * RADTODEG : 0.0;
+		}
+
 		VecType DecomposeMineImatorEuler(const MatrixType& mat, const VecType& ref)
 		{
 			const RealType* m = mat.matrix.m;
@@ -1147,11 +1159,17 @@ namespace CppProject
 				}
 				else
 				{
-					RealType axesang = sReal(view_control_move_distance);
-					if (!(sVar(setting_snap_absolute) > 0) && sReal(dragger_snap) > 0)
-						axesang = snap(axesang, snapval);
-					else if (!(sReal(dragger_snap) > 0))
-						axesang = snap(axesang, snap_min);
+					const bool localSpace = rotSpace == IntType(0);
+					const MatrixType rStart = matrix_build(0.0, 0.0, 0.0, g_rot_drag_start_euler.x, g_rot_drag_start_euler.y, g_rot_drag_start_euler.z, 1.0, 1.0, 1.0);
+					const MatrixType rStartInSpace = localSpace ? rStart : matrix_multiply(rStart, g_rot_drag_parent_rot);
+					RealType snapOrigin = 0.0;
+					if (sReal(dragger_snap) > 0 && sVar(setting_snap_absolute) > 0)
+					{
+						snapOrigin = RotationTwistAngle(rStartInSpace, global::axis_edit);
+						if (localSpace)
+							snapOrigin = UnwrapAngleNear(snapOrigin, g_rot_drag_start_euler.Real(global::axis_edit));
+					}
+					const RealType axesang = (RealType)snap(snapOrigin + sReal(view_control_move_distance), snapval) - snapOrigin;
 					MatrixType rDelta;
 					if (global::axis_edit == X_)
 						rDelta = matrix_build(0.0, 0.0, 0.0, axesang, 0.0, 0.0, 1.0, 1.0, 1.0);
@@ -1160,10 +1178,9 @@ namespace CppProject
 					else
 						rDelta = matrix_build(0.0, 0.0, 0.0, 0.0, 0.0, axesang, 1.0, 1.0, 1.0);
 
-					MatrixType rStart = matrix_build(0.0, 0.0, 0.0, g_rot_drag_start_euler.x, g_rot_drag_start_euler.y, g_rot_drag_start_euler.z, 1.0, 1.0, 1.0);
-					MatrixType rNew = (rotSpace == IntType(0))
+					MatrixType rNew = localSpace
 						? matrix_multiply(rDelta, rStart)
-						: matrix_multiply(matrix_multiply(matrix_multiply(rStart, g_rot_drag_parent_rot), rDelta), matrix_inverse(g_rot_drag_parent_rot));
+						: matrix_multiply(matrix_multiply(rStartInSpace, rDelta), matrix_inverse(g_rot_drag_parent_rot));
 
 					VecType newEuler = DecomposeMineImatorEuler(rNew, g_rot_drag_last_euler);
 					g_rot_drag_last_euler = newEuler;
