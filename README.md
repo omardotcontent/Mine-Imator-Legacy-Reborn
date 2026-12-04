@@ -1,9 +1,10 @@
 # Mine-imator: Legacy Reborn Build
 
 <p align="center">
-  <img src="https://www.mineimatorforums.com/uploads/monthly_2021_08/image.png.4699187f1f02be8222a5bf5100c1738f.png" width="800" alt="Mine-imator Banner"/>
+  <img width="1000" height="260" alt="Mi:LR Banner" src="https://github.com/user-attachments/assets/aa8d8e23-735b-456a-81dd-2bcac023e404" />
+
   <br/><br/>
-  <img src="https://www.mineimatorforums.com/uploads/monthly_2023_03/336815532_programview.png.9212aa1f6d1bed63411408aa5e905ce0.png" width="800" alt="Program View"/>
+  <img width="1914" height="999" alt="Program Preview" src="https://github.com/user-attachments/assets/50eb4b4f-56d5-4abb-8ad6-f8ad824a9145" />
 </p>
 
 **Mine-imator: Legacy Reborn Build** is an unofficial enhanced edition of Mine-imator created and maintained by **OmarDotContent**, built on top of **Mine-imator 2.0.2 Continuation Build (1.0.15 Alpha 1)** with **Minecraft 26.3** assets.
