@@ -2,7 +2,6 @@
 
 <p align="center">
   <img width="1000" height="260" alt="Mi:LR Banner" src="https://github.com/user-attachments/assets/aa8d8e23-735b-456a-81dd-2bcac023e404" />
-
   <br/><br/>
   <img width="1914" height="999" alt="Program Preview" src="https://github.com/user-attachments/assets/50eb4b4f-56d5-4abb-8ad6-f8ad824a9145" />
 </p>
