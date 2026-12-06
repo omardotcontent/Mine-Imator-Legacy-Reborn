@@ -95,6 +95,12 @@ namespace CppProject
 		}
 
 		QByteArray data = file.readAll();
+		if (data.size() < 4096)
+		{
+			WARNING("Truncated region file: " + filename);
+			loadStatus = LOAD_ERROR;
+			return;
+		}
 
 		// Read chunk offsets
 		QVector<IntType> offsets;
@@ -102,11 +108,11 @@ namespace CppProject
 		for (uint16_t i = 0; i < maxChunks; i++)
 		{
 			uint8_t b1, b2, b3;
-			b1 = data.at(i * 4 + 0);
-			b2 = data.at(i * 4 + 1);
-			b3 = data.at(i * 4 + 2);
-			IntType offset = ((b1 << 16) | (b2 << 8) | b3) << 12;
-			if (offset > 0)
+			b1 = (uint8_t)data.at(i * 4 + 0);
+			b2 = (uint8_t)data.at(i * 4 + 1);
+			b3 = (uint8_t)data.at(i * 4 + 2);
+			IntType offset = ((IntType)((b1 << 16) | (b2 << 8) | b3)) << 12;
+			if (offset >= 4096 && offset + 5 <= data.size())
 				offsets.append(offset);
 		}
 
@@ -121,17 +127,36 @@ namespace CppProject
 		for (IntType i = 0; i < numChunks; i++)
 		{
 			IntType offset = offsets[i];
-			uint8_t b1, b2, b3, b4;
-			b1 = data.at(offset + 0);
-			b2 = data.at(offset + 1);
-			b3 = data.at(offset + 2);
-			b4 = data.at(offset + 3);
-			IntType length = (b1 << 24) | (b2 << 16) | (b3 << 8) | b4;
+			if (offset < 4096 || offset + 5 > data.size())
+				continue;
+			uint8_t b1 = (uint8_t)data.at(offset + 0);
+			uint8_t b2 = (uint8_t)data.at(offset + 1);
+			uint8_t b3 = (uint8_t)data.at(offset + 2);
+			uint8_t b4 = (uint8_t)data.at(offset + 3);
+			uint8_t compressionType = (uint8_t)data.at(offset + 4);
+			IntType length = ((IntType)b1 << 24) | ((IntType)b2 << 16) | ((IntType)b3 << 8) | (IntType)b4;
+			if (length <= 1 || offset + 4 + length > data.size())
+			{
+				WARNING("Invalid chunk length in region " + name);
+				continue;
+			}
 
 			QByteArray chunkData;
-			if (!Gzip::Decompress(data.constData() + offset + 5, length - 1, chunkData))
+			if (compressionType == 3) // Uncompressed (Java 1.15.1+)
 			{
-				WARNING("Error decompressing chunk");
+				chunkData = QByteArray(data.constData() + offset + 5, (int)(length - 1));
+			}
+			else if (compressionType == 1 || compressionType == 2) // GZip or Zlib
+			{
+				if (!Gzip::Decompress(data.constData() + offset + 5, length - 1, chunkData))
+				{
+					WARNING("Error decompressing chunk");
+					continue;
+				}
+			}
+			else
+			{
+				WARNING("Unsupported chunk compression type " + NumStr(compressionType));
 				continue;
 			}
 

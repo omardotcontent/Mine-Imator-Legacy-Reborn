@@ -97,8 +97,13 @@ namespace CppProject
 		if (sVar(popup_ani) == IntType(1))
 		{
 			if (idInt(sInt(popup), load_object) > 0 && idInt(sInt(popup), load_script) > 0)
-				withOne (obj_resource, idInt(sInt(popup), load_object), self->id)
-					script_execute(ScopeAny(self), { idInt(global::_app->popup, load_script) });
+			{
+				if (instance_exists(idInt(sInt(popup), load_object)))
+					withOne (obj_resource, idInt(sInt(popup), load_object), self->id)
+						script_execute(ScopeAny(self), { idInt(global::_app->popup, load_script) });
+				else
+					load_next(self);
+			}
 			
 		}
 		sVar(dx) += IntType(8);

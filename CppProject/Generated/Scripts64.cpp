@@ -678,7 +678,7 @@ namespace CppProject
 			ds_list_destroy(sInt(model_hide_list));
 		if (sInt(model_shape_hide_list) != null_)
 			ds_list_destroy(sInt(model_shape_hide_list));
-		if (sInt(model_shape_vbuffer_map) != null_)
+		if (sInt(model_shape_vbuffer_map) != null_ && ds_map_valid(sInt(model_shape_vbuffer_map)))
 		{
 			VarType key = ds_map_find_first(sInt(model_shape_vbuffer_map));
 			while (!is_undefined(key))
@@ -689,9 +689,13 @@ namespace CppProject
 			}
 			
 			ds_map_destroy(sInt(model_shape_vbuffer_map));
+			sInt(model_shape_vbuffer_map) = null_;
 		}
-		if (sInt(model_shape_alpha_map) != null_)
+		if (sInt(model_shape_alpha_map) != null_ && ds_map_valid(sInt(model_shape_alpha_map)))
+		{
 			ds_map_destroy(sInt(model_shape_alpha_map));
+			sInt(model_shape_alpha_map) = null_;
+		}
 		if (global::temp_creator != global::_app->bench_settings)
 		{
 			if (sVar(model_tex) != null_ && instance_exists(sVar(model_tex)))
@@ -1008,7 +1012,9 @@ namespace CppProject
 		if (val == IntType(0))
 			return null_;
 		if (val == null_)
-			return sVar(shape_tex);
+			return (sVar(shape_tex) != null_ && instance_exists(sVar(shape_tex))) ? sVar(shape_tex) : VarType(null_);
+		if (!instance_exists(val))
+			return null_;
 		if (idVar(val, type) == e_tl_type_CAMERA)
 		{
 			if (surface_exists((IntType)(idVar(val, cam_surf))))

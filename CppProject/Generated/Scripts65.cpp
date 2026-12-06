@@ -121,11 +121,20 @@ namespace CppProject
 	
 	void temp_particles_type_clear(ScopeAny self)
 	{
-		while (ds_list_size(sInt(pc_type_list)))
-			withOne (obj_particle_type, DsList(sInt(pc_type_list)).Value(IntType(0)), self->id)
-				instance_destroy(ScopeAny(self));
-		
-		
+		if (!ds_list_valid(sInt(pc_type_list)))
+			return;
+		while (ds_list_size(sInt(pc_type_list)) > IntType(0))
+		{
+			IntType prevSize = ds_list_size(sInt(pc_type_list));
+			VarType ptypeId = DsList(sInt(pc_type_list)).Value(IntType(0));
+			if (instance_exists(ptypeId))
+			{
+				withOne (obj_particle_type, ptypeId, self->id)
+					instance_destroy(ScopeAny(self));
+			}
+			if (ds_list_valid(sInt(pc_type_list)) && ds_list_size(sInt(pc_type_list)) == prevSize)
+				ds_list_delete(sInt(pc_type_list), IntType(0));
+		}
 	}
 	
 	IntType temp_particles_type_duplicate(ScopeAny self, VarType type)

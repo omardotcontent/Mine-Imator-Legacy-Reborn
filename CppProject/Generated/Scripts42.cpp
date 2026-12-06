@@ -150,7 +150,8 @@ namespace CppProject
 	
 	void menu_settings_set(ScopeAny self, VarType xx, VarType yy, StringType name, RealType buttonheight)
 	{
-		sVar(settings_menu_busy_prev) = sVar(window_busy);
+		if (sVar(window_busy) != /*"settingsmenu"*/ STR(1139))
+			sVar(settings_menu_busy_prev) = sVar(window_busy);
 		sVar(window_busy) = /*"settingsmenu"*/ STR(1139);
 		sVar(window_focus) = /*""*/ STR(0);
 		app_mouse_clear(self);
@@ -351,26 +352,20 @@ namespace CppProject
 	void popup_about_draw(ScopeAny self)
 	{
 		draw_box(sVar(dx), sVar(dy), sVar(dw), IntType(146), false, global::c_overlay, global::a_overlay);
+		RealType aboutLogoScale = min({ 1.0, 80.0 / max({ 1.0, (RealType)sprite_get_height(ID_spr_logo) }), max({ 80.0, (RealType)sVar(dw) - 32.0 }) / max({ 1.0, (RealType)sprite_get_width(ID_spr_logo) }) });
 		gpu_set_tex_filter(true);
-		draw_sprite_ext(ID_spr_logo, IntType(0), (IntType)(sVar(dx) + (RealType)sVar(dw) / 2.0), (IntType)(sVar(dy) + IntType(48)), .75, .75, 0.0, c_white, draw_get_alpha());
+		draw_sprite_ext(ID_spr_logo, IntType(0), (IntType)(sVar(dx) + (RealType)sVar(dw) / 2.0), (IntType)(sVar(dy) + IntType(48)), aboutLogoScale, aboutLogoScale, 0.0, c_white, draw_get_alpha());
 		gpu_set_tex_filter(false);
 		draw_set_font(sInt(font_value));
-		VarType text;
-		RealType width, textx;
-		text = text_get({ /*"aboutversion"*/ STR(2143), mineimator_version_full }) + text_get({ /*"aboutreleasedate"*/ STR(2144), mineimator_version_date });
-		width = string_width(text);
-		textx = floor(sVar(dx) + (RealType)sVar(dw) / 2.0 - width / 2.0);
-		VarType version = text_get({ /*"aboutversion"*/ STR(2143), mineimator_version_full }) + ((global::trial_version > 0) ? /*" "*/ STR(17) + text_get({ /*"startuptrial"*/ STR(2145) }) : /*""*/ STR(0));
-		draw_button_text(self, { version, textx, sVar(dy) + IntType(92), ID_popup_open_url, link_website, link_website });
-		textx += string_width(version);
-		draw_label(self, { text_get({ /*"aboutreleasedate"*/ STR(2144), mineimator_version_date }), textx, sVar(dy) + IntType(92), fa_left, fa_bottom, global::c_text_secondary, global::a_text_secondary });
-		draw_label(self, { StringType("Legacy Reborn Mod • by OmarDotContent"), floor(sVar(content_x) + ((RealType)sVar(content_width) / 2.0)), sVar(dy) + IntType(113), fa_center, fa_bottom, global::c_text_secondary, global::a_text_secondary, sInt(font_value) });
+		VarType version = mineimator_version_extra + ((global::trial_version > 0) ? /*" "*/ STR(17) + text_get({ /*"startuptrial"*/ STR(2145) }) : /*""*/ STR(0));
+		RealType textx = floor(sVar(dx) + (RealType)sVar(dw) / 2.0 - string_width(version) / 2.0);
+		draw_button_text(self, { version, textx, sVar(dy) + IntType(108), ID_popup_open_url, link_website, link_website });
 		RealType mctext, mctextx;
 		mctext = string_width(text_get({ /*"aboutminecraftpre"*/ STR(2146) }) + text_get({ /*"aboutminecraft"*/ STR(2147) }));
 		mctextx = floor(sVar(content_x) + ((RealType)sVar(content_width) / 2.0) - (mctext / 2.0));
-		draw_label(self, { text_get({ /*"aboutminecraftpre"*/ STR(2146) }), mctextx, sVar(dy) + IntType(134), fa_left, fa_bottom, global::c_text_secondary, global::a_text_secondary });
+		draw_label(self, { text_get({ /*"aboutminecraftpre"*/ STR(2146) }), mctextx, sVar(dy) + IntType(130), fa_left, fa_bottom, global::c_text_secondary, global::a_text_secondary });
 		mctextx += string_width(text_get({ /*"aboutminecraftpre"*/ STR(2146) }));
-		draw_button_text(self, { text_get({ /*"aboutminecraft"*/ STR(2147) }), mctextx, sVar(dy) + IntType(134), ID_popup_open_url, link_minecraft, link_minecraft });
+		draw_button_text(self, { text_get({ /*"aboutminecraft"*/ STR(2147) }), mctextx, sVar(dy) + IntType(130), ID_popup_open_url, link_minecraft, link_minecraft });
 		VarType buttonx, buttony;
 		buttonx = sVar(content_x) + IntType(12);
 		buttony = sVar(content_y) + sVar(content_height) - (IntType(12) + IntType(28));

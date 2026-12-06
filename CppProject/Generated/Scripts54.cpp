@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Asset/MeshFiles.hpp"
 
 #include <QDir>
@@ -82,6 +83,17 @@ namespace CppProject
 	
 	void res_load(ScopeAny self, BoolType reload)
 	{
+		if (!AsyncLoader::Instance().IsSyncResLoadActive() && global::_app != nullptr &&
+			global::_app->window_state != /*"load_assets"*/ STR(95) &&
+			global::_app->window_state != /*"new_assets"*/ STR(94))
+		{
+			if (AsyncLoader::Instance().QueueResourceLoad(self->id, reload, global::load_folder, global::save_folder))
+			{
+				res_update_display_name(Scope<obj_resource>(self));
+				return;
+			}
+		}
+
 		StringType fn = global::load_folder + /*"/"*/ STR(16) + sVar(filename);
 		const bool externalMesh = sVar(type) == e_res_type_MODEL && IsExternalMesh(fn.QStr());
 		if (externalMesh)

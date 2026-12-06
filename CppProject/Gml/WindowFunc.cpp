@@ -29,45 +29,98 @@ namespace CppProject
 	{
 	#if defined(OS_WINDOWS)
 		if (AppWindow::mouseEnableLock)
-			return QCursor::pos().x() / App->scale;
+		{
+			if (AppWin->winMouseLockActive)
+			{
+				int physDx = QCursor::pos().x() - AppWin->winMouseLockPhysPos.x();
+				if (physDx == 0)
+					return AppWin->winMouseLockLogicalPos.x();
+				double totalX = AppWin->mouseLockRemX + (double)physDx / App->scale;
+				return AppWin->winMouseLockLogicalPos.x() + (IntType)std::llround(totalX);
+			}
+			return (IntType)std::llround((double)QCursor::pos().x() / App->scale);
+		}
 	#endif
 		if (AppWin->mouseLocked)
 		{
 			if (AppWin->waylandPointerLocked)
 				return AppWin->mouseLockPos.x() + (IntType)std::llround(AppWin->waylandFrameDeltaX / App->scale);
-			return AppWin->mouseLockPos.x() + (IntType)std::llround((AppWin->mousePos.x() - AppWin->mouseLastPos.x()) / App->scale);
+			return AppWin->mouseLockPos.x() + AppWin->mouseLockFrameDx;
 		}
-		return (IntType)std::llround(AppWin->mousePos.x() / App->scale);
+		return (IntType)std::llround((double)AppWin->mousePos.x() / App->scale);
 	}
 
 	IntType display_mouse_get_y()
 	{
 	#if defined(OS_WINDOWS)
 		if (AppWindow::mouseEnableLock)
-			return QCursor::pos().y() / App->scale;
+		{
+			if (AppWin->winMouseLockActive)
+			{
+				int physDy = QCursor::pos().y() - AppWin->winMouseLockPhysPos.y();
+				if (physDy == 0)
+					return AppWin->winMouseLockLogicalPos.y();
+				double totalY = AppWin->mouseLockRemY + (double)physDy / App->scale;
+				return AppWin->winMouseLockLogicalPos.y() + (IntType)std::llround(totalY);
+			}
+			return (IntType)std::llround((double)QCursor::pos().y() / App->scale);
+		}
 	#endif
 		if (AppWin->mouseLocked)
 		{
 			if (AppWin->waylandPointerLocked)
 				return AppWin->mouseLockPos.y() + (IntType)std::llround(AppWin->waylandFrameDeltaY / App->scale);
-			return AppWin->mouseLockPos.y() + (IntType)std::llround((AppWin->mousePos.y() - AppWin->mouseLastPos.y()) / App->scale);
+			return AppWin->mouseLockPos.y() + AppWin->mouseLockFrameDy;
 		}
-		return (IntType)std::llround(AppWin->mousePos.y() / App->scale);
+		return (IntType)std::llround((double)AppWin->mousePos.y() / App->scale);
 	}
 
 	void display_mouse_set(IntType x, IntType y)
 	{
+		const bool anyButtonDown = AppWin->mouseDown.value(mb_left) || AppWin->mouseDown.value(mb_right) || AppWin->mouseDown.value(mb_middle);
 	#if defined(OS_WINDOWS)
 		if (AppWindow::mouseEnableLock)
 		{
-			QPoint target((int)std::llround(x * App->scale), (int)std::llround(y * App->scale));
-			if (QCursor::pos() != target)
-				QCursor::setPos(target);
+			if (!anyButtonDown)
+			{
+				AppWin->winMouseLockActive = false;
+				AppWin->mouseLockRemX = 0.0;
+				AppWin->mouseLockRemY = 0.0;
+				QPoint target((int)std::llround((double)x * App->scale), (int)std::llround((double)y * App->scale));
+				if (QCursor::pos() != target)
+					QCursor::setPos(target);
+				return;
+			}
+			if (!AppWin->winMouseLockActive)
+			{
+				AppWin->winMouseLockActive = true;
+				AppWin->winMouseLockLogicalPos = QPoint((int)x, (int)y);
+				AppWin->winMouseLockPhysPos = QCursor::pos();
+				AppWin->mouseLockRemX = 0.0;
+				AppWin->mouseLockRemY = 0.0;
+				return;
+			}
+			QPoint curPhys = QCursor::pos();
+			if (x != AppWin->winMouseLockLogicalPos.x() || y != AppWin->winMouseLockLogicalPos.y())
+			{
+				AppWin->winMouseLockLogicalPos = QPoint((int)x, (int)y);
+				AppWin->winMouseLockPhysPos = QPoint((int)std::llround((double)x * App->scale), (int)std::llround((double)y * App->scale));
+				AppWin->mouseLockRemX = 0.0;
+				AppWin->mouseLockRemY = 0.0;
+			}
+			else if (curPhys != AppWin->winMouseLockPhysPos)
+			{
+				double totalX = AppWin->mouseLockRemX + (double)(curPhys.x() - AppWin->winMouseLockPhysPos.x()) / App->scale;
+				double totalY = AppWin->mouseLockRemY + (double)(curPhys.y() - AppWin->winMouseLockPhysPos.y()) / App->scale;
+				AppWin->mouseLockRemX = totalX - (double)std::llround(totalX);
+				AppWin->mouseLockRemY = totalY - (double)std::llround(totalY);
+			}
+			if (curPhys != AppWin->winMouseLockPhysPos)
+				QCursor::setPos(AppWin->winMouseLockPhysPos);
 			return;
 		}
 	#endif
 		const bool isWayland = WaylandSupport::IsWaylandSession();
-		const bool anyButtonDown = AppWin->mouseDown.value(mb_left) || AppWin->mouseDown.value(mb_right) || AppWin->mouseDown.value(mb_middle);
 		if (isWayland && !anyButtonDown)
 		{
 			if (AppWin->waylandPointerLocked)
@@ -130,22 +183,22 @@ namespace CppProject
 
 	IntType window_get_height()
 	{
-		return AppWin->height() / App->scale;
+		return std::max<IntType>(1, (IntType)std::ceil((double)AppWin->height() / App->scale));
 	}
 
 	IntType window_get_width()
 	{
-		return AppWin->width() / App->scale;
+		return std::max<IntType>(1, (IntType)std::ceil((double)AppWin->width() / App->scale));
 	}
 
 	IntType window_get_x()
 	{
-		return AppWin->x();
+		return (IntType)std::llround((double)AppWin->x() / App->scale);
 	}
 
 	IntType window_get_y()
 	{
-		return AppWin->y();
+		return (IntType)std::llround((double)AppWin->y() / App->scale);
 	}
 
 	StringType window_handle()

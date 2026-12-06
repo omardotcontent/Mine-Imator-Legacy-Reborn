@@ -731,10 +731,12 @@ namespace CppProject
 
 		{
 			extern BoolType g_render_vol_spot_shadow_valid;
+			extern BoolType g_render_vol_spot_has_depth;
 			extern IntType g_render_vol_spot_shadow_tl;
 			if (!g_rendering_planar_mirror)
 			{
 				g_render_vol_spot_shadow_valid = false;
+				g_render_vol_spot_has_depth = false;
 				g_render_vol_spot_shadow_tl = null_;
 			}
 		}
@@ -857,84 +859,9 @@ namespace CppProject
 
 			IntType sunbuf_w = (IntType)sVar(project_render_shadows_sun_buffer_size);
 
-			// 1. Close-up detail sun cascade (stabilized in camera-independent sun texel grid)
-			if (!g_rendering_planar_mirror)
-			{
-				IntType nearbuf_w = clamp(sunbuf_w, IntType(1024), IntType(4096));
-				RealType near_dist = max({ 2000.0, sun_dist });
-				RealType near_span = min({ 192.0, max({ 96.0, sun_dist * 0.45 }) });
-				RealType near_fov = 2.0 * radtodeg(std::atan((double)((near_span * 0.5) / near_dist)));
-				RealType near_world_texel = near_span / max({ 1.0, (RealType)nearbuf_w });
-				RealType near_znear = near_dist * 0.25;
-				RealType near_zfar = near_dist * 1.35;
-
-				VecType cam_delta = point3D_sub(global::cam_to, global::cam_from);
-				RealType cam_len = std::sqrt((double)vec3_dot(cam_delta, cam_delta));
-				VecType cam_fwd = (cam_len > 1e-4)
-					? point3D(cam_delta.Real(X_) / cam_len, cam_delta.Real(Y_) / cam_len, cam_delta.Real(Z_) / cam_len)
-					: point3D(0.0, 1.0, 0.0);
-				VecType raw_near_to = point3D_add(global::cam_from, vec3_mul(cam_fwd, 36.0));
-				VecType near_to = snap_point_to_sun_texels(raw_near_to, sun_right, sun_up, sun_look, near_world_texel, 16.0);
-				VecType near_from = point3D_sub(near_to, vec3_mul(sun_look, near_dist));
-
-				uint64_t near_key = scene_key;
-				shadow_hash_u64(near_key, (uint64_t)nearbuf_w);
-				shadow_hash_real(near_key, near_from.Real(X_));
-				shadow_hash_real(near_key, near_from.Real(Y_));
-				shadow_hash_real(near_key, near_from.Real(Z_));
-				shadow_hash_real(near_key, near_to.Real(X_));
-				shadow_hash_real(near_key, near_to.Real(Y_));
-				shadow_hash_real(near_key, near_to.Real(Z_));
-				shadow_hash_real(near_key, near_znear);
-				shadow_hash_real(near_key, near_zfar);
-				shadow_hash_real(near_key, near_fov);
-
-				BoolType near_tex_ok = (g_render_sun_near_shadow_cache_tex >= IntType(0) &&
-										surface_exists((IntType)(g_render_surface_sun_near_buffer)) &&
-										surface_get_width((IntType)(g_render_surface_sun_near_buffer)) == nearbuf_w &&
-										surface_get_texture((IntType)(g_render_surface_sun_near_buffer)) == g_render_sun_near_shadow_cache_tex);
-				BoolType need_near_depth = (!use_cache || !g_render_sun_near_shadow_cache_valid || near_key != g_render_sun_near_shadow_cache_key || !near_tex_ok);
-				if (need_near_depth)
-				{
-					g_render_surface_sun_near_buffer = surface_require(g_render_surface_sun_near_buffer, nearbuf_w, nearbuf_w);
-					surface_set_target((IntType)(g_render_surface_sun_near_buffer));
-					{
-						gpu_set_zwriteenable(true);
-						gpu_set_ztestenable(true);
-						render_set_culling(true);
-						gpu_set_blendmode_ext(bm_one, bm_zero);
-						draw_clear(c_white);
-						render_world_start_light(near_from, near_to, near_znear, near_zfar, near_fov, sInt(background_sunlight_color_final));
-						render_world(self, e_render_mode_HIGH_LIGHT_SUN_DEPTH);
-						render_world_done();
-						gpu_set_blendmode(bm_normal);
-					}
-					surface_reset_target();
-					g_render_sun_near_shadow_cache_tex = surface_get_texture((IntType)(g_render_surface_sun_near_buffer));
-					g_render_sun_near_shadow_cache_key = near_key;
-					g_render_sun_near_shadow_cache_valid = use_cache;
-				}
-				else
-				{
-					render_world_start_light(near_from, near_to, near_znear, near_zfar, near_fov, sInt(background_sunlight_color_final));
-					render_world_done();
-				}
-				g_render_sun_near_light_matrix = global::render_light_matrix;
-				g_render_sun_near_light_near = near_znear;
-				g_render_sun_near_light_far = near_zfar;
-				g_render_sun_near_frustum_scale = near_span / near_dist;
-				g_render_sun_near_texel_size = 1.0 / max({ 1.0, (RealType)nearbuf_w });
-				g_render_sun_near_active = surface_exists((IntType)(g_render_surface_sun_near_buffer));
-				if (g_render_sun_near_active)
-				{
-					RealType nearCenter = (near_dist - near_znear) / max({ 1.0, near_zfar - near_znear });
-					Tier1UpdateSunEvsm(g_render_surface_sun_near_buffer, true, near_key, nearCenter, 4.5);
-				}
-			}
-			else
-			{
-				g_render_sun_near_active = false;
-			}
+			// 1. Keep sun shadows uniform from the user's configured main sun shadow map
+			// (avoids camera-distance shadow cross-fading/popping and close-up grass self-shadowing artifacts)
+			g_render_sun_near_active = false;
 
 			// 2. Main (far) sun cascade (consistently texel-snapped when sun_follow is active)
 			RealType sun_follow_scale = (RealType)sVar(background_sunlight_follow);
@@ -1223,15 +1150,18 @@ namespace CppProject
 						render_world_start_light(self->world_pos, lookat, IntType(1), self->value.Value(e_value_LIGHT_RANGE), self->value.Value(e_value_LIGHT_SPOT_RADIUS), self->value.Value(e_value_LIGHT_COLOR), self->value.Value(e_value_LIGHT_FADE_SIZE), self->value.Value(e_value_LIGHT_SPOT_SHARPNESS), self->value.Value(e_value_LIGHT_STRENGTH));
 						render_world_done();
 					}
-					if (!g_rendering_planar_mirror && self->shadows > 0)
+					extern BoolType tl_ext_spot_has_gobo(IntType tlId);
+					if (!g_rendering_planar_mirror && (self->shadows > 0 || tl_ext_spot_has_gobo(self->id)))
 					{
 						extern BoolType g_render_vol_spot_shadow_valid;
+						extern BoolType g_render_vol_spot_has_depth;
 						extern IntType g_render_vol_spot_shadow_tl;
 						extern MatrixType g_render_vol_spot_light_matrix;
 						extern RealType g_render_vol_spot_light_near;
 						extern RealType g_render_vol_spot_light_far;
 						extern RealType g_render_vol_spot_shadow_texel;
 						g_render_vol_spot_shadow_valid = true;
+						g_render_vol_spot_has_depth = (self->shadows > 0);
 						g_render_vol_spot_shadow_tl = self->id;
 						g_render_vol_spot_light_matrix = global::render_light_matrix;
 						g_render_vol_spot_light_near = (RealType)global::render_light_near;

@@ -7,6 +7,8 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
+#include "Asset/Buffer.hpp"
 #include "Asset/MeshFiles.hpp"
 
 namespace CppProject
@@ -509,7 +511,7 @@ namespace CppProject
 		fname = global::load_folder + /*"/"*/ STR(16) + sVar(filename);
 		openerr = false;
 		rootmap = null_;
-		RealType maxblocks = IntType(20000) * thread_get_number();
+		RealType maxblocks = (AsyncLoader::Instance().IsBusy() ? IntType(6000) : IntType(20000)) * thread_get_number();
 		switch (StringType(sStr(load_stage)).id)
 		{
 			case 1018: // open
@@ -542,15 +544,22 @@ namespace CppProject
 					{
 						log({ /*"Loading "*/ STR(2884) + ext, fname });
 						debug_timer_start();
-						file_delete_lib(temp_file);
-						gzunzip(fname, temp_file);
-						if (!file_exists_lib(temp_file))
+						if (const QByteArray* preBytes = AsyncLoader::GetActiveSceneryBytes())
 						{
-							log({ /*"GZunzip error"*/ STR(2064), /*"gzunzip"*/ STR(1404) });
-							openerr = true;
-							break;
+							global::buffer_current = buffer_load_from_bytes(*preBytes);
 						}
-						global::buffer_current = buffer_load(temp_file);
+						else
+						{
+							file_delete_lib(temp_file);
+							gzunzip(fname, temp_file);
+							if (!file_exists_lib(temp_file))
+							{
+								log({ /*"GZunzip error"*/ STR(2064), /*"gzunzip"*/ STR(1404) });
+								openerr = true;
+								break;
+							}
+							global::buffer_current = buffer_load(temp_file);
+						}
 						openerr = true;
 						rootmap = nbt_read_tag_compound();
 						if (rootmap == null_)
@@ -596,7 +605,10 @@ namespace CppProject
 					else
 					{
 						log({ /*"Loading .blocks"*/ STR(2948), fname });
-						global::buffer_current = buffer_load_lib(fname);
+						if (const QByteArray* preBytes = AsyncLoader::GetActiveSceneryBytes())
+							global::buffer_current = buffer_load_from_bytes(*preBytes);
+						else
+							global::buffer_current = buffer_load_lib(fname);
 						withOne (obj_builder, global::mc_builder, self->id)
 							builder_read_blocks_file(self);
 						

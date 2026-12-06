@@ -516,6 +516,7 @@ namespace CppProject
 
 	VarType g_render_surface_vol_blur = null_;
 	BoolType g_render_vol_spot_shadow_valid = false;
+	BoolType g_render_vol_spot_has_depth = false;
 	IntType g_render_vol_spot_shadow_tl = null_;
 	MatrixType g_render_vol_spot_light_matrix = MatrixType();
 	RealType g_render_vol_spot_light_near = 1.0;

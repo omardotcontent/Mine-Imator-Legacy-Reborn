@@ -69,6 +69,10 @@ namespace CppProject
 		int mouseWheel = 0;
 		QPoint mousePos, mouseLastPos, mouseLockPos, mouseLockWinPos;
 		BoolType mouseLocked = false, mouseUnlock = false;
+		BoolType winMouseLockActive = false;
+		QPoint winMouseLockPhysPos, winMouseLockLogicalPos;
+		double mouseLockRemX = 0.0, mouseLockRemY = 0.0;
+		IntType mouseLockFrameDx = 0, mouseLockFrameDy = 0;
 		BoolType waylandPointerLocked = false;
 		BoolType waylandVirtualWrap = false;
 		double waylandVirtualX = 0.0, waylandVirtualY = 0.0;

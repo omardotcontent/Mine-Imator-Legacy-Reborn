@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -747,6 +748,8 @@ namespace CppProject
 	
 	void app_update_backup(ScopeAny self)
 	{
+		if (AsyncLoader::Instance().IsBusy())
+			return;
 		if (sVar(window_busy) == /*""*/ STR(0) && sStr(project_folder) != /*""*/ STR(0) && (sVar(setting_backup) > 0 || sVar(setting_autosave) > 0) && sInt(backup_next) > 0 && current_time() > sInt(backup_next))
 		{
 			sReal(backup_text_ani) += 0.04 * global::delta;
@@ -783,19 +786,22 @@ namespace CppProject
 			VarType texobj;
 			if (self->value_inherit.Value(e_value_TEXTURE_OBJ) > IntType(0))
 				texobj = self->value_inherit.Value(e_value_TEXTURE_OBJ);
-			else
+			else if (self->temp != null_ && instance_exists(self->temp))
 				texobj = idVar(self->temp, shape_tex);
+			else
+				texobj = null_;
 			
-			if (texobj != null_ && idVar(texobj, type) == e_tl_type_CAMERA)
+			if (texobj != null_ && instance_exists(texobj) && idVar(texobj, type) == e_tl_type_CAMERA)
 				idBool(texobj, cam_surf_required) = true;
 		}
 		
 		withAll (obj_particle, global::_app->id)
 		{
-			if (idVar(self->type, temp) == particle_sheet || idVar(self->type, temp) == particle_template || !type_is_shape(idVar(idVar(self->type, temp), type)))
+			if (!instance_exists(self->type) || idVar(self->type, temp) == particle_sheet || idVar(self->type, temp) == particle_template || !instance_exists(idVar(self->type, temp)) || !type_is_shape(idVar(idVar(self->type, temp), type)))
 				continue;
-			if (idVar(idVar(self->type, temp), shape_tex) != null_ && idVar(idVar(idVar(self->type, temp), shape_tex), type) == e_tl_type_CAMERA)
-				idBool(idVar(idVar(self->type, temp), shape_tex), cam_surf_required) = true;
+			VarType stex = idVar(idVar(self->type, temp), shape_tex);
+			if (stex != null_ && instance_exists(stex) && idVar(stex, type) == e_tl_type_CAMERA)
+				idBool(stex, cam_surf_required) = true;
 		}
 		
 		withAll (obj_timeline, global::_app->id)

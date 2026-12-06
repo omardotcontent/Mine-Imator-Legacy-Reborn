@@ -12,6 +12,16 @@ namespace CppProject
 			data = readFile.readAll();
 	}
 
+	Buffer::Buffer(const QByteArray& bytes) : Asset(ID_Buffer)
+	{
+		data = bytes;
+	}
+
+	IntType buffer_load_from_bytes(const QByteArray& bytes)
+	{
+		return (new Buffer(bytes))->id;
+	}
+
 	Buffer::Buffer(IntType size, BoolType grow, IntType align) : Asset(ID_Buffer)
 	{
 		data.Alloc(size);

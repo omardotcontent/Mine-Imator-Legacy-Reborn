@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -94,6 +95,10 @@ namespace CppProject
 		VarType fn = (argument_count > IntType(0) ? argument[IntType(0)] : file_dialog_open_project(self));
 		if (fn == /*""*/ STR(0))
 			return IntType(0);
+		if (!file_exists_lib(fn))
+			return IntType(0);
+		if (AsyncLoader::Instance().QueueProjectLoad(self, fn.ToStr()))
+			return true;
 		VarType name = filename_new_ext(filename_name(fn), /*""*/ STR(0));
 		if (filename_ext(fn) == /*".zip"*/ STR(6))
 		{
@@ -166,7 +171,14 @@ namespace CppProject
 		
 		if (sprite_exists(sInt(project_thumbnail_image)))
 		{
-			texture_free(sInt(project_thumbnail_image));
+			BoolType usedByRecent = false;
+			withAll (obj_recent, self->id)
+			{
+				if (self->thumbnail == global::_app->project_thumbnail_image)
+					usedByRecent = true;
+			}
+			if (!usedByRecent)
+				texture_free(sInt(project_thumbnail_image));
 			sInt(project_thumbnail_image) = null_;
 		}
 		if (file_exists_lib(sStr(project_folder) + /*"/thumbnail.png"*/ STR(2293)))
@@ -354,21 +366,29 @@ namespace CppProject
 		if (sBool(background_loaded))
 		{
 			sVar(background_image) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_image)));
-			if (sVar(background_image) > 0)
+			if (sVar(background_image) > 0 && instance_exists(sVar(background_image)))
 				idInt(sVar(background_image), count)++;
+			else
+				sVar(background_image) = null_;
 			sVar(background_ground_tex) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_ground_tex)));
+			if (!instance_exists(sVar(background_ground_tex))) sVar(background_ground_tex) = global::mc_res;
 			idInt(sVar(background_ground_tex), count)++;
 			sVar(background_ground_tex_material) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_ground_tex_material)));
+			if (!instance_exists(sVar(background_ground_tex_material))) sVar(background_ground_tex_material) = global::mc_res;
 			idInt(sVar(background_ground_tex_material), count)++;
 			sVar(background_ground_tex_normal) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_ground_tex_normal)));
+			if (!instance_exists(sVar(background_ground_tex_normal))) sVar(background_ground_tex_normal) = global::mc_res;
 			idInt(sVar(background_ground_tex_normal), count)++;
 			if (global::load_format >= e_project_FORMAT_100_DEMO_4)
 			{
 				sVar(background_sky_sun_tex) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_sky_sun_tex)));
+				if (!instance_exists(sVar(background_sky_sun_tex))) sVar(background_sky_sun_tex) = global::mc_res;
 				idInt(sVar(background_sky_sun_tex), count)++;
 				sVar(background_sky_moon_tex) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_sky_moon_tex)));
+				if (!instance_exists(sVar(background_sky_moon_tex))) sVar(background_sky_moon_tex) = global::mc_res;
 				idInt(sVar(background_sky_moon_tex), count)++;
 				sVar(background_sky_clouds_tex) = save_id_find(DsMap(global::save_id_map).Value(sVar(background_sky_clouds_tex)));
+				if (!instance_exists(sVar(background_sky_clouds_tex))) sVar(background_sky_clouds_tex) = global::mc_res;
 				idInt(sVar(background_sky_clouds_tex), count)++;
 			}
 		}
@@ -407,38 +427,38 @@ namespace CppProject
 				self->scenery = null_;
 			if (global::temp_creator != global::_app->bench_settings)
 			{
-				if (self->model != null_)
+				if (self->model != null_ && instance_exists(self->model))
 					idInt(self->model, count)++;
-				if (self->model_tex != null_)
+				if (self->model_tex != null_ && instance_exists(self->model_tex))
 					idInt(self->model_tex, count)++;
-				if (self->model_tex_material != null_)
+				if (self->model_tex_material != null_ && instance_exists(self->model_tex_material))
 					idInt(self->model_tex_material, count)++;
-				if (self->model_tex_normal != null_)
+				if (self->model_tex_normal != null_ && instance_exists(self->model_tex_normal))
 					idInt(self->model_tex_normal, count)++;
-				if (self->item_tex != null_)
+				if (self->item_tex != null_ && instance_exists(self->item_tex))
 					idInt(self->item_tex, count)++;
-				if (self->item_tex_material != null_)
+				if (self->item_tex_material != null_ && instance_exists(self->item_tex_material))
 					idInt(self->item_tex_material, count)++;
-				if (self->item_tex_normal != null_)
+				if (self->item_tex_normal != null_ && instance_exists(self->item_tex_normal))
 					idInt(self->item_tex_normal, count)++;
-				if (self->block_tex != null_)
+				if (self->block_tex != null_ && instance_exists(self->block_tex))
 					idInt(self->block_tex, count)++;
-				if (self->block_tex_material != null_)
+				if (self->block_tex_material != null_ && instance_exists(self->block_tex_material))
 					idInt(self->block_tex_material, count)++;
-				if (self->block_tex_normal != null_)
+				if (self->block_tex_normal != null_ && instance_exists(self->block_tex_normal))
 					idInt(self->block_tex_normal, count)++;
-				if (self->scenery != null_)
+				if (self->scenery != null_ && instance_exists(self->scenery))
 					idInt(self->scenery, count)++;
-				if (self->shape_tex != null_ && idVar(self->shape_tex, type) != e_tl_type_CAMERA)
+				if (self->shape_tex != null_ && instance_exists(self->shape_tex) && idVar(self->shape_tex, type) != e_tl_type_CAMERA)
 					idInt(self->shape_tex, count)++;
-				if (self->shape_tex_material != null_)
+				if (self->shape_tex_material != null_ && instance_exists(self->shape_tex_material))
 					idInt(self->shape_tex_material, count)++;
-				if (self->shape_tex_normal != null_)
+				if (self->shape_tex_normal != null_ && instance_exists(self->shape_tex_normal))
 					idInt(self->shape_tex_normal, count)++;
-				if (self->text_font != null_)
+				if (self->text_font != null_ && instance_exists(self->text_font))
 					idInt(self->text_font, count)++;
 			}
-			if (global::load_format < e_project_FORMAT_110_PRE_1 && self->type == e_temp_type_ITEM && self->item_tex != global::mc_res && !(self->legacy_item_sheet > 0))
+			if (global::load_format < e_project_FORMAT_110_PRE_1 && self->type == e_temp_type_ITEM && self->item_tex != global::mc_res && instance_exists(self->item_tex) && !(self->legacy_item_sheet > 0))
 				idVar(self->item_tex, type) = e_res_type_TEXTURE;
 			if (self->type == e_temp_type_PARTICLE_SPAWNER)
 				self->pc_spawn_region_path = save_id_find(self->pc_spawn_region_path);
@@ -450,11 +470,11 @@ namespace CppProject
 				continue;
 			self->temp = save_id_find(DsMap(global::save_id_map).Value(self->temp));
 			self->part_of = save_id_find(DsMap(global::save_id_map).Value(self->part_of));
-			if (self->part_of == null_ && self->temp != null_)
+			if (self->part_of == null_ && self->temp != null_ && instance_exists(self->temp))
 				idInt(self->temp, count)++;
 			if (global::load_format < e_project_FORMAT_122)
 			{
-				if (self->part_root == null_ && self->part_of != null_ && idVar(self->part_of, type) == e_tl_type_SCENERY && self->type == e_tl_type_SPECIAL_BLOCK)
+				if (self->part_root == null_ && self->part_of != null_ && instance_exists(self->part_of) && idVar(self->part_of, type) == e_tl_type_SCENERY && self->type == e_tl_type_SPECIAL_BLOCK)
 				{
 					self->part_root = self->part_of;
 					project_load_set_part_root(ScopeAny(self), self->part_of);
@@ -470,12 +490,25 @@ namespace CppProject
 			if (self->value_default.Value(e_value_TEXTURE_NORMAL_OBJ) != null_)
 				self->value_default[e_value_TEXTURE_NORMAL_OBJ] = save_id_find(DsMap(global::save_id_map).Value(self->value_default.Value(e_value_TEXTURE_NORMAL_OBJ)));
 			self->glint_tex = save_id_find(DsMap(global::save_id_map).Value(self->glint_tex));
+			if (!instance_exists(self->glint_tex))
+				self->glint_tex = global::mc_res;
 			idInt(self->glint_tex, count)++;
-			if (self->part_list != null_)
+			if (self->part_list != null_ && ds_list_valid(self->part_list))
+			{
 				for (IntType i = IntType(0); i < ds_list_size(self->part_list); i++)
-					DsList(self->part_list)[i] = save_id_find(DsMap(global::save_id_map).Value(DsList(self->part_list).Value(i)));
+				{
+					VarType resolvedPart = save_id_find(DsMap(global::save_id_map).Value(DsList(self->part_list).Value(i)));
+					if (resolvedPart != null_ && instance_exists(resolvedPart))
+						DsList(self->part_list)[i] = resolvedPart;
+					else
+					{
+						ds_list_delete(self->part_list, i);
+						i--;
+					}
+				}
+			}
 			self->parent = save_id_find(DsMap(global::save_id_map).Value(self->parent));
-			if (self->parent == null_)
+			if (self->parent == null_ || !instance_exists(self->parent))
 				self->parent = global::_app->id;
 			if (!is_array(idVar(self->parent, tree_array)))
 				idVar(self->parent, tree_array) = ArrType();
@@ -510,8 +543,10 @@ namespace CppProject
 				self->value[e_value_TEXTURE_NORMAL_OBJ] = save_id_find(DsMap(global::save_id_map).Value(self->value.Value(e_value_TEXTURE_NORMAL_OBJ)));
 			
 			self->value[e_value_SOUND_OBJ] = save_id_find(DsMap(global::save_id_map).Value(self->value.Value(e_value_SOUND_OBJ)));
-			if (self->value.Value(e_value_SOUND_OBJ) != null_)
+			if (self->value.Value(e_value_SOUND_OBJ) != null_ && instance_exists(self->value.Value(e_value_SOUND_OBJ)))
 				idInt(self->value.Value(e_value_SOUND_OBJ), count)++;
+			else
+				self->value[e_value_SOUND_OBJ] = null_;
 			self->value[e_value_TEXT_FONT] = save_id_find(DsMap(global::save_id_map).Value(self->value.Value(e_value_TEXT_FONT)));
 		}
 		
@@ -524,7 +559,11 @@ namespace CppProject
 			if (self->temp != particle_sheet && self->temp != particle_template)
 				self->temp = save_id_find(DsMap(global::save_id_map).Value(self->temp));
 			self->sprite_tex = save_id_find(DsMap(global::save_id_map).Value(self->sprite_tex));
+			if (!instance_exists(self->sprite_tex))
+				self->sprite_tex = global::mc_res;
 			self->sprite_template_tex = save_id_find(DsMap(global::save_id_map).Value(self->sprite_template_tex));
+			if (!instance_exists(self->sprite_template_tex))
+				self->sprite_template_tex = global::mc_res;
 			if (global::temp_creator != global::_app->bench_settings)
 				idInt(self->sprite_tex, count)++;
 		}
@@ -556,9 +595,23 @@ namespace CppProject
 					tl_update_hide(self);
 		
 		if (ObjType(obj_view, sInt(view_main))->camera != -IntType(4) && ObjType(obj_view, sInt(view_main))->camera != -IntType(5) && !instance_exists(ObjType(obj_view, sInt(view_main))->camera))
-			ObjType(obj_view, sInt(view_main))->camera = save_id_find(ObjType(obj_view, sInt(view_main))->camera);
+		{
+			VarType mappedCam = DsMap(global::save_id_map).Value(ObjType(obj_view, sInt(view_main))->camera);
+			VarType resolvedCam = save_id_find(is_undefined(mappedCam) ? ObjType(obj_view, sInt(view_main))->camera : mappedCam);
+			if (instance_exists(resolvedCam) && Obj(resolvedCam)->subAssetId == ID_obj_timeline)
+				ObjType(obj_view, sInt(view_main))->camera = resolvedCam;
+			else
+				ObjType(obj_view, sInt(view_main))->camera = -IntType(4);
+		}
 		if (ObjType(obj_view, sInt(view_second))->camera != -IntType(4) && ObjType(obj_view, sInt(view_second))->camera != -IntType(5) && !instance_exists(ObjType(obj_view, sInt(view_second))->camera))
-			ObjType(obj_view, sInt(view_second))->camera = save_id_find(ObjType(obj_view, sInt(view_second))->camera);
+		{
+			VarType mappedCam = DsMap(global::save_id_map).Value(ObjType(obj_view, sInt(view_second))->camera);
+			VarType resolvedCam = save_id_find(is_undefined(mappedCam) ? ObjType(obj_view, sInt(view_second))->camera : mappedCam);
+			if (instance_exists(resolvedCam) && Obj(resolvedCam)->subAssetId == ID_obj_timeline)
+				ObjType(obj_view, sInt(view_second))->camera = resolvedCam;
+			else
+				ObjType(obj_view, sInt(view_second))->camera = -IntType(5);
+		}
 	}
 	
 	void project_load_legacy_background(ScopeAny self)

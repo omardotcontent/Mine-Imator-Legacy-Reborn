@@ -1,14 +1,23 @@
 #include "Generated/Scripts.hpp"
 
 #include "AppHandler.hpp"
+#include "AppWindow.hpp"
 #include "Asset/DataStructure.hpp"
+#if API_OPENGL
+#include "Render/GLWidget.hpp"
+#endif
+#include "Render/RendererBackend.hpp"
+#include "Render/VulkanContext.hpp"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopWidget>
+#include <QGuiApplication>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScreen>
 #include <QTime>
+#include <cmath>
 
 namespace CppProject
 {
@@ -365,22 +374,41 @@ namespace CppProject
 
 	RealType interface_scale_default_get()
 	{
-		RealType ratio;
+		QScreen* scr = (AppWin && AppWin->screen()) ? AppWin->screen() : QGuiApplication::primaryScreen();
 	#if OS_MAC
-		ratio = qApp->desktop()->logicalDpiX() / 72.0;
+		const RealType baseDpi = 72.0;
 	#else
-		ratio = qApp->desktop()->logicalDpiX() / 96.0;
+		const RealType baseDpi = 96.0;
 	#endif
-		return (IntType)(ratio + 0.01);
+		RealType dpi = scr ? (RealType)scr->logicalDotsPerInchX() : baseDpi;
+		if (!std::isfinite(dpi) || dpi <= 0.0)
+			dpi = baseDpi;
+		RealType ratio = dpi / baseDpi;
+		// Snap to clean 25% increments and ensure at least 100% auto scale
+		RealType snapped = std::round(ratio * 4.0) / 4.0;
+		return std::clamp(snapped, 1.0, 3.0);
 	}
 
 	void interface_scale_set(RealType factor)
 	{
+		if (!std::isfinite(factor) || factor <= 0.0)
+			factor = 1.0;
 		factor = std::clamp(factor, 0.5, 3.0);
-		if (App->scale == factor)
+		if (std::abs(App->scale - factor) < 0.0005)
 			return;
 
 		App->scale = factor;
+		for (AppWindow* win : App->windows)
+		{
+			if (!win || win->closing)
+				continue;
+			if (VK_ACTIVE && win->vkSwapchain)
+				win->vkSwapchain->MarkDirty();
+		#if API_OPENGL
+			if (!VK_ACTIVE && win->glWidget)
+				win->glWidget->update();
+		#endif
+		}
 	}
 
 	IntType platform_get()

@@ -195,10 +195,18 @@ namespace CppProject
 		draw_pattern(IntType(0), headersize, sReal(window_width), sReal(window_height) - headersize);
 		draw_box(IntType(0), IntType(0), sReal(window_width), headersize, false, global::c_level_top, IntType(1));
 		draw_divide(IntType(0), headersize, sReal(window_width));
-		draw_sprite(ID_spr_logo, IntType(0), (IntType)(sReal(window_width) / 2.0), (IntType)(headersize / 2.0 - IntType(6)));
-		draw_label(self, { StringType("Legacy Reborn Mod • by OmarDotContent"), floor(sReal(window_width) / 2.0), headersize - IntType(14), fa_center, fa_bottom, global::c_text_secondary, global::a_text_secondary, sInt(font_value) });
+		RealType logoRawW = max({ 1.0, (RealType)sprite_get_width(ID_spr_logo) });
+		RealType logoRawH = max({ 1.0, (RealType)sprite_get_height(ID_spr_logo) });
+		RealType logoScale = min({ 1.0, 96.0 / logoRawH, max({ 120.0, sReal(window_width) - 180.0 }) / logoRawW });
+		RealType logoW = logoRawW * logoScale;
+		RealType logoH = logoRawH * logoScale;
+		RealType logoCenterX = floor(sReal(window_width) / 2.0);
+		RealType logoCenterY = floor(headersize / 2.0);
+		gpu_set_tex_filter(logoScale != 1.0);
+		draw_sprite_ext(ID_spr_logo, IntType(0), logoCenterX, logoCenterY, logoScale, logoScale, 0.0, c_white, 1.0);
+		gpu_set_tex_filter(false);
 		StringType trial = ((global::trial_version > 0) ? /*" "*/ STR(17) + text_get({ /*"startuptrial"*/ STR(2145) }) : /*""*/ STR(0));
-		draw_button_text(self, { text_get({ /*"startupversion"*/ STR(4630), mineimator_version_full + trial }), (sReal(window_width) / 2.0) + IntType(259), floor((headersize / 2.0) + ((RealType)sprite_get_height(ID_spr_logo) / 2.0)) - IntType(3), ID_popup_switch, sInt(popup_about) });
+		draw_button_text(self, { mineimator_version_extra + trial, floor(logoCenterX + (logoW / 2.0) + IntType(10)), floor(logoCenterY + (logoH / 2.0)) - IntType(6), ID_popup_switch, sInt(popup_about) });
 		sVar(dy) = headersize + IntType(48);
 		sVar(dw) = min({ sReal(window_width) - IntType(48), IntType(1008) });
 		if (ds_list_size(sInt(recent_list)) == IntType(0))

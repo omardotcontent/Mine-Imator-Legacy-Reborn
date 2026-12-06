@@ -59,10 +59,13 @@ namespace CppProject
 
 		// Render swapchain surface as opaque RGB (alpha = 1.0) so anti-aliased text and
 		// semi-transparent UI overlays never punch alpha holes into Qt/Wayland composition.
+		// GFX->surface is already sized to the logical scaled dimensions and PrimitiveRenderer
+		// projects with GFX->surface->ortho, so drawing at 1.0x fills the full viewport cleanly.
 		draw_clear_alpha(0, 1.0);
 		GFX->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-		gpu_set_texfilter(false);
-		draw_surface_ext(GFX->surface->id, 0, 0, App->scale, App->scale, 0.0, -1, 1.0);
+		const bool fractionalScale = std::abs(App->scale - std::round(App->scale)) > 0.001;
+		gpu_set_texfilter(fractionalScale);
+		draw_surface_ext(GFX->surface->id, 0, 0, 1.0, 1.0, 0.0, -1, 1.0);
 		GFX->SubmitBatch();
 		GFX->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 

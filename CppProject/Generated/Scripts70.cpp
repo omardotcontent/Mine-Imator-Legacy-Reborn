@@ -1081,6 +1081,7 @@ namespace CppProject
 			new_shader_sampler(self, /*"uDepthBuffer"*/ STR(3123));
 			new_shader_sampler(self, StringType("uSunDepthBuffer"));
 			new_shader_sampler(self, StringType("uSpotDepthBuffer"));
+			new_shader_sampler(self, StringType("uGoboTexture"));
 			new_shader_uniform(self, /*"uScreenSize"*/ STR(3099));
 			new_shader_uniform(self, /*"uNear"*/ STR(3118));
 			new_shader_uniform(self, /*"uFar"*/ STR(3119));
@@ -1106,6 +1107,10 @@ namespace CppProject
 			new_shader_uniform(self, StringType("uSpotLightNear"));
 			new_shader_uniform(self, StringType("uSpotLightFar"));
 			new_shader_uniform(self, StringType("uSpotShadowTexel"));
+			new_shader_uniform(self, StringType("uGoboMode"));
+			new_shader_uniform(self, StringType("uGoboScale"));
+			new_shader_uniform(self, StringType("uGoboAngle"));
+			new_shader_uniform(self, StringType("uGoboTime"));
 			new_shader_uniform(self, StringType("uVolumeWind"));
 		}
 		

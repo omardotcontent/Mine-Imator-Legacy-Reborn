@@ -6,6 +6,8 @@ varying vec2 vTexCoord;
 uniform sampler2D uDepthBuffer;
 uniform sampler2D uNormalBuffer;
 uniform sampler2D uMaterialBuffer;
+uniform sampler2D uOpaqueDepthBuffer;
+uniform sampler2D uOpaqueNormalBuffer;
 
 uniform vec2 uScreenSize;
 uniform float uNear;
@@ -19,6 +21,7 @@ uniform float uRefractDispersion;
 uniform int uCausticsEnable;
 uniform float uCausticsStrength;
 uniform float uCausticsScale;
+uniform int uHasOpaqueDepth;
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform vec4 uSunColor;
@@ -81,12 +84,11 @@ float voronoiCaustic(vec2 p, float t)
 	return pow(clamp(1.0 - edge * 2.2, 0.0, 1.0), 3.0);
 }
 
-float evalCausticPattern(vec3 worldPos, float t, float sc)
+float evalCausticPattern(vec3 worldPos, vec3 lightDir, float t, float sc)
 {
-	// Project along sun direction onto horizontal water plane
-	vec3 sDir = normalize(uSunDir);
-	float sz = max(abs(sDir.z), 0.25);
-	vec2 proj = (worldPos.xy - sDir.xy * (worldPos.z / sz)) * (0.14 * max(0.1, sc));
+	// Project along incoming sun/moon direction onto the 3D underwater block surface
+	float sz = max(abs(lightDir.z), 0.25);
+	vec2 proj = (worldPos.xy - lightDir.xy * (worldPos.z / sz)) * (0.14 * max(0.1, sc));
 	float c1 = voronoiCaustic(proj + vec2(t * 0.16, t * 0.11), t);
 	float c2 = voronoiCaustic(proj * 1.37 - vec2(t * 0.13, -t * 0.19) + vec2(3.7, 9.2), t * 1.18);
 	return clamp((c1 + c2) * 0.65, 0.0, 1.5);
@@ -117,6 +119,7 @@ void main()
 	vec3 worldPos = wp4.xyz;
 
 	vec3 col = baseCol.rgb;
+	vec2 refrUV = vTexCoord;
 
 	// 1. Screen-Space Water Refraction + Chromatic Dispersion
 	if (uRefractEnable > 0 && uRefractStrength > 0.001)
@@ -148,6 +151,7 @@ void main()
 		vec2 safeR = (wR > 0.5 || dR >= originDepth - 0.0005) ? uvR : vTexCoord;
 		vec2 safeG = (wG > 0.5 || dG >= originDepth - 0.0005) ? uvG : vTexCoord;
 		vec2 safeB = (wB > 0.5 || dB >= originDepth - 0.0005) ? uvB : vTexCoord;
+		refrUV = safeG;
 
 		vec3 refrCol = vec3(
 			texture2D(/* lod0 */gm_BaseTexture, safeR).r,
@@ -157,18 +161,54 @@ void main()
 		col = mix(col, refrCol, clamp(uRefractStrength * 0.65, 0.0, 0.85));
 	}
 
-	// 2. Animated Sun & Moonlight Caustics on water
-	if (uCausticsEnable > 0 && uCausticsStrength > 0.001)
+	// 2. Animated Sun & Moonlight Caustics projected onto underwater blocks (not flat on the water surface)
+	if (uCausticsEnable > 0 && uCausticsStrength > 0.001 && uHasOpaqueDepth > 0)
 	{
-		float sunElev = smoothstep(-0.05, 0.25, uSunDir.z);
-		float moonElev = smoothstep(0.05, 0.35, -uSunDir.z) * 0.28;
-		float lightVis = max(sunElev, moonElev);
-		float distFade = 1.0 - smoothstep(180.0, 620.0, viewPos.z);
-		float caustic = evalCausticPattern(worldPos, uTime, uCausticsScale);
-		vec3 dayTint = mix(vec3(0.45, 0.85, 1.0), max(uSunColor.rgb, vec3(0.35)), 0.65);
-		vec3 nightTint = vec3(0.32, 0.52, 0.88);
-		vec3 cTint = mix(nightTint, dayTint, sunElev);
-		col += cTint * caustic * (uCausticsStrength * 0.42 * lightVis * distFade);
+		vec2 causticUV = refrUV;
+		vec4 underDepthTex = texture2D(/* lod0 */uOpaqueDepthBuffer, causticUV);
+		float underDepth = unpackDepthRefr(underDepthTex);
+		if (underDepthTex.a < 0.99 || underDepth <= originDepth + 0.00004)
+		{
+			causticUV = vTexCoord;
+			underDepthTex = texture2D(/* lod0 */uOpaqueDepthBuffer, causticUV);
+			underDepth = unpackDepthRefr(underDepthTex);
+		}
+
+		// Only apply caustics where an actual underwater block exists behind the water surface
+		if (underDepthTex.a >= 0.99 && underDepth > originDepth + 0.00004)
+		{
+			vec3 underViewPos = posFromBufferRefr(causticUV, underDepth);
+			float pathLen = underViewPos.z - viewPos.z;
+			if (pathLen > 0.25)
+			{
+				vec3 underWorldPos = (uViewMatrixInv * vec4(underViewPos, 1.0)).xyz;
+				vec3 underViewNorm = unpackNormalRefr(texture2D(/* lod0 */uOpaqueNormalBuffer, causticUV));
+				vec3 underWorldNorm = normalize((uViewMatrixInv * vec4(underViewNorm, 0.0)).xyz);
+
+				float sunElev = smoothstep(-0.05, 0.25, uSunDir.z);
+				float moonElev = smoothstep(0.05, 0.35, -uSunDir.z) * 0.28;
+				float lightVis = max(sunElev, moonElev);
+				vec3 lightDir = (uSunDir.z >= -0.05) ? normalize(uSunDir) : normalize(-uSunDir);
+
+				// Project caustics onto light-facing underwater surfaces (floor + submerged walls)
+				float facing = smoothstep(0.02, 0.35, dot(underWorldNorm, lightDir));
+				float waterColDepth = max(0.0, worldPos.z - underWorldPos.z);
+				float effectiveDepth = max(waterColDepth, pathLen * 0.35);
+				float shallowFade = smoothstep(0.4, 5.0, effectiveDepth);
+				float deepFade = exp(-effectiveDepth * 0.0045);
+				float distFade = 1.0 - smoothstep(420.0, 1300.0, underViewPos.z);
+
+				// Subtly suppress caustics in deeply shadowed underwater interiors
+				float underLuma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+				float litWeight = mix(0.22, 1.0, smoothstep(0.015, 0.16, underLuma));
+
+				float caustic = evalCausticPattern(underWorldPos, lightDir, uTime, uCausticsScale);
+				vec3 dayTint = mix(vec3(0.45, 0.85, 1.0), max(uSunColor.rgb, vec3(0.35)), 0.65);
+				vec3 nightTint = vec3(0.32, 0.52, 0.88);
+				vec3 cTint = mix(nightTint, dayTint, sunElev);
+				col += cTint * caustic * (uCausticsStrength * 0.58 * lightVis * distFade * facing * shallowFade * deepFade * litWeight);
+			}
+		}
 	}
 
 	gl_FragColor = vec4(max(col, vec3(0.0)), baseCol.a);

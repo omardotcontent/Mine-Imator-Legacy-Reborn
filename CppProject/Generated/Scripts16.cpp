@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -549,11 +550,15 @@ namespace CppProject
 	
 	void action_toolbar_export_image(ScopeAny self)
 	{
+		if (AsyncLoader::Instance().WarnIfBusyForAction(self, "asyncloadblockexport"))
+			return;
 		popup_show(self, sInt(popup_exportimage));
 	}
 	
 	void action_toolbar_export_movie(ScopeAny self)
 	{
+		if (AsyncLoader::Instance().WarnIfBusyForAction(self, "asyncloadblockexport"))
+			return;
 		popup_show(self, sInt(popup_exportmovie));
 	}
 	
@@ -702,6 +707,8 @@ namespace CppProject
 	
 	void action_toolbar_save(ScopeAny self)
 	{
+		if (AsyncLoader::Instance().WarnIfBusyForAction(self, "asyncloadblocksave"))
+			return;
 		if (directory_exists_lib(sStr(project_folder)))
 		{
 			project_save(self);
@@ -714,6 +721,8 @@ namespace CppProject
 	
 	void action_toolbar_save_as(ScopeAny self)
 	{
+		if (AsyncLoader::Instance().WarnIfBusyForAction(self, "asyncloadblocksave"))
+			return;
 		popup_saveas_clear(self);
 		popup_show(self, sInt(popup_saveas));
 	}
@@ -795,6 +804,8 @@ namespace CppProject
 	
 	void action_view_quick_render(ScopeAny self, VarType cam)
 	{
+		if (AsyncLoader::Instance().WarnIfBusyForAction(self, "asyncloadblockexport"))
+			return;
 		StringType rendersdir, fn, basefn;
 		VarType surf;
 		RealType dt, mo, da;

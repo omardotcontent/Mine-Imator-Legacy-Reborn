@@ -161,7 +161,7 @@ namespace CppProject
 		IntType prec = sample_rate_ / sample_avg_per_sec;
 
 		if (res->sound_index > 0)
-			delete FindSound(res->sound_index);
+			audio_free_buffer_sound(res->sound_index);
 
 		res->sound_index = null_;
 		res->sound_samples = 0;

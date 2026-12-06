@@ -526,7 +526,7 @@ namespace CppProject
 		struct Mesh
 		{
 			Heap<FaceData> faceData[CHUNK_SECTIONS];
-			Heap<VertexData> vertexData[CHUNK_SECTIONS];
+			Heap<VertexData> vertexData[CHUNK_SECTIONS + 1];
 			FastVector<WorldVertex> vertices;
 			FastVector<uint32_t> indices;
 			IntType vertexOffset, indexOffset; // Offset in region mesh
@@ -553,7 +553,7 @@ namespace CppProject
 		void ParseBiomePalettePreview(NbtCompound* nbt, Chunk::Format format);
 
 		// Parse a long array of block/biome palette indices.
-		void ParsePaletteIndices(const Heap<int64_t>& dataArray, Heap<uint16_t>& paletteIndices, IntType paletteSize, Chunk::Format format, IntType minBits = 1);
+		void ParsePaletteIndices(const Heap<int64_t>& dataArray, Heap<uint16_t>& paletteIndices, IntType paletteSize, Chunk::Format format, IntType minBits = 1, IntType maxCount = SECTION_SIZE3);
 
 		// Generate the faces of a solid/transparent block in the section.
 		void GenerateFaces(Region::GenerateMode mode, const WorldVec& startPos, const WorldVec& endPos);

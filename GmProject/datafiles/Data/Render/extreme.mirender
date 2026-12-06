@@ -144,7 +144,6 @@
 		"render_retro_curvature": 0,
 		"render_retro_vhs": 0,
 		"render_outline_dist_fade_enable": false,
-		"render_volumetric_lights": true,
 		"render_volumetric_intensity": 0.75,
 		"render_volumetric_spot_density": 0.85,
 		"render_volumetric_point_radius": 1.0,

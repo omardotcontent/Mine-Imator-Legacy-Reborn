@@ -13,8 +13,8 @@ Its primary purpose is to bring back and optimize Mine-imator's lightweight, sin
 ## Versioning, Branding & Distribution
 
 - **External Branding & Release Tags**:
-  - **Published GitHub Release**: `v1.0.0` (Windows x64 + Linux x86_64 + GHCR)
-  - **Current `origin/master` Baseline**: `v1.1.0+` (updated app/installer metadata to `1.1.0`, Minecraft `26.3` assets, plus post-`v1.1.0` commits on `master` ahead of the next tagged release)
+  - **Published GitHub Releases**: `v1.0.0`, `v1.1.0` (Windows x64 + Linux x86_64)
+  - **Current Version**: `v1.1.1` (updated app/installer/workflow metadata to `1.1.1`, Minecraft `26.3` assets & full `26.3` World Importer support, FMEA crash/stability fixes)
   - **App Identity**: `APP_DISPLAY_NAME = "Mine-imator: Legacy Reborn"`, `APP_STORAGE_NAME = "Mine-imator-Legacy-Reborn"` (`CppProject/CMakeLists.txt`), Windows AppUserModelID `OmarDotContent.MineImator.LegacyReborn`, Linux package `mine-imator-legacy-reborn` (user data in `~/Mine-imator-Legacy-Reborn/`), allowing side-by-side installation alongside stock Mine-imator.
 - **Internal Version Macro Note**:
   - `GmProject/scripts/macros/macros.gml` (and matching generated C++ macros) intentionally retains `mineimator_version = "2.0.2"`, `mineimator_version_sub = "Continuation Build 1.0.15"`, `mineimator_version_extra = "Alpha 1"` alongside `minecraft_version = "26.3"`.
@@ -24,7 +24,7 @@ Its primary purpose is to bring back and optimize Mine-imator's lightweight, sin
 
 Official CI builds ([`.github/workflows/release.yml`](./.github/workflows/release.yml)) target:
 - **Windows (x64)**: Direct3D 11 (`vs_4_0` / `ps_4_0`) with precompiled packaged shader cache (`Data/ShaderCache`), distributed as `Mine-imator-Legacy-Reborn-Windows-x64-Installer.exe` (Inno Setup) and `Mine-imator-Legacy-Reborn-Windows-x64.zip` (portable).
-- **Linux (x86_64)**: OpenGL 4.3 Core (with GLSL SSBO batching), distributed as `Mine-imator-Legacy-Reborn-Linux-x86_64.deb`, `Mine-imator-Legacy-Reborn-Linux-x86_64.tar.gz` (self-contained with bundled Qt5 plugins and `$ORIGIN/lib` via `patchelf`), and container image `ghcr.io/omardotcontent/mine-imator-legacy-reborn`.
+- **Linux (x86_64)**: OpenGL 4.3 Core (with GLSL SSBO batching) + experimental Vulkan backend (`shaderc`), native Wayland & X11 support, distributed as `Mine-imator-Legacy-Reborn-Linux-x86_64.deb` and `Mine-imator-Legacy-Reborn-Linux-x86_64.tar.gz` (self-contained with bundled Qt5 plugins, `libshaderc.so.1`, precompiled Vulkan SPIR-V cache, and `$ORIGIN/lib` via `patchelf`).
 - **macOS**: Not supported in release CI (removed in commit `0ae71e3a`).
 
 ---

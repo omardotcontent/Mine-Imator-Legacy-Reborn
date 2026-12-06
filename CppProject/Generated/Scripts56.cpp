@@ -423,9 +423,14 @@ namespace CppProject
 				if (sVar(setting_interface_scale_auto) > 0)
 					sVar(setting_interface_scale) = interface_scale_default_get();
 				else
-					sVar(setting_interface_scale) = value_get_real(DsMap(interfacemap).Value(/*"scale"*/ STR(986)), sVar(setting_interface_scale));
+				{
+					RealType loadedScale = value_get_real(DsMap(interfacemap).Value(/*"scale"*/ STR(986)), sVar(setting_interface_scale));
+					if (!std::isfinite(loadedScale) || loadedScale <= 0.0)
+						loadedScale = 1.0;
+					sVar(setting_interface_scale) = clamp(loadedScale, 0.5, 3.0);
+				}
 				
-				interface_scale_set(sVar(setting_interface_scale));
+				interface_scale_set((RealType)sVar(setting_interface_scale));
 				sVar(setting_separate_tool_modes) = value_get_real(DsMap(interfacemap).Value(/*"separate_tool_modes"*/ STR(3016)), sVar(setting_separate_tool_modes));
 				if (sVar(setting_separate_tool_modes) > 0)
 				{

@@ -31,13 +31,18 @@ namespace CppProject
 	
 	VarType sortlist_remove(IntType sl, IntType value)
 	{
+		if (!instance_exists(sl) || !ds_list_valid(idInt(sl, list)))
+			return null_;
 		RealType index = ds_list_find_index(idInt(sl, list), value);
 		if (index < IntType(0))
 			return null_;
 		ds_list_delete(idInt(sl, list), (IntType)(index));
-		IntType dispIdx = ds_list_find_index(idInt(sl, display_list), value);
-		if (dispIdx >= IntType(0))
-			ds_list_delete(idInt(sl, display_list), dispIdx);
+		if (ds_list_valid(idInt(sl, display_list)))
+		{
+			IntType dispIdx = ds_list_find_index(idInt(sl, display_list), value);
+			if (dispIdx >= IntType(0))
+				ds_list_delete(idInt(sl, display_list), dispIdx);
+		}
 		index = min({ ds_list_size(idInt(sl, list)) - IntType(1), index });
 		if (index < IntType(0))
 			return null_;
@@ -46,6 +51,16 @@ namespace CppProject
 	
 	void sortlist_update(ScopeAny self, VarType slist)
 	{
+		if (!instance_exists(slist) || !ds_list_valid(idInt(slist, list)) || !ds_list_valid(idInt(slist, display_list)))
+			return;
+		// Prune any destroyed object IDs from object-backed sortlists before sorting/rendering
+		if (slist == sInt(lib_list) || slist == sInt(res_list) || slist == sInt(ptype_list))
+		{
+			IntType lid = idInt(slist, list);
+			for (IntType p = ds_list_size(lid) - IntType(1); p >= IntType(0); p--)
+				if (!instance_exists(DsList(lid).Value(p)))
+					ds_list_delete(lid, p);
+		}
 		ds_list_clear(idInt(slist, display_list));
 		if (idInt(slist, column_sort) != null_)
 		{

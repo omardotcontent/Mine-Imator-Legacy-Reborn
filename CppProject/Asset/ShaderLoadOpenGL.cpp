@@ -73,7 +73,7 @@ namespace CppProject
 				if (gl40Supported)
 					setLod = "\tvec2 uvLod = uvRect.xy + uv * uvRect.zw;\n"
 					"\tuvLod.y = 1.0 - uvLod.y;\n"
-					"\tlod = textureQueryLod(s, uvLod).y;\n";
+					"\tlod = textureQueryLod(s, uvLod).x;\n";
 				header += "\n"
 					"vec4 _sampleUvRect(sampler2D s, vec4 uvRect, bool repeat, vec2 uv)\n"
 					"{\n"

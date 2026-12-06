@@ -881,7 +881,7 @@ namespace CppProject
 	
 	VarType temp_get_shape_tex(VarType texobj, VarType def)
 	{
-		if (texobj != null_)
+		if (texobj != null_ && instance_exists(texobj))
 		{
 			if (idVar(texobj, type) == e_tl_type_CAMERA)
 			{

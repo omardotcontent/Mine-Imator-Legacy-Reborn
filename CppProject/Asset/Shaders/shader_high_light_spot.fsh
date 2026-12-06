@@ -596,7 +596,7 @@ void main()
 				float celEdge = max(0.04, uCelSmooth * 0.25);
 				specBrdf = smoothstep(0.32 - celEdge, 0.32 + celEdge, specBrdf) * 1.15;
 			}
-			light += uLightColor.rgb * metalTint * uLightStrength * specBrdf * uSpecularStrength * coneAtt * (1.0 - shadowAmt);
+			light += lightTint * metalTint * uLightStrength * specBrdf * uSpecularStrength * coneAtt * (1.0 - shadowAmt);
 		}
 		
 		light = mix(light, vec3(0.0), bright);

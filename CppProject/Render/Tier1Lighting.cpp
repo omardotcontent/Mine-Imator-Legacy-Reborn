@@ -6,6 +6,7 @@
 namespace CppProject
 {
 	Tier1RenderSettings g_tier1_render;
+	BoolType g_tier1_skip_water_depth = false;
 
 	namespace
 	{
@@ -28,6 +29,8 @@ namespace CppProject
 		VarType s_iblOutSurf = null_;
 		VarType s_ssgiOutSurf = null_;
 		VarType s_albedoSurf = null_;
+		VarType s_opaqueDepthSurf = null_;
+		VarType s_opaqueNormalSurf = null_;
 
 		BoolType IsTonemapActive()
 		{
@@ -165,7 +168,9 @@ namespace CppProject
 			for (const char* u : {
 				"uProjMatrixInv", "uViewMatrixInv", "uSunDir",
 				"uSkyColor", "uHorizonColor", "uGroundColor",
-				"uAtmoParams", "uDrawSunDisc", "uTonemapActive"
+				"uAtmoParams", "uDrawSunDisc", "uTonemapActive",
+				"uFogShow", "uFogColor", "uFogParams", "uFogScatterColor",
+				"uHeightFogEnable", "uHeightFogParams", "uHeightFogColor"
 			})
 				new_shader_uniform(self, StringType(u));
 		}
@@ -218,14 +223,14 @@ namespace CppProject
 		// Water Refraction + Sun Caustics shader
 		withOne (obj_shader, DsMap(global::shader_map).Value(ID_shader_high_refraction), noone)
 		{
-			for (const char* s : { "uDepthBuffer", "uNormalBuffer", "uMaterialBuffer" })
+			for (const char* s : { "uDepthBuffer", "uNormalBuffer", "uMaterialBuffer", "uOpaqueDepthBuffer", "uOpaqueNormalBuffer" })
 				new_shader_sampler(self, StringType(s));
 
 			for (const char* u : {
 				"uScreenSize", "uNear", "uFar", "uProjMatrixInv", "uViewMatrixInv",
 				"uRefractEnable", "uRefractStrength", "uRefractDispersion",
 				"uCausticsEnable", "uCausticsStrength", "uCausticsScale",
-				"uTime", "uSunDir", "uSunColor"
+				"uHasOpaqueDepth", "uTime", "uSunDir", "uSunColor"
 			})
 				new_shader_uniform(self, StringType(u));
 		}
@@ -249,6 +254,8 @@ namespace CppProject
 		if (surface_exists((IntType)s_iblOutSurf)) surface_free((IntType)s_iblOutSurf);
 		if (surface_exists((IntType)s_ssgiOutSurf)) surface_free((IntType)s_ssgiOutSurf);
 		if (surface_exists((IntType)s_albedoSurf)) surface_free((IntType)s_albedoSurf);
+		if (surface_exists((IntType)s_opaqueDepthSurf)) surface_free((IntType)s_opaqueDepthSurf);
+		if (surface_exists((IntType)s_opaqueNormalSurf)) surface_free((IntType)s_opaqueNormalSurf);
 		s_evsmFarSurf = null_;
 		s_evsmNearSurf = null_;
 		s_evsmTempSurf = null_;
@@ -257,6 +264,8 @@ namespace CppProject
 		s_iblOutSurf = null_;
 		s_ssgiOutSurf = null_;
 		s_albedoSurf = null_;
+		s_opaqueDepthSurf = null_;
+		s_opaqueNormalSurf = null_;
 		s_evsmFarTex = -1;
 		s_evsmNearTex = -1;
 		Tier1InvalidateEvsmCache();
@@ -292,6 +301,28 @@ namespace CppProject
 			gpu_set_blendmode(bm_normal);
 			gpu_set_zwriteenable(true);
 			gpu_set_ztestenable(true);
+		}
+		surface_reset_target();
+	}
+
+	void Tier1RenderOpaqueGBuffer(ScopeAny self, VarType gw, VarType gh)
+	{
+		if (!g_tier1_render.caustics_enable)
+			return;
+		s_opaqueDepthSurf = surface_require(s_opaqueDepthSurf, gw, gh);
+		s_opaqueNormalSurf = surface_require(s_opaqueNormalSurf, gw, gh);
+		surface_set_target_ext(IntType(0), (IntType)s_opaqueDepthSurf);
+		surface_set_target_ext(IntType(1), (IntType)s_opaqueNormalSurf);
+		surface_set_target_ext(IntType(2), (IntType)global::render_surface_gbuf_mat);
+		{
+			gpu_set_blendmode_ext(bm_one, bm_zero);
+			draw_clear_alpha(c_white, 0.0);
+			g_tier1_skip_water_depth = true;
+			render_world_start(global::depth_far);
+			render_world(self, e_render_mode_HIGH_SSAO_DEPTH_NORMAL);
+			render_world_done();
+			g_tier1_skip_water_depth = false;
+			gpu_set_blendmode(bm_normal);
 		}
 		surface_reset_target();
 	}
@@ -336,6 +367,26 @@ namespace CppProject
 				g_tier1_render.atmo_sky_exposure);
 			render_set_uniform_int(StringType("uDrawSunDisc"), g_tier1_render.atmo_sky_sun_disc ? IntType(1) : IntType(0));
 			render_set_uniform_int(StringType("uTonemapActive"), IsTonemapActive() ? IntType(1) : IntType(0));
+
+			// Support vanilla sky fog & low-lying height mist on atmospheric sky
+			const BoolType skyFogOn = (app->background_fog_show > 0 && app->background_fog_sky > 0);
+			const RealType fogScaleMath = (((RealType)app->background_fog_height / 1000.0) +
+				(((RealType)app->background_fog_height / 1000.0) * max({ app->background_sunrise_alpha, app->background_sunset_alpha })));
+			render_set_uniform_int(StringType("uFogShow"), skyFogOn ? IntType(1) : IntType(0));
+			render_set_uniform_color(StringType("uFogColor"), app->background_fog_color_final, IntType(1));
+			SubmitVec4IfPresent(StringType("uFogParams"),
+				fogScaleMath,
+				app->project_render_fog_scatter,
+				global::cam_from.Real(Z_),
+				global::cam_far);
+			render_set_uniform_color(StringType("uFogScatterColor"), app->project_render_fog_scatter_color, IntType(1));
+			render_set_uniform_int(StringType("uHeightFogEnable"), (app->project_render_height_fog > 0) ? IntType(1) : IntType(0));
+			SubmitVec4IfPresent(StringType("uHeightFogParams"),
+				app->project_render_height_fog_height,
+				app->project_render_height_fog_density,
+				0.0,
+				0.0);
+			render_set_uniform_color(StringType("uHeightFogColor"), app->project_render_height_fog_color, IntType(1));
 		}
 		draw_blank(IntType(0), IntType(0), rw, rh);
 		withOne (obj_shader, global::render_shader_obj, noone)
@@ -813,17 +864,29 @@ namespace CppProject
 				const IntType sDepth = (IntType)DsMap(self->sampler_map).Value(StringType("uDepthBuffer"));
 				const IntType sNorm = (IntType)DsMap(self->sampler_map).Value(StringType("uNormalBuffer"));
 				const IntType sMat = (IntType)DsMap(self->sampler_map).Value(StringType("uMaterialBuffer"));
+				const IntType sOpDepth = (IntType)DsMap(self->sampler_map).Value(StringType("uOpaqueDepthBuffer"));
+				const IntType sOpNorm = (IntType)DsMap(self->sampler_map).Value(StringType("uOpaqueNormalBuffer"));
+
+				const BoolType hasOpaque = g_tier1_render.caustics_enable &&
+					surface_exists((IntType)s_opaqueDepthSurf) &&
+					surface_exists((IntType)s_opaqueNormalSurf);
 
 				texture_set_stage(sDepth, surface_get_texture((IntType)global::render_surface_gbuf_depth));
 				texture_set_stage(sNorm, surface_get_texture((IntType)global::render_surface_gbuf_normal));
 				texture_set_stage(sMat, surface_get_texture((IntType)global::render_surface_gbuf_mat));
+				texture_set_stage(sOpDepth, surface_get_texture((IntType)(hasOpaque ? s_opaqueDepthSurf : global::render_surface_gbuf_depth)));
+				texture_set_stage(sOpNorm, surface_get_texture((IntType)(hasOpaque ? s_opaqueNormalSurf : global::render_surface_gbuf_normal)));
 
 				gpu_set_texfilter_ext(sDepth, false);
 				gpu_set_texfilter_ext(sNorm, false);
 				gpu_set_texfilter_ext(sMat, false);
+				gpu_set_texfilter_ext(sOpDepth, false);
+				gpu_set_texfilter_ext(sOpNorm, false);
 				gpu_set_texrepeat_ext(sDepth, false);
 				gpu_set_texrepeat_ext(sNorm, false);
 				gpu_set_texrepeat_ext(sMat, false);
+				gpu_set_texrepeat_ext(sOpDepth, false);
+				gpu_set_texrepeat_ext(sOpNorm, false);
 
 				render_set_uniform_vec2(StringType("uScreenSize"), rw, rh);
 				render_set_uniform(StringType("uNear"), global::render_gbuf_near);
@@ -837,6 +900,7 @@ namespace CppProject
 				render_set_uniform_int(StringType("uCausticsEnable"), g_tier1_render.caustics_enable ? IntType(1) : IntType(0));
 				render_set_uniform(StringType("uCausticsStrength"), g_tier1_render.caustics_strength);
 				render_set_uniform(StringType("uCausticsScale"), g_tier1_render.caustics_scale);
+				render_set_uniform_int(StringType("uHasOpaqueDepth"), hasOpaque ? IntType(1) : IntType(0));
 				render_set_uniform(StringType("uTime"), animTime);
 				VecType& sun = app->background_sun_direction;
 				render_set_uniform_vec3(StringType("uSunDir"), sun.Real(X_), sun.Real(Y_), sun.Real(Z_));

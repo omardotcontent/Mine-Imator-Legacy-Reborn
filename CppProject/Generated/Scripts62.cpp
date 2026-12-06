@@ -12,6 +12,8 @@ namespace CppProject
 {
 	RealType tab_properties_resources(ScopeAny self)
 	{
+		if (global::res_edit != null_ && !instance_exists(global::res_edit))
+			global::res_edit = global::mc_res;
 		IntType capwid;
 		tab_control(self, IntType(160));
 		preview_draw(self, sInt(res_preview), sVar(dx), sVar(dy), sVar(dw), IntType(160));
@@ -31,7 +33,7 @@ namespace CppProject
 		if (draw_button_icon(self, { /*"resourcesremove"*/ STR(3850), sVar(dx) + (IntType(28) * IntType(4)), sVar(dy), IntType(24), IntType(24), false, icons_DELETE, null_, (!(global::res_edit > 0) || global::res_edit == global::mc_res), /*"tooltipresourceremove"*/ STR(3851) }))
 			action_res_remove(self);
 		tab_next(self);
-		if (global::res_edit == null_)
+		if (global::res_edit == null_ || !instance_exists(global::res_edit))
 			return IntType(0);
 		if (idVar(global::res_edit, type) == e_res_type_SCENERY)
 		{

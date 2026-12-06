@@ -90,6 +90,7 @@ namespace CppProject
 	};
 
 	extern Tier1RenderSettings g_tier1_render;
+	extern BoolType g_tier1_skip_water_depth;
 
 	// Lifecycle, serialization & cache
 	void Tier1ResetSettings();
@@ -103,6 +104,7 @@ namespace CppProject
 
 	// Pipeline passes & uniform binders
 	void Tier1CaptureSceneAlbedo(VarType srcSurf);
+	void Tier1RenderOpaqueGBuffer(ScopeAny self, VarType gw, VarType gh);
 	void Tier1RenderAtmoSky(ScopeAny self);
 	void Tier1UpdateSunEvsm(VarType depthSurf, BoolType isNear, uint64_t shadowKey, RealType dCenter, RealType zoomScale);
 	void Tier1BindSunEvsmUniforms(ScopeAny self);

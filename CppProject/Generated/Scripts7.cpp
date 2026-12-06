@@ -859,14 +859,6 @@ namespace CppProject
 		global::render_samples = -IntType(1);
 	}
 	
-	void action_project_render_volumetric_lights(ScopeAny self, VarType val)
-	{
-		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
-			history_set_var(self, ID_action_project_render_volumetric_lights, sVar(project_render_volumetric_lights), val, IntType(1));
-		sVar(project_render_volumetric_lights) = val;
-		global::render_samples = -IntType(1);
-	}
-	
 	void action_project_render_volumetric_point_radius(ScopeAny self, RealType val, VarType add)
 	{
 		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))

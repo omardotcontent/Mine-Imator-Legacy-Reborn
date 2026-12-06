@@ -1338,7 +1338,11 @@ namespace CppProject
 		blit.dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
 		blit.dstOffsets[0] = { 0, 0, 0 };
 		blit.dstOffsets[1] = { (int32_t)d->extent.width, (int32_t)d->extent.height, 1 };
-		r.pvkCmdBlitImage(r.frameCmd, fbRes->color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_NEAREST);
+		const bool integerScale =
+			(d->extent.width >= fbRes->color.width && d->extent.height >= fbRes->color.height &&
+			 fbRes->color.width > 0 && fbRes->color.height > 0 &&
+			 (d->extent.width % fbRes->color.width == 0) && (d->extent.height % fbRes->color.height == 0));
+		r.pvkCmdBlitImage(r.frameCmd, fbRes->color.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scImg, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, integerScale ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 
 		CmdTransitionImage(r.frameCmd, scImg, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 		TransitionTexResource(fbRes->color, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);

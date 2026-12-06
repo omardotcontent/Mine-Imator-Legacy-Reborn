@@ -212,6 +212,8 @@ namespace CppProject
 	
 	RealType render_world_tl(ScopeAny self)
 	{
+		if (sVar(temp) != null_ && !instance_exists(sVar(temp)))
+			return IntType(0);
 		if (sVar(type) == e_tl_type_CHARACTER || sVar(type) == e_tl_type_SPECIAL_BLOCK || sVar(type) == e_tl_type_FOLDER || sVar(type) == e_tl_type_BACKGROUND || sVar(type) == e_tl_type_AUDIO || sVar(type) == e_tl_type_PATH_POINT)
 			return IntType(0);
 		if (sVar(type) == e_tl_type_MODEL && (idVar(sVar(temp), model) == null_ || idInt(idVar(sVar(temp), model), model_format) == e_model_format_MIMODEL))
@@ -792,7 +794,7 @@ namespace CppProject
 		};
 
 		freeTexOnce(sInt(model_texture));
-		if (sInt(model_texture_map) != null_)
+		if (sInt(model_texture_map) != null_ && ds_map_valid(sInt(model_texture_map)))
 		{
 			VarType key = ds_map_find_first(sInt(model_texture_map));
 			while (!is_undefined(key))
@@ -802,8 +804,9 @@ namespace CppProject
 			}
 			
 			ds_map_destroy(sInt(model_texture_map));
+			sInt(model_texture_map) = null_;
 		}
-		if (sInt(model_texture_material_map) != null_)
+		if (sInt(model_texture_material_map) != null_ && ds_map_valid(sInt(model_texture_material_map)))
 		{
 			VarType key = ds_map_find_first(sInt(model_texture_material_map));
 			while (!is_undefined(key))
@@ -813,8 +816,9 @@ namespace CppProject
 			}
 			
 			ds_map_destroy(sInt(model_texture_material_map));
+			sInt(model_texture_material_map) = null_;
 		}
-		if (sInt(model_tex_normal_map) != null_)
+		if (sInt(model_tex_normal_map) != null_ && ds_map_valid(sInt(model_tex_normal_map)))
 		{
 			VarType key = ds_map_find_first(sInt(model_tex_normal_map));
 			while (!is_undefined(key))
@@ -824,8 +828,9 @@ namespace CppProject
 			}
 			
 			ds_map_destroy(sInt(model_tex_normal_map));
+			sInt(model_tex_normal_map) = null_;
 		}
-		if (sInt(model_shape_vbuffer_map) != null_)
+		if (sInt(model_shape_vbuffer_map) != null_ && ds_map_valid(sInt(model_shape_vbuffer_map)))
 		{
 			VarType key = ds_map_find_first(sInt(model_shape_vbuffer_map));
 			while (!is_undefined(key))
@@ -836,9 +841,13 @@ namespace CppProject
 			}
 			
 			ds_map_destroy(sInt(model_shape_vbuffer_map));
+			sInt(model_shape_vbuffer_map) = null_;
 		}
-		if (sInt(model_shape_alpha_map) != null_)
+		if (sInt(model_shape_alpha_map) != null_ && ds_map_valid(sInt(model_shape_alpha_map)))
+		{
 			ds_map_destroy(sInt(model_shape_alpha_map));
+			sInt(model_shape_alpha_map) = null_;
+		}
 		if (sInt(block_sheet_texture) != null_)
 			texture_free(sInt(block_sheet_texture));
 		if (sInt(block_sheet_texture_material) != null_)
@@ -900,17 +909,24 @@ namespace CppProject
 			audio_free_buffer_sound(sInt(sound_index));
 		if (sInt(sound_buffer) != null_)
 			buffer_delete(sInt(sound_buffer));
-		if (sInt(scenery_tl_list) != null_)
+		if (sInt(scenery_tl_list) != null_ && ds_list_valid(sInt(scenery_tl_list)))
 		{
 			for (IntType i = IntType(0); i < ds_list_size(sInt(scenery_tl_list)); i++)
 				withOne (Object, DsList(sInt(scenery_tl_list)).Value(i), self->id)
 					instance_destroy(self);
 			
 			ds_list_destroy(sInt(scenery_tl_list));
+			sInt(scenery_tl_list) = null_;
 		}
 		extern void ext_mesh_free_res(IntType resId);
 		ext_mesh_free_res(self->id);
-		if (sInt(model_block_map) != null_)
+		if (sVar(model_file) != null_ && instance_exists(sVar(model_file)))
+		{
+			withOne (Object, sVar(model_file), self->id)
+				instance_destroy(self);
+			sVar(model_file) = null_;
+		}
+		if (sInt(model_block_map) != null_ && ds_map_valid(sInt(model_block_map)))
 		{
 			extern void ext_mesh_free_meta(IntType modelMapId);
 			ext_mesh_free_meta(sInt(model_block_map));
@@ -922,6 +938,7 @@ namespace CppProject
 			}
 			
 			ds_map_destroy(sInt(model_block_map));
+			sInt(model_block_map) = null_;
 		}
 		withAll (obj_template, self->id)
 		{
@@ -991,7 +1008,16 @@ namespace CppProject
 		withOne (obj_bench_settings, global::_app->bench_settings, self->id)
 		{
 			if (self->model == self.otherId)
+			{
 				self->model = null_;
+				self->model_file = null_;
+				self->model_part = null_;
+			}
+			else if (self->model_file != null_ && !instance_exists(self->model_file))
+			{
+				self->model_file = null_;
+				self->model_part = null_;
+			}
 			if (self->model_tex == self.otherId)
 				self->model_tex = global::mc_res;
 			if (self->model_tex_material == self.otherId)
@@ -1117,7 +1143,7 @@ namespace CppProject
 			{
 				global::_app->background_ground_tex_material = global::mc_res;
 				idInt(global::_app->background_ground_tex_material, count)++;
-				background_ground_update_texture(ScopeAny(self));
+				background_ground_update_texture_material(ScopeAny(self));
 			}
 			if (global::_app->background_ground_tex_normal == self.otherId)
 			{

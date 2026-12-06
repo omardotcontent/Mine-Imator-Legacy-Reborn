@@ -1,8 +1,8 @@
 Package: mine-imator-legacy-reborn
-Version: 1.1.0
+Version: 1.1.1
 Architecture: amd64
 Maintainer: OmarDotContent <omardotcontent@users.noreply.github.com>
 Homepage: https://github.com/omardotcontent/Mine-Imator-Legacy-Reborn
 Description: Mine-Imator: Legacy Reborn Build - 3D Minecraft animation tool
-Depends: libc6, libstdc++6, libqt5widgets5, libqt5gui5, libqt5network5, libopenal1, libfreetype6, libzip4, libgl1
-Recommends: qtwayland5, libwayland-client0, libwayland-egl1, libwayland-cursor0
+Depends: libc6, libstdc++6, libgl1, libegl1, libx11-6, libx11-xcb1, libxcb1, libfontconfig1, libasound2t64 | libasound2
+Recommends: libvulkan1, libwayland-client0, libwayland-egl1, libwayland-cursor0

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Render/SkyClouds.hpp"
 
 namespace CppProject
@@ -15,13 +16,15 @@ namespace CppProject
 	{
 		if (global::list_item_script == null_)
 			return IntType(0);
-		if (global::list_item_script_value == VarType())
-			script_execute(self, { global::list_item_script });
-		else
-			script_execute(self, { global::list_item_script, global::list_item_script_value });
-		
+		VarType script = global::list_item_script;
+		VarType scriptVal = global::list_item_script_value;
 		global::list_item_script = null_;
 		global::list_item_script_value = null_;
+		if (scriptVal == VarType())
+			script_execute(self, { script });
+		else
+			script_execute(self, { script, scriptVal });
+		
 		global::list_item_value = null_;
 		return 0.0;
 	}
@@ -520,6 +523,15 @@ namespace CppProject
 		if (fn == /*""*/ STR(0) || !file_exists_lib(fn))
 			return false;
 		StringType ext = string_lower(filename_ext(fn));
+		if (!(sReal(history_undo) > 0) && !(sReal(history_redo) > 0))
+		{
+			if (ext == /*".zip"*/ STR(6) || ext == /*".miobject"*/ STR(808) || ext == /*".miparticles"*/ STR(809) ||
+				ext == /*".miproject"*/ STR(810) || ext == /*".object"*/ STR(811) || ext == /*".particles"*/ STR(812) ||
+				ext == /*".mproj"*/ STR(813) || ext == /*".mani"*/ STR(814))
+			{
+				return AsyncLoader::Instance().QueueAssetLoad(self, fn.ToStr());
+			}
+		}
 		if (ext == /*".zip"*/ STR(6))
 		{
 			StringType validfile = unzip_asset(fn);
@@ -790,6 +802,8 @@ namespace CppProject
 	
 	RealType background_ground_update_texture(ScopeAny self)
 	{
+		if (sVar(background_ground_tex) == null_ || !instance_exists(sVar(background_ground_tex)))
+			sVar(background_ground_tex) = global::mc_res;
 		if (!idBool(sVar(background_ground_tex), ready) || (sVar(background_ground_slot) == sVar(background_ground_slot_prev) && idVar(sVar(background_ground_tex), save_id) == sVar(background_ground_tex_prev)))
 			return IntType(0);
 		sVar(background_ground_slot_prev) = sVar(background_ground_slot);
@@ -863,6 +877,8 @@ namespace CppProject
 	
 	RealType background_ground_update_texture_normal(ScopeAny self)
 	{
+		if (sVar(background_ground_tex_normal) == null_ || !instance_exists(sVar(background_ground_tex_normal)))
+			sVar(background_ground_tex_normal) = global::mc_res;
 		if (!idBool(sVar(background_ground_tex_normal), ready) || (sVar(background_ground_slot) == sVar(background_ground_slot_normal) && idVar(sVar(background_ground_tex_normal), save_id) == sVar(background_ground_tex_normal_prev)))
 			return IntType(0);
 		sVar(background_ground_slot_normal) = sVar(background_ground_slot);

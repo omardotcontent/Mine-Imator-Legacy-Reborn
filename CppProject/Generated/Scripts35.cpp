@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -478,6 +479,8 @@ namespace CppProject
 		VarType leftp, rightp, middley;
 		BoolType mousehover, hover;
 		item = argument[IntType(0)];
+		if (!instance_exists(item))
+			return IntType(0);
 		xx = argument[IntType(1)];
 		yy = argument[IntType(2)];
 		width = argument[IntType(3)];
@@ -583,7 +586,11 @@ namespace CppProject
 			{
 				leftp += IntType(4) * (components > IntType(0));
 				if (draw_button_icon(self, { DsList(idInt(item, actions_left)).Value(i), xx + leftp, middley - IntType(10), IntType(20), IntType(20), DsList(idInt(item, actions_left)).Value(i + IntType(1)), DsList(idInt(item, actions_left)).Value(i + IntType(3)), null_, false, DsList(idInt(item, actions_left)).Value(i + IntType(5)), DsList(idInt(item, actions_left)).Value(i + IntType(6)) }))
+				{
 					script_execute(self, { DsList(idInt(item, actions_left)).Value(i + IntType(4)), DsList(idInt(item, actions_left)).Value(i + IntType(2)) });
+					if (!instance_exists(item))
+						return IntType(0);
+				}
 				hover = (hover && !app_mouse_box(self, xx + leftp, middley - IntType(10), IntType(20), IntType(20)));
 				leftp += IntType(20);
 				components++;
@@ -602,7 +609,11 @@ namespace CppProject
 			{
 				rightp += IntType(4);
 				if (draw_button_icon(self, { DsList(idInt(item, actions_right)).Value(i), (xx + width - rightp) - IntType(20), middley - IntType(10), IntType(20), IntType(20), DsList(idInt(item, actions_right)).Value(i + IntType(1)), DsList(idInt(item, actions_right)).Value(i + IntType(3)), null_, false, DsList(idInt(item, actions_right)).Value(i + IntType(5)), DsList(idInt(item, actions_right)).Value(i + IntType(6)) }))
+				{
 					script_execute(self, { DsList(idInt(item, actions_right)).Value(i + IntType(4)), DsList(idInt(item, actions_right)).Value(i + IntType(2)) });
+					if (!instance_exists(item))
+						return IntType(0);
+				}
 				hover = (hover && !app_mouse_box(self, (xx + width - rightp) - IntType(20), middley - IntType(10), IntType(20), IntType(20)));
 				rightp += IntType(16);
 				components++;
@@ -749,6 +760,8 @@ namespace CppProject
 	
 	void load_next(ScopeAny self)
 	{
+		if (AsyncLoader::Instance().OnLegacyStageFinished(self))
+			return;
 		ds_priority_delete_max(global::load_queue);
 		if (ds_priority_size(global::load_queue) > IntType(0))
 			load_start(self, ds_priority_find_max(global::load_queue), ID_res_load_start);
@@ -1024,6 +1037,8 @@ namespace CppProject
 		for (IntType i = IntType(0); i < ds_list_size(sInt(menu_list)); i++)
 		{
 			m = DsList(sInt(menu_list)).Value(i);
+			if (!instance_exists(m))
+				continue;
 			menu_active = (i == (ds_list_size(sInt(menu_list)) - IntType(1)));
 			sVar(menu_current) = m;
 			contentmenu = (ObjType(obj_menu, m)->menu_type == e_menu_TRANSITION_LIST || ObjType(obj_menu, m)->menu_type == e_menu_CONTENT);
@@ -1191,6 +1206,12 @@ namespace CppProject
 						sVar(dy_start) = sVar(content_y);
 					
 					script_execute(self, { ObjType(obj_menu, m)->menu_script, ObjType(obj_menu, m)->menu_x, yy, ObjType(obj_menu, m)->menu_w, ObjType(obj_menu, m)->menu_height });
+					if (!instance_exists(m))
+					{
+						clip_end();
+						draw_set_alpha(1.0);
+						break;
+					}
 					ObjType(obj_menu, m)->menu_height_goal = (sVar(dy) - sVar(dy_start));
 					if (ObjType(obj_menu, m)->menu_type == e_menu_CONTENT)
 						ObjType(obj_menu, m)->menu_height_goal += (IntType(24) - IntType(8));
@@ -1227,6 +1248,8 @@ namespace CppProject
 				
 			}
 			
+			if (!instance_exists(m))
+				continue;
 			BoolType nav_close = false;
 			if (keyboard_check_pressed(vk_up) || keyboard_check_pressed(vk_down))
 			{
@@ -1316,7 +1339,7 @@ namespace CppProject
 			if (sVar(window_busy) == /*""*/ STR(0) && ObjType(obj_menu, m)->menu_ani_type != /*"hide"*/ STR(844) && menu_active)
 				sVar(window_busy) = /*"menu"*/ STR(1197);
 		}
-		if (menu_remove != null_)
+		if (menu_remove != null_ && instance_exists(menu_remove))
 		{
 			instance_destroy(self, { menu_remove });
 			ObjType(obj_textbox, sInt(menu_search_tbx))->text = /*""*/ STR(0);

@@ -206,13 +206,18 @@ namespace CppProject
 		if (!box.active) // No selection
 			return;
 
+		WorldBox adjustedBox = box;
+		adjustedBox.Adjust();
+
 		// Allocate builder sections (Y and Z is flipped)
 		obj_builder* builder = ObjType(obj_builder, global::mc_builder);
-		VecType size = box.GetSize();
+		VecType size = adjustedBox.GetSize();
+		if (size.x <= 0 || size.y <= 0 || size.z <= 0)
+			return;
 		builder->build_size_x = size.x;
 		builder->build_size_y = size.z;
 		builder->build_size_z = size.y;
-		Builder::offset = { box.start.x & SECTION_SIZEM1, box.start.z & SECTION_SIZEM1, box.start.y & SECTION_SIZEM1 };
+		Builder::offset = { adjustedBox.start.x & SECTION_SIZEM1, adjustedBox.start.z & SECTION_SIZEM1, adjustedBox.start.y & SECTION_SIZEM1 };
 		builder_start(Scope<obj_builder>(builder));
 
 		// Load regions within box
@@ -222,7 +227,7 @@ namespace CppProject
 
 		for (Region* region : regions)
 		{
-			region->Load(box);
+			region->Load(adjustedBox);
 			if (region->legacy)
 				builder->builder_scenery_legacy = true;
 			builder->sch_timeline_amount += region->numTimelines;
@@ -284,11 +289,11 @@ namespace CppProject
 		try
 		{
 			NbtStream stream(bytesRaw, QHash<NbtType, QVector<StringType>>({
-				{ TAG_INT, { "version", "Id", "SpawnX", "SpawnY", "SpawnZ", "Dimension" }},
-				{ TAG_STRING, { "LevelName", "Dimension" }},
+				{ TAG_INT, { "version", "DataVersion", "Id", "SpawnX", "SpawnY", "SpawnZ", "Dimension" }},
+				{ TAG_STRING, { "LevelName", "Dimension", "dimension" }},
 				{ TAG_LIST, { "Pos", "Rotation" }},
 				{ TAG_COMPOUND, { "Data", "Player", "spawn" }},
-				{ TAG_INT_ARRAY, { "pos" }}
+				{ TAG_INT_ARRAY, { "pos", "singleplayer_uuid" }}
 				}));
 			NbtCompound saveData(stream);
 			if (!saveData.HasKey("Data"))
@@ -313,15 +318,26 @@ namespace CppProject
 				info.name = newName;
 			}
 
-			info.version = data->Int("version");
+			info.version = data->HasKey("version") ? data->Int("version") : 19133;
+			info.hasPlayer = false;
+			info.playerPos = { 0, 80, 0 };
+			info.playerRot = { 0, 0, 0 };
 
 			if (data->HasKey("spawn"))
 			{
 				NbtCompound* spawn = data->Compound("spawn");
-				Heap<int32_t>& spawnPos = spawn->IntArray("pos");
-				info.spawnPos = { (RealType)spawnPos[0], (RealType)spawnPos[1], (RealType)spawnPos[2] };
+				if (spawn && spawn->GetType("pos") == TAG_INT_ARRAY)
+				{
+					Heap<int32_t>& spawnPos = spawn->IntArray("pos");
+					if (spawnPos.Size() >= 3)
+						info.spawnPos = { (RealType)spawnPos[0], (RealType)spawnPos[1], (RealType)spawnPos[2] };
+					else
+						info.spawnPos = { 0, 80, 0 };
+				}
+				else
+					info.spawnPos = { 0, 80, 0 };
 			}
-			else if ((data->GetType("SpawnX") == TAG_INT))
+			else if (data->GetType("SpawnX") == TAG_INT)
 				info.spawnPos = { (RealType)data->Int("SpawnX"), (RealType)data->Int("SpawnY"), (RealType)data->Int("SpawnZ") };
 			else
 				info.spawnPos = { 0, 80, 0 };
@@ -329,18 +345,25 @@ namespace CppProject
 			info.playerDim = "overworld";
 
 			auto loadPlayerData = [&info](NbtCompound* player) {
+				if (!player || !player->HasKey("Pos"))
+					return;
 				QVector<NbtDouble*> playerPos = player->List<NbtType::TAG_DOUBLE, NbtDouble>("Pos");
-				QVector<NbtFloat*> playerRot = player->List<NbtType::TAG_FLOAT, NbtFloat>("Rotation");
+				if (playerPos.size() < 3)
+					return;
 				info.playerPos = { (RealType)playerPos[0]->value, (RealType)playerPos[1]->value, (RealType)playerPos[2]->value };
-				info.playerRot = { -(RealType)playerRot[1]->value, mod_fix(180 - (RealType)playerRot[0]->value, 360), 0.0 };
+
+				QVector<NbtFloat*> playerRot = player->HasKey("Rotation") ? player->List<NbtType::TAG_FLOAT, NbtFloat>("Rotation") : QVector<NbtFloat*>();
+				if (playerRot.size() >= 2)
+					info.playerRot = { -(RealType)playerRot[1]->value, mod_fix(180 - (RealType)playerRot[0]->value, 360), 0.0 };
+				else
+					info.playerRot = { 0.0, 0.0, 0.0 };
 
 				if (info.version >= 19133) // Offset by head position in new worlds
 					info.playerPos.y += 24.0 / 16.0;
 
 				if (player->GetType("Dimension") == TAG_STRING) // String dimension
-					info.playerDim = player->String("Dimension").Replaced("minecraft:", ""); //.Replaced("the_", "");
-
-				else // Integer dimension
+					info.playerDim = player->String("Dimension").Replaced("minecraft:", "");
+				else if (player->GetType("Dimension") == TAG_INT) // Integer dimension
 					switch (player->Int("Dimension"))
 					{
 						case 0: info.playerDim = "overworld"; break;
@@ -351,35 +374,65 @@ namespace CppProject
 				info.hasPlayer = true;
 			};
 
-			// Load player
-			if (data->HasKey("Player"))
+			auto loadPlayerDatFile = [&loadPlayerData](const QString& datPath) -> bool {
+				if (!QFileInfo::exists(datPath))
+					return false;
+				QByteArray playerBytesRaw;
+				if (!Gzip::Decompress(datPath, playerBytesRaw) || playerBytesRaw.isEmpty())
+					return false;
+				NbtStream playerStream(playerBytesRaw, QHash<NbtType, QVector<StringType>>({
+					{ TAG_INT, { "Dimension" }},
+					{ TAG_STRING, { "Dimension" }},
+					{ TAG_LIST, { "Pos", "Rotation" }},
+				}));
+				NbtCompound playerData(playerStream);
+				loadPlayerData(&playerData);
+				return true;
+			};
+
+			// Load player (prefer 26.1+ players/data with singleplayer_uuid, fallback to embedded Player or legacy playerdata/)
+			QString uuidFilename;
+			if (data->GetType("singleplayer_uuid") == TAG_INT_ARRAY)
+			{
+				Heap<int32_t>& u = data->IntArray("singleplayer_uuid");
+				if (u.Size() == 4)
+				{
+					uint32_t u0 = (uint32_t)u[0], u1 = (uint32_t)u[1], u2 = (uint32_t)u[2], u3 = (uint32_t)u[3];
+					uuidFilename = QString("%1-%2-%3-%4-%5.dat")
+						.arg(u0, 8, 16, QChar('0'))
+						.arg((u1 >> 16) & 0xFFFFu, 4, 16, QChar('0'))
+						.arg(u1 & 0xFFFFu, 4, 16, QChar('0'))
+						.arg((u2 >> 16) & 0xFFFFu, 4, 16, QChar('0'))
+						.arg(((uint64_t)(u2 & 0xFFFFu) << 32) | (uint64_t)u3, 12, 16, QChar('0'));
+				}
+			}
+
+			if (!uuidFilename.isEmpty())
+			{
+				if (!loadPlayerDatFile(dir + "/players/data/" + uuidFilename))
+					loadPlayerDatFile(dir + "/playerdata/" + uuidFilename);
+			}
+
+			if (!info.hasPlayer && data->HasKey("Player"))
 				loadPlayerData(data->Compound("Player"));
 
-			else
+			if (!info.hasPlayer)
 			{
-				// Get player from newest <UUID>.dat file
-				QDir playerDir(dir + "/playerdata");
-				if (!playerDir.exists())
-					playerDir = QDir(dir + "/players/data");
-
-				QFileInfoList playerFiles = playerDir.entryInfoList(
-					{ "*.dat" },
-					QDir::Files | QDir::NoSymLinks | QDir::Readable,
-					QDir::Time | QDir::Reversed // Newest first
-				);
-
-				if (!playerFiles.isEmpty())
+				// Prefer 26.1+ players/data over legacy playerdata so upgraded worlds use fresh player coords
+				QStringList candidateDirs = { dir + "/players/data", dir + "/playerdata" };
+				for (const QString& candPath : candidateDirs)
 				{
-					QByteArray playerBytesRaw;
-					Gzip::Decompress(playerFiles.first().absoluteFilePath(), playerBytesRaw);
-
-					NbtStream playerStream(playerBytesRaw, QHash<NbtType, QVector<StringType>>({
-						{ TAG_INT, { "Dimension" }},
-						{ TAG_STRING, { "Dimension" }},
-						{ TAG_LIST, { "Pos", "Rotation" }},
-						}));
-					NbtCompound playerData(playerStream);
-					loadPlayerData(&playerData);
+					QDir playerDir(candPath);
+					if (!playerDir.exists())
+						continue;
+					// QDir::Time sorts newest first (do NOT pass QDir::Reversed, which sorts oldest first!)
+					QFileInfoList playerFiles = playerDir.entryInfoList(
+						{ "*.dat" },
+						QDir::Files | QDir::NoSymLinks | QDir::Readable,
+						QDir::Time
+					);
+					if (!playerFiles.isEmpty() && loadPlayerDatFile(playerFiles.first().absoluteFilePath()))
+						break;
 				}
 			}
 		}
@@ -389,37 +442,40 @@ namespace CppProject
 			return false;
 		}
 
-		// Find dimensions
-		StringType overworldPath, netherPath, endPath;
-		QDir dimensionsDir(dir + "/dimensions/minecraft");
-		if (dimensionsDir.exists())
-		{
-			overworldPath = dir + "/dimensions/minecraft/overworld/region";
-			netherPath = dir + "/dimensions/minecraft/the_nether/region";
-			endPath = dir + "/dimensions/minecraft/the_end/region";
-		}
-		else // Pre-26.1
-		{
-			overworldPath = dir + "/region";
-			netherPath = dir + "/DIM-1/region";
-			endPath = dir + "/DIM1/region";
-		}
+		// Find dimensions per-dimension (26.1+ dimensions/minecraft/<dim>/region with pre-26.1 fallback)
+		auto resolveDimDir = [&](const QString& modernPath, const QString& legacyPath) -> QDir {
+			QString chosen = QDir(modernPath).exists() ? modernPath : legacyPath;
+			QDir d(chosen, "*.mca", QDir::Name | QDir::IgnoreCase, QDir::Files | QDir::NoDotAndDotDot);
+			if (d.isEmpty())
+			{
+				QDir dLegacy(chosen, "*.mcr", QDir::Name | QDir::IgnoreCase, QDir::Files | QDir::NoDotAndDotDot);
+				if (!dLegacy.isEmpty())
+					return dLegacy;
+			}
+			// If modern folder exists but has no region files yet, fall back to legacy if populated
+			if (d.isEmpty() && chosen == modernPath && QDir(legacyPath).exists())
+			{
+				QDir fallback(legacyPath, "*.mca", QDir::Name | QDir::IgnoreCase, QDir::Files | QDir::NoDotAndDotDot);
+				if (!fallback.isEmpty())
+					return fallback;
+				QDir fallbackMcr(legacyPath, "*.mcr", QDir::Name | QDir::IgnoreCase, QDir::Files | QDir::NoDotAndDotDot);
+				if (!fallbackMcr.isEmpty())
+					return fallbackMcr;
+			}
+			return d;
+		};
 
-		StringType filter = "*.mca";
-		QDir overworldDir(overworldPath, filter, QDir::Name | QDir::IgnoreCase, QDir::Files | QDir::NoDotAndDotDot);
-		if (overworldDir.isEmpty()) // Pre-Anvil
-		{
-			filter = "*.mcr";
-			overworldDir.setNameFilters({ filter });
-		}
-		QDir netherDir(netherPath, filter);
-		QDir endDir(endPath, filter);
+		QDir overworldDir = resolveDimDir(dir + "/dimensions/minecraft/overworld/region", dir + "/region");
+		QDir netherDir = resolveDimDir(dir + "/dimensions/minecraft/the_nether/region", dir + "/DIM-1/region");
+		QDir endDir = resolveDimDir(dir + "/dimensions/minecraft/the_end/region", dir + "/DIM1/region");
 
 		info.dimDir["overworld"] = overworldDir;
 		if (netherDir.exists() && !netherDir.isEmpty())
 			info.dimDir["the_nether"] = netherDir;
 		if (endDir.exists() && !endDir.isEmpty())
 			info.dimDir["the_end"] = endDir;
+		if (!info.dimDir.contains(info.playerDim))
+			info.playerDim = "overworld";
 
 		World::saves[dir] = info;
 		return true;

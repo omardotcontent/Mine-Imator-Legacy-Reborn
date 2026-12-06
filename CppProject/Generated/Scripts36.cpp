@@ -194,6 +194,11 @@ namespace CppProject
 			if (sBool(textbox_jump))
 				ds_list_clear(sInt(textbox_list));
 			script_execute(self, { sInt(settings_menu_script) });
+			if (sStr(settings_menu_name) == /*""*/ STR(0))
+			{
+				draw_set_alpha(1.0);
+				return IntType(0);
+			}
 			sVar(dy) += IntType(4);
 			if (sVar(settings_menu_h_max) == null_)
 				sVar(settings_menu_h) = sVar(dy) - sVar(content_y);
@@ -208,14 +213,19 @@ namespace CppProject
 			}
 			
 		}
-		else
+		else if (sInt(settings_menu_list) != null_ && instance_exists(sInt(settings_menu_list)))
 		{
 			VarType itemx, itemy;
 			itemx = sVar(content_x);
 			itemy = sVar(content_y);
 			for (IntType i = IntType(0); i < sInt(settings_menu_amount); i++)
 			{
-				list_item_draw(self, { DsList(ObjType(obj_list, sInt(settings_menu_list))->item).Value(i), itemx, itemy, sVar(content_width), IntType(28), false });
+				if (sInt(settings_menu_list) == null_ || !instance_exists(sInt(settings_menu_list)))
+					break;
+				IntType itemList = ObjType(obj_list, sInt(settings_menu_list))->item;
+				if (!ds_list_valid(itemList) || i >= ds_list_size(itemList))
+					break;
+				list_item_draw(self, { DsList(itemList).Value(i), itemx, itemy, sVar(content_width), IntType(28), false });
 				itemy += IntType(28);
 			}
 		}
@@ -223,7 +233,7 @@ namespace CppProject
 		if (sBool(settings_menu_primary))
 		{
 			draw_image({ ID_spr_tooltip_arrow, IntType(0), sVar(settings_menu_x), sVar(content_y), IntType(1), IntType(1), global::c_level_middle, settingsmenuease });
-			if (sInt(settings_menu_amount) > IntType(0) && ObjType(obj_list_item, DsList(ObjType(obj_list, sInt(settings_menu_list))->item).Value(IntType(0)))->hover > 0)
+			if (sInt(settings_menu_amount) > IntType(0) && sInt(settings_menu_list) != null_ && instance_exists(sInt(settings_menu_list)) && ds_list_size(ObjType(obj_list, sInt(settings_menu_list))->item) > IntType(0) && instance_exists(DsList(ObjType(obj_list, sInt(settings_menu_list))->item).Value(IntType(0))) && ObjType(obj_list_item, DsList(ObjType(obj_list, sInt(settings_menu_list))->item).Value(IntType(0)))->hover > 0)
 			{
 				if (sBool(mouse_left))
 					draw_image({ ID_spr_tooltip_arrow, IntType(0), sVar(settings_menu_x), sVar(content_y), IntType(1), IntType(1), global::c_accent_overlay, global::a_accent_overlay * settingsmenuease });

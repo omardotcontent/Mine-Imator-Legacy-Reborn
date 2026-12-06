@@ -3,6 +3,7 @@
 
 #include <QBuffer>
 #include <QIODevice>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -12,9 +13,21 @@ namespace CppProject
 {
 	struct Sound : Asset
 	{
+		struct DecodedAudio
+		{
+			bool ok = false;
+			bool cancelled = false;
+			IntType samples = 0;
+			std::shared_ptr<std::vector<int16_t>> pcmData;
+			std::vector<RealType> maxSamples;
+			std::vector<RealType> minSamples;
+		};
+
 		Sound(StringType filename);
+		Sound(const std::shared_ptr<std::vector<int16_t>>& predecodedPcm, IntType sampleCount);
 		~Sound();
 		static bool HasAudioStream(StringType filename);
+		static DecodedAudio DecodeFileToPcm(const QString& filename, std::atomic<bool>* cancelFlag = nullptr);
 
 		QBuffer buffer;
 		ALuint alBuffer = 0;

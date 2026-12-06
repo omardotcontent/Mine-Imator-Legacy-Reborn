@@ -778,16 +778,76 @@ namespace CppProject
 		{
 			VarType block, blockmap, mcid, propertiesmap, propertiesarr, key;
 			blockmap = DsList(palettelist).Value(i);
-			mcid = DsMap(blockmap).Value(/*"Name"*/ STR(1111));
+			if (is_string(blockmap))
+			{
+				mcid = blockmap;
+				propertiesmap = VarType();
+			}
+			else if (ds_map_valid(blockmap))
+			{
+				mcid = DsMap(blockmap).Value(/*"id"*/ STR(98));
+				if (is_undefined(mcid))
+					mcid = DsMap(blockmap).Value(/*"Name"*/ STR(1111));
+				if (is_undefined(mcid))
+					mcid = DsMap(blockmap).Value(/*""*/ STR(0));
+				propertiesmap = DsMap(blockmap).Value(StringType("properties"));
+				if (is_undefined(propertiesmap))
+					propertiesmap = DsMap(blockmap).Value(/*"Properties"*/ STR(1077));
+			}
+			else
+				continue;
+			if (is_string(mcid) && !string_contains(mcid, /*":"*/ STR(881)))
+				mcid = /*"minecraft:"*/ STR(929) + mcid.Str();
 			block = DsMap(ObjType(obj_minecraft_assets, global::mc_assets)->block_id_map).Value(mcid);
 			propertiesarr = null_;
 			if (!is_undefined(block))
 			{
 				ArrType vars = ArrType();
-				if (ObjType(obj_block, block)->id_state_vars_map != null_ && is_array(DsMap(ObjType(obj_block, block)->id_state_vars_map).Value(mcid)))
-					state_vars_add(VarType::CreateRef(vars), DsMap(ObjType(obj_block, block)->id_state_vars_map).Value(mcid));
-				propertiesmap = DsMap(blockmap).Value(/*"Properties"*/ STR(1077));
-				if (!is_undefined(propertiesmap))
+				// Seed Minecraft Java defaults for states omitted in 26.3+ structure NBT palettes
+				obj_block* blockObj = ObjType(obj_block, block);
+				if (blockObj->states_map != null_)
+				{
+					auto seedDefault = [&](const StringType& sname, const StringType& sval)
+					{
+						VarType st = DsMap(blockObj->states_map).Value(sname);
+						if (!is_undefined(st) && !is_undefined(DsMap(idInt(st, value_map)).Value(sval)))
+						{
+							ArrType pair = ArrType::From({ sname, sval });
+							state_vars_add(VarType::CreateRef(vars), pair);
+						}
+					};
+					seedDefault("axis", "y");
+					seedDefault("type", "bottom");
+					seedDefault("type", "single");
+					seedDefault("half", "bottom");
+					seedDefault("part", "foot");
+					seedDefault("face", "wall");
+					seedDefault("hinge", "left");
+					seedDefault("sculk_sensor_phase", "inactive");
+					const StringType& bname = blockObj->name;
+					if (bname == "hopper")
+						seedDefault("facing", "down");
+					else if (bname == "observer")
+						seedDefault("facing", "south");
+					else if (bname == "end_rod" || bname == "lightning_rod" || bname == "amethyst" || bname == "shulker_box")
+						seedDefault("facing", "up");
+					else if (bname == "campfire")
+						seedDefault("lit", "true");
+					else if (bname == "wall")
+						seedDefault("up", "true");
+					else if (bname == "brown_mushroom_block" || bname == "red_mushroom_block" || bname == "mushroom_stem")
+					{
+						seedDefault("north", "true");
+						seedDefault("south", "true");
+						seedDefault("east", "true");
+						seedDefault("west", "true");
+						seedDefault("up", "true");
+						seedDefault("down", "true");
+					}
+				}
+				if (blockObj->id_state_vars_map != null_ && is_array(DsMap(blockObj->id_state_vars_map).Value(mcid)))
+					state_vars_add(VarType::CreateRef(vars), DsMap(blockObj->id_state_vars_map).Value(mcid));
+				if (ds_map_valid(propertiesmap))
 				{
 					key = ds_map_find_first((IntType)(propertiesmap));
 					IntType index = IntType(0);

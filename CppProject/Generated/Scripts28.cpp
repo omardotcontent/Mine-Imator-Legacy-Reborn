@@ -1055,7 +1055,7 @@ namespace CppProject
 					draw_box(cardx, cardy, IntType(240), IntType(240), false, global::c_accent_overlay, global::a_accent_overlay * global::microani_arr.Value(e_microani_PRESS));
 					draw_outline(cardx, cardy, IntType(240), IntType(240), IntType(1), (idVar(item, pinned) > 0) ? global::c_accent : global::c_border, (idVar(item, pinned) > 0) ? 1.0 : global::a_border);
 					draw_divide(cardx, cardy + IntType(181), IntType(240));
-					if (idVar(item, thumbnail) != null_)
+					if (idVar(item, thumbnail) != null_ && sprite_exists(idVar(item, thumbnail)))
 					{
 						RealType thumbwid, thumbhei, thumbsca;
 						thumbwid = sprite_get_width((IntType)(idVar(item, thumbnail)));
@@ -1099,6 +1099,7 @@ namespace CppProject
 						{
 							if (file_exists_lib(idVar(item, filename)))
 							{
+								clip_end();
 								project_load(self, { idVar(item, filename) });
 								sStr(window_state) = /*""*/ STR(0);
 								return IntType(0);

@@ -1,6 +1,7 @@
 #include "AppHandler.hpp"
 #include "AppWindow.hpp"
 
+#include "Asset/AsyncLoader.hpp"
 #include "Asset/Font.hpp"
 #include "Asset/Shader.hpp"
 #include "Asset/Sound.hpp"
@@ -310,6 +311,7 @@ namespace CppProject
 
 	AppHandler::~AppHandler()
 	{
+		AsyncLoader::Instance().Shutdown();
 		StringType::qThreadActive = false;
 
 		if (audioSupported)
@@ -492,15 +494,24 @@ namespace CppProject
 					}
 					else
 					{
-						QPoint winPos = AppWin->mouseLockWinPos + (AppWin->mousePos - AppWin->mouseLastPos) / scale;
-						gmlGlobal::mouse_x = winPos.x();
-						gmlGlobal::mouse_y = winPos.y();
+						double totalX = AppWin->mouseLockRemX + (double)(AppWin->mousePos.x() - AppWin->mouseLastPos.x()) / scale;
+						double totalY = AppWin->mouseLockRemY + (double)(AppWin->mousePos.y() - AppWin->mouseLastPos.y()) / scale;
+						IntType wholeX = (IntType)std::llround(totalX);
+						IntType wholeY = (IntType)std::llround(totalY);
+						AppWin->mouseLockRemX = totalX - (double)wholeX;
+						AppWin->mouseLockRemY = totalY - (double)wholeY;
+						AppWin->mouseLockFrameDx = wholeX;
+						AppWin->mouseLockFrameDy = wholeY;
+						gmlGlobal::mouse_x = AppWin->mouseLockWinPos.x() + wholeX;
+						gmlGlobal::mouse_y = AppWin->mouseLockWinPos.y() + wholeY;
 					}
 				}
 				else
 				{
-					gmlGlobal::mouse_x = win->mousePos.x() / scale;
-					gmlGlobal::mouse_y = win->mousePos.y() / scale;
+					AppWin->mouseLockFrameDx = 0;
+					AppWin->mouseLockFrameDy = 0;
+					gmlGlobal::mouse_x = (IntType)std::floor((double)win->mousePos.x() / scale);
+					gmlGlobal::mouse_y = (IntType)std::floor((double)win->mousePos.y() / scale);
 				}
 			}
 			else
@@ -508,8 +519,11 @@ namespace CppProject
 			
 			if (!GFX->StartOffScreenRender())
 				continue;
+			const QSize logicalSize(
+				std::max(1, (int)std::ceil((double)win->width() / scale)),
+				std::max(1, (int)std::ceil((double)win->height() / scale)));
 			GFX->surface = win->GetSurface();
-			GFX->surface->BeginUse(win->size());
+			GFX->surface->BeginUse(logicalSize);
 
 			GFX->ClearColor(QColor(0, 0, 0, 255));
 			GFX->ClearDepth();
@@ -582,6 +596,11 @@ namespace CppProject
 			if (win->mouseUnlock)
 			{
 				win->mouseLocked = win->mouseUnlock = false;
+				win->winMouseLockActive = false;
+				win->mouseLockRemX = 0.0;
+				win->mouseLockRemY = 0.0;
+				win->mouseLockFrameDx = 0;
+				win->mouseLockFrameDy = 0;
 				if (win->waylandPointerLocked)
 				{
 					double hintX = std::clamp(win->waylandVirtualWrap ? win->waylandVirtualX : (double)win->mousePos.x(), 0.0, (double)std::max(0, win->width() - 1));

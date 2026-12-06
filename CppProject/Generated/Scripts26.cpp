@@ -796,8 +796,13 @@ namespace CppProject
 	
 	RealType context_menu_draw(ScopeAny self)
 	{
-		if (sInt(context_menu_level_amount) == IntType(0) || sInt(context_menu_window) != window_get_current())
+		if (sInt(context_menu_level_amount) == IntType(0) || sInt(context_menu_window) != window_get_current() || !ds_list_valid(sInt(context_menu_level)) || ds_list_size(sInt(context_menu_level)) == IntType(0))
 			return IntType(0);
+		if (!instance_exists(DsList(sInt(context_menu_level)).Value(IntType(0))))
+		{
+			context_menu_close(self);
+			return IntType(0);
+		}
 		if (ObjType(obj_context_menu_level, DsList(sInt(context_menu_level)).Value(IntType(0)))->ani == IntType(0) && sStr(context_menu_ani) == /*"hide"*/ STR(844))
 		{
 			sStr(context_menu_ani) = /*""*/ STR(0);
@@ -826,10 +831,18 @@ namespace CppProject
 		}
 		sBool(context_menu_mouseon_reset) = false;
 		for (IntType i = IntType(0); i < sInt(context_menu_level_amount); i++)
+		{
+			if (!ds_list_valid(sInt(context_menu_level)) || i >= ds_list_size(sInt(context_menu_level)))
+				break;
 			context_menu_draw_level(self, i);
+			if (sInt(context_menu_level_amount) == IntType(0))
+				return IntType(0);
+		}
+		if (sInt(context_menu_level_amount) == IntType(0) || !ds_list_valid(sInt(context_menu_level)) || ds_list_size(sInt(context_menu_level)) == IntType(0))
+			return IntType(0);
 		withAll (obj_list_item, global::_app->id)
 		{
-			if (self->disabled || (self->context_menu_name == /*""*/ STR(0) && self->context_menu_script == null_) || (global::_app->context_menu_mouseon_level > IntType(0) && (ObjType(obj_context_menu_level, DsList(global::_app->context_menu_level).Value(IntType(1)))->name == self->context_menu_name)))
+			if (self->disabled || (self->context_menu_name == /*""*/ STR(0) && self->context_menu_script == null_) || (global::_app->context_menu_mouseon_level > IntType(0) && ds_list_size(global::_app->context_menu_level) > IntType(1) && instance_exists(DsList(global::_app->context_menu_level).Value(IntType(1))) && (ObjType(obj_context_menu_level, DsList(global::_app->context_menu_level).Value(IntType(1)))->name == self->context_menu_name)))
 				continue;
 			if (self->id == global::_app->context_menu_mouseon_item)
 				self->hovertime += test_reduced_motion(IntType(6), global::delta);
@@ -879,7 +892,11 @@ namespace CppProject
 		IntType levelindex, level;
 		VarType alphaease, aniease;
 		levelindex = argument0;
+		if (!ds_list_valid(sInt(context_menu_level)) || levelindex < IntType(0) || levelindex >= ds_list_size(sInt(context_menu_level)))
+			return IntType(0);
 		level = DsList(sInt(context_menu_level)).Value(levelindex);
+		if (!instance_exists(level))
+			return IntType(0);
 		sVar(context_menu_current) = level;
 		if (sStr(context_menu_ani) == /*""*/ STR(0) || sStr(context_menu_ani) == /*"open"*/ STR(1018))
 		{
@@ -925,18 +942,32 @@ namespace CppProject
 			clip_begin(sVar(dx), sVar(dy), sVar(dw), sVar(dh));
 		sVar(dy) = ((ObjType(obj_context_menu_level, level)->flip > 0) ? sVar(dy) : (ObjType(obj_context_menu_level, level)->level_y - ((IntType(1) - aniease) * ObjType(obj_context_menu_level, level)->level_height)));
 		sVar(dy) = max({ IntType(0), sVar(dy) });
-		if (ObjType(obj_context_menu_level, level)->level_list != null_)
+		if (ObjType(obj_context_menu_level, level)->level_list != null_ && instance_exists(ObjType(obj_context_menu_level, level)->level_list))
 		{
 			sVar(dy) += IntType(4);
 			for (IntType i = IntType(0); i < ds_list_size(ObjType(obj_list, ObjType(obj_context_menu_level, level)->level_list)->item); i++)
 			{
 				IntType item = DsList(ObjType(obj_list, ObjType(obj_context_menu_level, level)->level_list)->item).Value(i);
+				if (!instance_exists(item))
+					continue;
 				if (ObjType(obj_list_item, item)->divider)
 					sVar(dy) += IntType(8);
 				if (list_item_draw(self, { item, sVar(dx), sVar(dy) + IntType(24) * i, sVar(dw), IntType(24), false }))
 				{
+					if (!instance_exists(level) || !instance_exists(item))
+					{
+						if (instance_exists(level) && ObjType(obj_context_menu_level, level)->ani < IntType(1))
+							clip_end();
+						draw_set_alpha(1.0);
+						return IntType(0);
+					}
 					ObjType(obj_list_item, item)->context_menu_active = true;
 					ObjType(obj_list_item, item)->hovertime = IntType(99999);
+				}
+				if (!instance_exists(level) || !instance_exists(item))
+				{
+					draw_set_alpha(1.0);
+					return IntType(0);
 				}
 				if (ObjType(obj_list_item, item)->context_menu_active)
 					ObjType(value_animation, ObjType(micro_animation, global::current_microani)->active)->value = true;
@@ -950,8 +981,11 @@ namespace CppProject
 		}
 		else
 		{
-			if (script_execute(self, { ObjType(obj_context_menu_level, level)->level_script, sVar(dx), sVar(dy), sVar(dw), sVar(dh) }))
+			BoolType levelClipped = (ObjType(obj_context_menu_level, level)->ani < IntType(1));
+			if (script_execute(self, { ObjType(obj_context_menu_level, level)->level_script, sVar(dx), sVar(dy), sVar(dw), sVar(dh) }) || !instance_exists(level))
 			{
+				if (levelClipped)
+					clip_end();
 				draw_set_alpha(1.0);
 				return IntType(0);
 			}

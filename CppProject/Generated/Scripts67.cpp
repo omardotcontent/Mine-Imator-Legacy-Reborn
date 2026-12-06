@@ -713,31 +713,52 @@ namespace CppProject
 				if (self->creator == self.otherId)
 					instance_destroy(ScopeAny(self));
 			
-			if (self->particle_list > 0)
+			if (self->particle_list > 0 && ds_list_valid(self->particle_list))
+			{
 				ds_list_destroy(self->particle_list);
+				self->particle_list = null_;
+			}
 			if (self->temp == self->id)
 			{
 				if (self->type == e_tl_type_SPECIAL_BLOCK)
 				{
-					if (self->model_texture_name_map != null_)
+					if (self->model_texture_name_map != null_ && ds_map_valid(self->model_texture_name_map))
+					{
 						ds_map_destroy(self->model_texture_name_map);
-					if (self->model_texture_material_name_map != null_)
+						self->model_texture_name_map = null_;
+					}
+					if (self->model_texture_material_name_map != null_ && ds_map_valid(self->model_texture_material_name_map))
+					{
 						ds_map_destroy(self->model_texture_material_name_map);
-					if (self->model_tex_normal_name_map != null_)
+						self->model_texture_material_name_map = null_;
+					}
+					if (self->model_tex_normal_name_map != null_ && ds_map_valid(self->model_tex_normal_name_map))
+					{
 						ds_map_destroy(self->model_tex_normal_name_map);
-					if (self->model_hide_list != null_)
+						self->model_tex_normal_name_map = null_;
+					}
+					if (self->model_hide_list != null_ && ds_list_valid(self->model_hide_list))
+					{
 						ds_list_destroy(self->model_hide_list);
-					if (self->model_color_name_map != null_)
+						self->model_hide_list = null_;
+					}
+					if (self->model_color_name_map != null_ && ds_map_valid(self->model_color_name_map))
+					{
 						ds_map_destroy(self->model_color_name_map);
-					if (self->model_color_map != null_)
+						self->model_color_name_map = null_;
+					}
+					if (self->model_color_map != null_ && ds_map_valid(self->model_color_map))
+					{
 						ds_map_destroy(self->model_color_map);
+						self->model_color_map = null_;
+					}
 				}
 				else
 					if (self->type == e_tl_type_BLOCK)
 						block_vbuffer_destroy(ScopeAny(self));
 				
 			}
-			if (self->model_shape_vbuffer_map != null_)
+			if (self->model_shape_vbuffer_map != null_ && ds_map_valid(self->model_shape_vbuffer_map))
 			{
 				VarType key = ds_map_find_first(self->model_shape_vbuffer_map);
 				while (!is_undefined(key))
@@ -748,9 +769,13 @@ namespace CppProject
 				}
 				
 				ds_map_destroy(self->model_shape_vbuffer_map);
+				self->model_shape_vbuffer_map = null_;
 			}
-			if (self->model_shape_alpha_map != null_)
+			if (self->model_shape_alpha_map != null_ && ds_map_valid(self->model_shape_alpha_map))
+			{
 				ds_map_destroy(self->model_shape_alpha_map);
+				self->model_shape_alpha_map = null_;
+			}
 			if (surface_exists((IntType)(self->cam_surf)))
 				surface_free((IntType)(self->cam_surf));
 			if (surface_exists((IntType)(self->cam_surf_tmp)))

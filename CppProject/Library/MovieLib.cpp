@@ -291,6 +291,213 @@ namespace CppProject
 			av_packet_free(&inPacket);
 	}
 
+	Sound::Sound(const std::shared_ptr<std::vector<int16_t>>& predecodedPcm, IntType sampleCount) : Asset(ID_Sound)
+	{
+		pcmData = predecodedPcm;
+		samples = sampleCount;
+		if (App->audioSupported && samples > 0 && pcmData && !pcmData->empty())
+		{
+			alGenBuffers(1, &alBuffer);
+			alBufferData(alBuffer, AL_FORMAT_STEREO16, pcmData->data(), (ALsizei)(pcmData->size() * sizeof(int16_t)), sample_rate_);
+		}
+	}
+
+	Sound::DecodedAudio Sound::DecodeFileToPcm(const QString& filename, std::atomic<bool>* cancelFlag)
+	{
+		DecodedAudio result;
+		av_log_set_level(AV_LOG_ERROR);
+		AVFormatContext* formatContext = nullptr;
+	#if LIBAVFORMAT_VERSION_MAJOR >= 59
+		const AVCodec* codec = nullptr;
+	#else
+		AVCodec* codec = nullptr;
+	#endif
+		AVCodecContext* codecContext = nullptr;
+		SwrContext* swrContext = nullptr;
+		AVFrame* decodedFrame = nullptr;
+		uint8_t* convertedData = nullptr;
+		AVPacket* inPacket = nullptr;
+
+		QByteArray rawOut;
+		IntType totalSamples = 0;
+
+		try
+		{
+			if (cancelFlag && cancelFlag->load(std::memory_order_relaxed))
+			{
+				result.cancelled = true;
+				throw "cancelled";
+			}
+
+			if (avformat_open_input(&formatContext, filename.toUtf8().constData(), nullptr, nullptr) < 0)
+				throw "avformat_open_input failed";
+
+			if (avformat_find_stream_info(formatContext, nullptr) < 0)
+				throw "avformat_find_stream_info failed";
+
+			const int audioIndex = av_find_best_stream(formatContext, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
+			if (audioIndex < 0)
+				throw "No supported audio stream found";
+
+			codecContext = avcodec_alloc_context3(codec);
+			if (!codecContext)
+				throw "avcodec_alloc_context3 failed";
+			if (avcodec_parameters_to_context(codecContext, formatContext->streams[audioIndex]->codecpar) < 0)
+				throw "avcodec_parameters_to_context failed";
+			codecContext->pkt_timebase = formatContext->streams[audioIndex]->time_base;
+
+			if (avcodec_open2(codecContext, codec, nullptr) < 0)
+				throw "avcodec_open2 failed";
+
+		#if LIBAVUTIL_VERSION_MAJOR >= 59
+			AVChannelLayout outChLayout;
+			av_channel_layout_default(&outChLayout, STREAM_AUDIO_CHANNELS);
+			if (codecContext->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
+				av_channel_layout_default(&codecContext->ch_layout, codecContext->ch_layout.nb_channels > 0 ? codecContext->ch_layout.nb_channels : 2);
+			const int swrAllocRet = swr_alloc_set_opts2(&swrContext, &outChLayout, STREAM_AUDIO_SAMPLE_FORMAT, STREAM_AUDIO_SAMPLE_RATE,
+				&codecContext->ch_layout, codecContext->sample_fmt, codecContext->sample_rate, 0, nullptr);
+			av_channel_layout_uninit(&outChLayout);
+			if (swrAllocRet < 0 || !swrContext)
+				throw "swr_alloc failed";
+		#else
+			swrContext = swr_alloc();
+			if (!swrContext)
+				throw "swr_alloc failed";
+			const int64_t inChLayout = codecContext->channel_layout
+				? (int64_t)codecContext->channel_layout
+				: av_get_default_channel_layout(codecContext->channels > 0 ? codecContext->channels : 2);
+			av_opt_set_int(swrContext, "in_channel_count", codecContext->channels, 0);
+			av_opt_set_int(swrContext, "in_channel_layout", inChLayout, 0);
+			av_opt_set_int(swrContext, "in_sample_rate", codecContext->sample_rate, 0);
+			av_opt_set_sample_fmt(swrContext, "in_sample_fmt", codecContext->sample_fmt, 0);
+			av_opt_set_int(swrContext, "out_channel_count", STREAM_AUDIO_CHANNELS, 0);
+			av_opt_set_int(swrContext, "out_channel_layout", STREAM_AUDIO_CHANNEL_LAYOUT, 0);
+			av_opt_set_int(swrContext, "out_sample_rate", STREAM_AUDIO_SAMPLE_RATE, 0);
+			av_opt_set_sample_fmt(swrContext, "out_sample_fmt", STREAM_AUDIO_SAMPLE_FORMAT, 0);
+		#endif
+
+			if (swr_init(swrContext))
+				throw "swr_init failed";
+
+			inPacket = av_packet_alloc();
+			decodedFrame = av_frame_alloc();
+			if (!inPacket || !decodedFrame)
+				throw "av_alloc failed";
+
+			int convertedCapacity = 0;
+			auto convert = [&](const uint8_t** input, int inputSamples)
+			{
+				const int maxOut = swr_get_out_samples(swrContext, inputSamples);
+				if (maxOut <= 0)
+					return 0;
+				if (maxOut > convertedCapacity)
+				{
+					if (convertedData)
+						av_freep(&convertedData);
+					if (av_samples_alloc(&convertedData, nullptr, STREAM_AUDIO_CHANNELS, maxOut, STREAM_AUDIO_SAMPLE_FORMAT, 0) < 0)
+						throw "av_samples_alloc failed";
+					convertedCapacity = maxOut;
+				}
+				const int outSamples = swr_convert(swrContext, &convertedData, convertedCapacity, input, inputSamples);
+				if (outSamples < 0)
+					throw "swr_convert failed";
+				if (outSamples > 0)
+				{
+					const int bytes = outSamples * STREAM_AUDIO_CHANNELS * (int)sizeof(int16_t);
+					rawOut.append(reinterpret_cast<const char*>(convertedData), bytes);
+					totalSamples += outSamples;
+				}
+				return outSamples;
+			};
+
+			auto drainDecoder = [&]()
+			{
+				while (avcodec_receive_frame(codecContext, decodedFrame) >= 0)
+				{
+					convert(const_cast<const uint8_t**>(decodedFrame->extended_data), decodedFrame->nb_samples);
+					av_frame_unref(decodedFrame);
+				}
+			};
+
+			int pktCounter = 0;
+			while (av_read_frame(formatContext, inPacket) >= 0)
+			{
+				if (cancelFlag && (++pktCounter & 63) == 0 && cancelFlag->load(std::memory_order_relaxed))
+				{
+					av_packet_unref(inPacket);
+					result.cancelled = true;
+					throw "cancelled";
+				}
+				if (inPacket->stream_index == audioIndex)
+				{
+					int sendRet = avcodec_send_packet(codecContext, inPacket);
+					if (sendRet == AVERROR(EAGAIN))
+					{
+						drainDecoder();
+						sendRet = avcodec_send_packet(codecContext, inPacket);
+					}
+					if (sendRet >= 0)
+						drainDecoder();
+				}
+				av_packet_unref(inPacket);
+			}
+
+			if (avcodec_send_packet(codecContext, nullptr) >= 0)
+				drainDecoder();
+			while (convert(nullptr, 0) > 0) {}
+
+			if (totalSamples > 0 && !rawOut.isEmpty())
+			{
+				const size_t sampleCount16 = (size_t)rawOut.size() / sizeof(int16_t);
+				result.pcmData = std::make_shared<std::vector<int16_t>>(sampleCount16);
+				std::memcpy(result.pcmData->data(), rawOut.constData(), sampleCount16 * sizeof(int16_t));
+				result.samples = totalSamples;
+
+				const IntType prec = sample_rate_ / sample_avg_per_sec;
+				const IntType maxMinSize = (prec > 0) ? (totalSamples / prec) : 0;
+				result.maxSamples.assign((size_t)maxMinSize + 1, 0.0);
+				result.minSamples.assign((size_t)maxMinSize + 1, 0.0);
+				const int16_t* data = result.pcmData->data();
+				for (IntType s = 0; s < maxMinSize; s++)
+				{
+					int16_t maxVal = 0, minVal = 0;
+					for (IntType s2 = 0; s2 < prec; s2++)
+					{
+						IntType offset = s * prec + s2;
+						if ((size_t)(offset * 2 + 1) >= sampleCount16)
+							break;
+						int16_t ch1 = data[offset * 2];
+						int16_t ch2 = data[offset * 2 + 1];
+						maxVal = std::max(maxVal, std::max(ch1, ch2));
+						minVal = std::min(minVal, std::min(ch1, ch2));
+					}
+					result.maxSamples[(size_t)s] = (RealType)maxVal / sample_max;
+					result.minSamples[(size_t)s] = (RealType)minVal / sample_max;
+				}
+				result.ok = true;
+			}
+		}
+		catch (const char*)
+		{
+			result.ok = false;
+		}
+
+		if (decodedFrame)
+			av_frame_free(&decodedFrame);
+		if (swrContext)
+			swr_free(&swrContext);
+		if (codecContext)
+			avcodec_free_context(&codecContext);
+		if (formatContext)
+			avformat_close_input(&formatContext);
+		if (convertedData)
+			av_freep(&convertedData);
+		if (inPacket)
+			av_packet_free(&inPacket);
+
+		return result;
+	}
+
 	Sound::~Sound()
 	{
 		SpatialAudioEngine::Instance().StopBySoundAsset(this);
@@ -406,14 +613,26 @@ namespace CppProject
 
 			DEBUG("Encoder: " + QString(videoCodec->long_name));
 
+			if (videoWidth <= 0 || videoHeight <= 0 || videoFrameRate <= 0)
+				throw "Invalid video export dimensions or frame rate";
+
+			// YUV420P encoders (H.264/VP9) require even dimensions
+			int encWidth = (int)videoWidth;
+			int encHeight = (int)videoHeight;
+			if (streamPixFmt == AV_PIX_FMT_YUV420P)
+			{
+				encWidth = std::max(2, encWidth & ~1);
+				encHeight = std::max(2, encHeight & ~1);
+			}
+
 			// Start video stream
 			videoStream = avformat_new_stream(outContext, videoCodec);
 			if (!videoStream)
 				throw "avformat_new_stream failed";
 
 			videoStream->id = 0;
-			videoStream->codecpar->width = videoWidth;
-			videoStream->codecpar->height = videoHeight;
+			videoStream->codecpar->width = encWidth;
+			videoStream->codecpar->height = encHeight;
 			videoStream->codecpar->codec_id = videoCodec->id;
 			videoStream->codecpar->codec_type = videoCodec->type;
 			videoStream->avg_frame_rate = { (int)videoFrameRate, 1 };
@@ -423,8 +642,8 @@ namespace CppProject
 			if (!videoCodecContext)
 				throw "avcodec_alloc_context3 failed";
 			videoCodecContext->bit_rate = videoBitRate;
-			videoCodecContext->width = videoWidth;
-			videoCodecContext->height = videoHeight;
+			videoCodecContext->width = encWidth;
+			videoCodecContext->height = encHeight;
 			videoCodecContext->time_base = { 1, (int)videoFrameRate };
 			videoCodecContext->framerate = { (int)videoFrameRate, 1 };
 			videoCodecContext->pix_fmt = streamPixFmt;
@@ -449,9 +668,9 @@ namespace CppProject
 			videoFrameNum = 0;
 			avcodec_parameters_from_context(videoStream->codecpar, videoCodecContext);
 
-			// Scaling context
+			// Scaling context (maps source surface videoWidth x videoHeight to encoder encWidth x encHeight)
 			videoSwsContext = sws_getContext(videoWidth, videoHeight, INPUT_PIXEL_FORMAT,
-											 videoWidth, videoHeight, streamPixFmt,
+											 encWidth, encHeight, streamPixFmt,
 											 SWS_BILINEAR, nullptr, nullptr, nullptr);
 			if (!videoSwsContext)
 				throw "sws_getContext failed";
@@ -661,7 +880,10 @@ namespace CppProject
 				throw "av_frame_get_buffer failed";
 
 			// Convert surface into frame
-			FindSurface(global::_app->export_surface)->frameBuffer->CopyColorData(videoFrameData);
+			Surface* exportSurf = FindSurface(global::_app->export_surface);
+			if (!exportSurf || !exportSurf->frameBuffer)
+				throw "Export surface unavailable";
+			exportSurf->frameBuffer->CopyColorData(videoFrameData);
 			uint8_t* inData[1] = { videoFrameData }; // RGBA have one plane
 			int inLinesize[1] = { 4 * (int)videoWidth }; // RGBA stride
 			sws_scale(videoSwsContext, inData, inLinesize, 0, videoHeight, videoFrame->data, videoFrame->linesize);

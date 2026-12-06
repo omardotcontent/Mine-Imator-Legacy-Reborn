@@ -520,21 +520,23 @@ namespace CppProject
 	
 	void model_part_event_destroy(Scope<obj_model_part> self)
 	{
-		if (self->shape_list != null_)
+		if (self->shape_list != null_ && ds_list_valid(self->shape_list))
 		{
 			for (IntType s = IntType(0); s < ds_list_size(self->shape_list); s++)
 				withOne (obj_model_shape, DsList(self->shape_list).Value(s), self->id)
 					instance_destroy(ScopeAny(self));
 			
 			ds_list_destroy(self->shape_list);
+			self->shape_list = null_;
 		}
-		if (self->part_list != null_)
+		if (self->part_list != null_ && ds_list_valid(self->part_list))
 		{
 			for (IntType p = IntType(0); p < ds_list_size(self->part_list); p++)
 				withOne (Object, DsList(self->part_list).Value(p), self->id)
 					instance_destroy(self);
 			
 			ds_list_destroy(self->part_list);
+			self->part_list = null_;
 		}
 	}
 	

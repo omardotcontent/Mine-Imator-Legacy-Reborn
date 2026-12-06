@@ -12,9 +12,9 @@ on:
           - use-existing
         default: create-new
       tag:
-        description: 'Release tag (for example v1.1.0)'
+        description: 'Release tag (for example v1.1.1)'
         required: true
-        default: 'v1.1.0'
+        default: 'v1.1.1'
 
 permissions:
   contents: read
@@ -60,6 +60,9 @@ jobs:
           cp build/Mine-imator "$PACKAGE_DIR/"
           cp -r GmProject/datafiles/Data "$PACKAGE_DIR/"
           cp -r GmProject/datafiles/Particles "$PACKAGE_DIR/"
+          if [ -f "CppProject/External/Linux/libshaderc.so.1" ]; then
+            cp CppProject/External/Linux/libshaderc.so.1 "$PACKAGE_DIR/Data/libshaderc.so.1"
+          fi
 
           # Bundle Qt5 runtime plugins (X11 + native Wayland) so portable builds work without system Qt5
           QT_PLUGINS_DIR=$(qmake -query QT_INSTALL_PLUGINS)
@@ -143,6 +146,9 @@ jobs:
               path.chmod(mode | stat.S_IWUSR)
 
           to_scan = [binary]
+          shaderc_so = pkg_dir / "Data" / "libshaderc.so.1"
+          if shaderc_so.is_file() and is_elf(shaderc_so):
+              to_scan.append(shaderc_so)
           for so_file in plugins_dir.rglob("*.so*"):
               if so_file.is_file() and is_elf(so_file):
                   to_scan.append(so_file)
@@ -207,7 +213,19 @@ jobs:
                       ["patchelf", "--force-rpath", "--set-rpath", "$ORIGIN/../../lib", str(plugin_file)],
                       check=True,
                   )
+          if shaderc_so.is_file() and is_elf(shaderc_so):
+              make_writable(shaderc_so)
+              subprocess.run(
+                  ["patchelf", "--force-rpath", "--set-rpath", "$ORIGIN/../lib:$ORIGIN", str(shaderc_so)],
+                  check=True,
+              )
           EOF
+
+          # Precompile packaged Vulkan SPIR-V shader cache if libshaderc is bundled
+          if [ -f "$PACKAGE_DIR/Data/libshaderc.so.1" ]; then
+            QT_QPA_PLATFORM=offscreen "$PACKAGE_DIR/Mine-imator" --prepare-vulkan-shader-cache || true
+            rm -f "$HOME/Mine-imator-Legacy-Reborn/log.txt"
+          fi
 
           cd package
           tar -czvf ../Mine-imator-Legacy-Reborn-Linux-x86_64.tar.gz Mine-imator-Legacy-Reborn-Linux-x86_64
@@ -533,7 +551,7 @@ jobs:
           body: |
             # Mine-Imator: Legacy Reborn
 
-            Welcome to the official v1.1.0 release of **Mine-Imator: Legacy Reborn**, maintained by **OmarDotContent**.
+            Welcome to the official v1.1.1 release of **Mine-Imator: Legacy Reborn**, maintained by **OmarDotContent**.
 
             This project brings the lightweight pre-2.0 render pipeline back to life, optimized to run smoothly on weaker and older hardware while integrating modern visual features from community projects.
 

@@ -87,42 +87,48 @@ namespace CppProject
 					// Parse SkyLight
 					if (nbt->HasKey("SkyLight"))
 					{
-						preview.hasLight = true;
 						const Heap<int8_t>& skyLightArray = nbt->ByteArray("SkyLight");
-						for (IntType i = 0; i < SECTION_SIZE3 / 2; i++)
+						if (skyLightArray.Size() >= SECTION_SIZE3 / 2)
 						{
-							IntType i2 = i << 1;
-							preview.states[i2].value = skyLightArray.Value(i) & 15;
-							preview.states[i2 + 1].value = (skyLightArray.Value(i) >> 4) & 15;
+							preview.hasLight = true;
+							for (IntType i = 0; i < SECTION_SIZE3 / 2; i++)
+							{
+								IntType i2 = i << 1;
+								preview.states[i2].value = skyLightArray.Value(i) & 15;
+								preview.states[i2 + 1].value = (skyLightArray.Value(i) >> 4) & 15;
+							}
 						}
 					}
 
 					// Parse BlockLight
 					if (nbt->HasKey("BlockLight"))
 					{
-						preview.hasLight = true;
 						const Heap<int8_t>& blockLightArray = nbt->ByteArray("BlockLight");
-						for (IntType i = 0; i < SECTION_SIZE3 / 2; i++)
+						if (blockLightArray.Size() >= SECTION_SIZE3 / 2)
 						{
-							IntType i2 = i << 1;
-							preview.states[i2].value += blockLightArray.Value(i) & 15;
-							preview.states[i2 + 1].value += (blockLightArray.Value(i) >> 4) & 15;
+							preview.hasLight = true;
+							for (IntType i = 0; i < SECTION_SIZE3 / 2; i++)
+							{
+								IntType i2 = i << 1;
+								preview.states[i2].value += blockLightArray.Value(i) & 15;
+								preview.states[i2 + 1].value += (blockLightArray.Value(i) >> 4) & 15;
+							}
 						}
 					}
 				}
 
-				// Find key names
+				// Find key names (detect modern block_states dynamically in case of upgraded/mixed chunks)
 				NbtCompound* blocksRoot = nbt;
 				StringType blockPaletteName, blockDataName;
-				if (format >= Chunk::Format::JAVA_1_18)
+				if (nbt->HasKey("block_states"))
 				{
+					blocksRoot = nbt->Compound("block_states");
 					blockPaletteName = "palette";
 					blockDataName = "data";
-
-					if (nbt->HasKey("block_states"))
-						blocksRoot = nbt->Compound("block_states");
-					else
-						return true;
+				}
+				else if (format >= Chunk::Format::JAVA_1_18)
+				{
+					return true;
 				}
 				else
 				{
@@ -275,39 +281,29 @@ namespace CppProject
 			BoolType waterlogged;
 		};
 		FastVector<PreviewPaletteEntry> blockStylePalette;
-		StringType propertiesName, idName;
-		bool emptyNames = false;
-
-		if (format >= Chunk::JAVA_26_3)
-		{
-			propertiesName = "properties";
-			idName = "id";
-			emptyNames = true;
-		}
-		else
-		{
-			propertiesName = "Properties";
-			idName = "Name";
-		}
 
 		if (nbt->HasKey(paletteName))
 		{
 			auto parsePaletteEntry = [&](StringType id, NbtCompound* entry = nullptr)
 			{
 				id = id.Replaced("minecraft:", "");
-				if (id == "air") { // Air blocks
+				if (id == "air" || id == "cave_air" || id == "void_air") { // Air blocks
 					blockStylePalette.Append({ 0, false });
 					return;
 				}
 
-				// Check waterlogged status
+				// Check waterlogged status (support both 26.3 lowercase "properties" and pre-26.3 "Properties")
 				BoolType waterlogged = false;
-				if (entry && entry->HasKey(propertiesName))
+				NbtCompound* props = nullptr;
+				if (entry)
 				{
-					NbtCompound* props = entry->Compound(propertiesName);
-					if (props->HasKey("waterlogged") && !World::waterRemoved) // Waterlogged status
-						waterlogged = (props->String("waterlogged") == "true");
+					if (entry->HasKey("properties") && entry->GetType("properties") == TAG_COMPOUND)
+						props = entry->Compound("properties");
+					else if (entry->HasKey("Properties") && entry->GetType("Properties") == TAG_COMPOUND)
+						props = entry->Compound("Properties");
 				}
+				if (props && props->HasKey("waterlogged") && !World::waterRemoved)
+					waterlogged = (props->String("waterlogged") == "true");
 
 				preview.hasBlocks = true;
 				blockStylePalette.Append({
@@ -317,7 +313,7 @@ namespace CppProject
 			};
 
 			NbtTag* paletteTag = nbt->value.value(paletteName);
-			if (paletteTag->type != TAG_LIST) {
+			if (!paletteTag || paletteTag->type != TAG_LIST) {
 				WARNING("Invalid section: Unexpected Palette tag type");
 				return;
 			}
@@ -328,36 +324,42 @@ namespace CppProject
 				return;
 			}
 
-			// List of compounds
+			// List of compounds (supports 26.3 "id"/"" heterogeneous wrappers AND pre-26.3 "Name")
 			if (paletteType == TAG_COMPOUND)
 			{
 				QVector<NbtCompound*> paletteComps = nbt->List<TAG_COMPOUND, NbtCompound>(paletteName);
 				for (NbtCompound* entry : paletteComps)
 				{
-					if (entry->HasKey(idName))
-						parsePaletteEntry(entry->String(idName), entry);
-					else if (emptyNames && entry->HasKey(""))
+					if (entry && entry->HasKey("id") && entry->GetType("id") == TAG_STRING)
+						parsePaletteEntry(entry->String("id"), entry);
+					else if (entry && entry->HasKey("Name") && entry->GetType("Name") == TAG_STRING)
+						parsePaletteEntry(entry->String("Name"), entry);
+					else if (entry && entry->HasKey("") && entry->GetType("") == TAG_STRING)
 						parsePaletteEntry(entry->String(""), entry);
+					else
+						blockStylePalette.Append({ 0, false }); // Preserve 1:1 palette indexing
 				}
 			}
-			// List of strings
+			// List of strings (26.3 shorthand default-state palette)
 			else
 			{
 				QVector<NbtString*> paletteStrings = nbt->List<TAG_STRING, NbtString>(paletteName);
 				for (NbtString* entry : paletteStrings)
-					parsePaletteEntry(entry->value);
+					parsePaletteEntry(entry ? entry->value : StringType("air"));
 			}
 		}
 
-		if (nbt->HasKey(dataName)) // Has array
+		if (nbt->HasKey(dataName) && blockStylePalette.Size() > 0) // Has array
 		{
 			preview.blockStyleIndices.Alloc(SECTION_SIZE3);
-			ParsePaletteIndices(nbt->LongArray(dataName), preview.blockStyleIndices, blockStylePalette.Size(), format, 4);
+			ParsePaletteIndices(nbt->LongArray(dataName), preview.blockStyleIndices, blockStylePalette.Size(), format, 4, SECTION_SIZE3);
 
 			// Set render states in section
 			for (IntType b = 0; b < SECTION_SIZE3; b++)
 			{
 				uint16_t& index = preview.blockStyleIndices[b];
+				if (index >= blockStylePalette.Size())
+					index = 0;
 				const PreviewPaletteEntry& entry = blockStylePalette.Value(index);
 				index = entry.styleIndex; // Palette index to style index
 
@@ -405,18 +407,33 @@ namespace CppProject
 
 			// Parse biome palette
 			FastVector<uint16_t> biomePalette;
-			QVector<NbtString*> paletteStrings = biomesRoot->List<TAG_STRING, NbtString>("palette");
-			biomePalette.Alloc(paletteStrings.size());
-			for (NbtString* entry : paletteStrings)
-				biomePalette.Append(Preview::mcBiomeIdIndexMap.value(entry->value.Replaced("minecraft:", "")));
-
-			if (biomesRoot->HasKey("data")) // Has array
+			if (biomesRoot->HasKey("palette"))
 			{
-				preview.biomeIndices.Alloc(SECTION_SIZE3);
-				ParsePaletteIndices(biomesRoot->LongArray("data"), preview.biomeIndices, biomePalette.Size(), format);
-				for (IntType b = 0; b < SECTION_SIZE3; b++) // From palette index to biome id
-					preview.biomeIndices[b] = biomePalette[preview.biomeIndices.Value(b)];
+				QVector<NbtString*> paletteStrings = biomesRoot->List<TAG_STRING, NbtString>("palette");
+				biomePalette.Alloc(paletteStrings.size());
+				for (NbtString* entry : paletteStrings)
+					biomePalette.Append(Preview::mcBiomeIdIndexMap.value(entry->value.Replaced("minecraft:", ""), 0));
+			}
 
+			if (biomesRoot->HasKey("data") && biomePalette.Size() > 0) // 4x4x4 = 64 biome cells per 16x16x16 section
+			{
+				constexpr IntType BIOME_CELLS = 64;
+				Heap<uint16_t> cellIndices;
+				cellIndices.Alloc(BIOME_CELLS);
+				ParsePaletteIndices(biomesRoot->LongArray("data"), cellIndices, biomePalette.Size(), format, 1, BIOME_CELLS);
+
+				preview.biomeIndices.Alloc(SECTION_SIZE3);
+				for (uint8_t y = 0; y < SECTION_SIZE; y++)
+				for (uint8_t z = 0; z < SECTION_SIZE; z++)
+				for (uint8_t x = 0; x < SECTION_SIZE; x++)
+				{
+					uint16_t cellIdx = ((y >> 2) << 4) | ((z >> 2) << 2) | (x >> 2);
+					uint16_t pIdx = cellIndices.Value(cellIdx);
+					if (pIdx >= biomePalette.Size())
+						pIdx = 0;
+					uint16_t blockIndex = (y << 8) + (z << 4) + x;
+					preview.biomeIndices[blockIndex] = biomePalette[pIdx];
+				}
 			}
 			else if (biomePalette.Size()) // Single biome fills section
 				preview.singleBiomeIndex = biomePalette[0];
@@ -434,40 +451,110 @@ namespace CppProject
 		}
 	}
 
+	namespace
+	{
+		// Minecraft Java (notably 26.3+) omits default blockstate properties from chunk/structure palettes.
+		// Mine-imator's .midata state arrays do not always place Minecraft's Java default at index 0
+		// (e.g., axis=['x','y','z'], slab type=['top','bottom','double'], stairs half=['top','bottom'],
+		// bed part=['head','foot'], door hinge=['right','left'], chest type=['legacy','single',...]).
+		// Seed true Minecraft Java defaults before overlaying block-id vars and NBT properties.
+		void SetStateVarIfAllowed(obj_block* block, ArrType& vars, const StringType& name, const StringType& value)
+		{
+			if (!block || block->states_map == null_)
+				return;
+			VarType state = DsMap(block->states_map).Value(name);
+			if (is_undefined(state))
+				return;
+			if (is_undefined(DsMap(idInt(state, value_map)).Value(value)))
+				return;
+			IntType i = 0;
+			for (; i < vars.Size(); i += 2)
+				if (vars.Value(i) == name)
+					break;
+			vars[i] = name;
+			vars[i + 1] = value;
+		}
+
+		void ApplyMinecraftDefaultStateVars(obj_block* block, ArrType& vars)
+		{
+			if (!block || block->states_map == null_)
+				return;
+
+			// Universal state defaults where index 0 in .midata != Minecraft Java default
+			SetStateVarIfAllowed(block, vars, "axis", "y");
+			SetStateVarIfAllowed(block, vars, "type", "bottom"); // slabs
+			SetStateVarIfAllowed(block, vars, "type", "single"); // chests
+			SetStateVarIfAllowed(block, vars, "half", "bottom"); // stairs, trapdoors
+			SetStateVarIfAllowed(block, vars, "part", "foot");   // beds
+			SetStateVarIfAllowed(block, vars, "face", "wall");   // buttons, levers, grindstone
+			SetStateVarIfAllowed(block, vars, "hinge", "left");  // doors
+			SetStateVarIfAllowed(block, vars, "sculk_sensor_phase", "inactive");
+
+			// Block-specific Minecraft Java defaults
+			const StringType& bname = block->name;
+			if (bname == "hopper")
+				SetStateVarIfAllowed(block, vars, "facing", "down");
+			else if (bname == "observer")
+				SetStateVarIfAllowed(block, vars, "facing", "south");
+			else if (bname == "end_rod" || bname == "lightning_rod" || bname == "amethyst" || bname == "shulker_box")
+				SetStateVarIfAllowed(block, vars, "facing", "up");
+			else if (bname == "campfire")
+				SetStateVarIfAllowed(block, vars, "lit", "true");
+			else if (bname == "wall")
+				SetStateVarIfAllowed(block, vars, "up", "true");
+			else if (bname == "brown_mushroom_block" || bname == "red_mushroom_block" || bname == "mushroom_stem")
+			{
+				SetStateVarIfAllowed(block, vars, "north", "true");
+				SetStateVarIfAllowed(block, vars, "south", "true");
+				SetStateVarIfAllowed(block, vars, "east", "true");
+				SetStateVarIfAllowed(block, vars, "west", "true");
+				SetStateVarIfAllowed(block, vars, "up", "true");
+				SetStateVarIfAllowed(block, vars, "down", "true");
+			}
+		}
+	}
+
 	void Section::ParseBlockPaletteBuilder(NbtCompound* nbt, StringType paletteName, StringType dataName, Chunk::Format format)
 	{
 		QVector<BoolType> paletteHasTimeline;
-		StringType propertiesName, idName;
-		bool emptyNames = false;
 
-		if (format >= Chunk::JAVA_26_3)
-		{
-			propertiesName = "properties";
-			idName = "id";
-			emptyNames = true;
-		}
-		else
-		{
-			propertiesName = "Properties";
-			idName = "Name";
-		}
-
-		// Convert NBT palette into builder palette
+		// Convert NBT palette into builder palette (version-agnostic: supports 26.3 id/properties/""/strings + legacy Name/Properties)
 		if (nbt->HasKey(paletteName))
 		{
 			auto parsePaletteEntry = [&](StringType id, NbtCompound* entry = nullptr)
 			{
 				id = id.Replaced("minecraft:", "");
-				if (id != "air") // Non air
+				if (id != "air" && id != "cave_air" && id != "void_air") // Non air
 				{
 					if (obj_block* block = Builder::filteredMcBlockIdObjMap.value(id, nullptr))
 					{
 						BuilderState state = { (uint16_t)block->block_id, 0, World::filteredMcBlockIdWaterloggedMap.value(id, false) };
-						ArrType vars = Builder::mcBlockIdStateVarsMap.value(id, ArrType());
-
-						if (entry && entry->HasKey(propertiesName)) // Parse properties
+						ArrType vars;
+						ApplyMinecraftDefaultStateVars(block, vars);
+						ArrType idVars = Builder::mcBlockIdStateVarsMap.value(id, ArrType());
+						for (IntType k = 0; k + 1 < idVars.Size(); k += 2)
 						{
-							NbtCompound* propertiesComp = entry->Compound(propertiesName);
+							StringType name = idVars.Value(k);
+							StringType value = idVars.Value(k + 1);
+							IntType i = 0;
+							for (; i < vars.Size(); i += 2)
+								if (vars.Value(i) == name)
+									break;
+							vars[i] = name;
+							vars[i + 1] = value;
+						}
+
+						NbtCompound* propertiesComp = nullptr;
+						if (entry)
+						{
+							if (entry->HasKey("properties") && entry->GetType("properties") == TAG_COMPOUND)
+								propertiesComp = entry->Compound("properties");
+							else if (entry->HasKey("Properties") && entry->GetType("Properties") == TAG_COMPOUND)
+								propertiesComp = entry->Compound("Properties");
+						}
+
+						if (propertiesComp) // Parse properties
+						{
 							QHashIterator<StringType, NbtTag*> propIt(propertiesComp->value);
 							while (propIt.hasNext())
 							{
@@ -489,7 +576,7 @@ namespace CppProject
 								}
 							}
 						}
-						else
+						else if (!World::waterRemoved)
 							state.waterlogged = block->waterlogged; // If block is waterlogged by default
 
 						if (vars.Size()) // Array to id
@@ -506,7 +593,7 @@ namespace CppProject
 			};
 
 			NbtTag* paletteTag = nbt->value.value(paletteName);
-			if (paletteTag->type != TAG_LIST) {
+			if (!paletteTag || paletteTag->type != TAG_LIST) {
 				WARNING("Invalid section: Unexpected Palette tag type");
 				return;
 			}
@@ -517,46 +604,56 @@ namespace CppProject
 				return;
 			}
 
-			// List of compounds
+			// List of compounds (supports 26.3 "id"/"" heterogeneous wrappers AND pre-26.3 "Name")
 			if (paletteType == TAG_COMPOUND)
 			{
 				QVector<NbtCompound*> paletteComps = nbt->List<TAG_COMPOUND, NbtCompound>(paletteName);
 				builder.palette.Alloc(paletteComps.size());
 				for (NbtCompound* entry : paletteComps)
 				{
-					if (entry->HasKey(idName))
-						parsePaletteEntry(entry->String(idName), entry);
-					else if (emptyNames && entry->HasKey(""))
+					if (entry && entry->HasKey("id") && entry->GetType("id") == TAG_STRING)
+						parsePaletteEntry(entry->String("id"), entry);
+					else if (entry && entry->HasKey("Name") && entry->GetType("Name") == TAG_STRING)
+						parsePaletteEntry(entry->String("Name"), entry);
+					else if (entry && entry->HasKey("") && entry->GetType("") == TAG_STRING)
 						parsePaletteEntry(entry->String(""), entry);
+					else
+					{
+						builder.palette.Append({ 0, 0, false });
+						paletteHasTimeline.append(false);
+					}
 				}
 			}
-			// List of strings
+			// List of strings (26.3 shorthand default-state palette)
 			else
 			{
 				QVector<NbtString*> paletteStrings = nbt->List<TAG_STRING, NbtString>(paletteName);
 				builder.palette.Alloc(paletteStrings.size());
 				for (NbtString* entry : paletteStrings)
-					parsePaletteEntry(entry->value);
+					parsePaletteEntry(entry ? entry->value : StringType("air"));
 			}
 		}
 
-		if (nbt->HasKey(dataName)) // Has array
+		if (nbt->HasKey(dataName) && builder.palette.Size() > 0) // Has array
 		{
 			if (builder.sizeTotal == SECTION_SIZE3) // Full section, read all indices
 			{
-				ParsePaletteIndices(nbt->LongArray(dataName), builder.paletteIndices, builder.palette.Size(), format, 4);
+				ParsePaletteIndices(nbt->LongArray(dataName), builder.paletteIndices, builder.palette.Size(), format, 4, SECTION_SIZE3);
 
 				// Count timelines
 				if (!paletteHasTimeline.isEmpty())
 					for (IntType b = 0; b < SECTION_SIZE3; b++)
-						if (paletteHasTimeline.value(builder.paletteIndices.Value(b)))
+					{
+						uint16_t pIdx = builder.paletteIndices.Value(b);
+						if (pIdx < (uint16_t)paletteHasTimeline.size() && paletteHasTimeline.value(pIdx))
 							chunk->numTimelines++;
+					}
 			}
 			else // Convert
 			{
 				Heap<uint16_t> indices;
 				indices.Alloc(SECTION_SIZE3);
-				ParsePaletteIndices(nbt->LongArray(dataName), indices, builder.palette.Size(), format, 4);
+				ParsePaletteIndices(nbt->LongArray(dataName), indices, builder.palette.Size(), format, 4, SECTION_SIZE3);
 
 				IntType b = 0;
 				for (uint8_t y = blockStart.y; y < blockEnd.y; y++)
@@ -565,10 +662,12 @@ namespace CppProject
 				{
 					uint16_t blockIndex = (y << 8) + (z << 4) + x; // YZX order
 					uint16_t paletteIndex = indices[blockIndex];
+					if (paletteIndex >= builder.palette.Size())
+						paletteIndex = 0;
 					builder.paletteIndices[b] = paletteIndex;
 
 					// Count timelines
-					if (!paletteHasTimeline.isEmpty() && paletteHasTimeline.value(paletteIndex))
+					if (!paletteHasTimeline.isEmpty() && paletteIndex < (uint16_t)paletteHasTimeline.size() && paletteHasTimeline.value(paletteIndex))
 						chunk->numTimelines++;
 				}
 			}
@@ -659,46 +758,47 @@ namespace CppProject
 		}
 	}
 
-	void Section::ParsePaletteIndices(const Heap<int64_t>& dataArray, Heap<uint16_t>& paletteIndices, IntType paletteSize, Chunk::Format format, IntType minBits)
+	void Section::ParsePaletteIndices(const Heap<int64_t>& dataArray, Heap<uint16_t>& paletteIndices, IntType paletteSize, Chunk::Format format, IntType minBits, IntType maxCount)
 	{
+		if (paletteSize <= 0 || maxCount <= 0 || dataArray.Size() <= 0)
+			return;
+
 		IntType bitsPerBlock;
 		if (format >= Chunk::Format::JAVA_1_13)
-			bitsPerBlock = std::max(minBits, (IntType)std::ceil(std::log2f(paletteSize)));
+			bitsPerBlock = std::max(minBits, (paletteSize > 1) ? (IntType)std::ceil(std::log2((double)paletteSize)) : minBits);
 		else
-			bitsPerBlock = dataArray.Size() >> 6;
+			bitsPerBlock = std::max((IntType)1, dataArray.Size() >> 6);
+
+		if (bitsPerBlock <= 0 || bitsPerBlock > 64)
+			return;
 
 		IntType blockIndex = 0;
-		IntType bitMask = std::pow(2, bitsPerBlock) - 1;
+		uint64_t bitMask = (bitsPerBlock >= 64) ? ~0ULL : ((1ULL << bitsPerBlock) - 1ULL);
 		IntType bitsRem = 0;
-		uint64_t prevLong;
+		uint64_t prevLong = 0;
 
-		for (IntType i = 0; i < dataArray.Size(); i++)
+		for (IntType i = 0; i < dataArray.Size() && blockIndex < maxCount; i++)
 		{
-			uint64_t curLong = dataArray.Value(i);
+			uint64_t curLong = (uint64_t)dataArray.Value(i);
 			IntType bitsLeft = 64;
 
 			if (bitsRem) // Read remaining bits from last long
 			{
-				IntType paletteIndex = ((curLong << bitsRem) | prevLong) & bitMask;
-			#if DEBUG_MODE
-				if (paletteIndex >= paletteSize)
-					FATAL("paletteIndex out of bounds");
-			#endif
-				if (blockIndex < SECTION_SIZE3)
-					paletteIndices[blockIndex++] = paletteIndex;
-				curLong >>= bitsPerBlock - bitsRem;
-				bitsLeft -= bitsPerBlock - bitsRem;
+				uint64_t paletteIndex = ((curLong << bitsRem) | prevLong) & bitMask;
+				if (paletteIndex >= (uint64_t)paletteSize)
+					paletteIndex = 0;
+				if (blockIndex < maxCount)
+					paletteIndices[blockIndex++] = (uint16_t)paletteIndex;
+				curLong >>= (bitsPerBlock - bitsRem);
+				bitsLeft -= (bitsPerBlock - bitsRem);
 			}
 
-			while (bitsLeft >= bitsPerBlock) // Read current long
+			while (bitsLeft >= bitsPerBlock && blockIndex < maxCount) // Read current long
 			{
-				IntType paletteIndex = curLong & bitMask;
-			#if DEBUG_MODE
-				if (paletteIndex >= paletteSize)
-					FATAL("paletteIndex out of bounds");
-			#endif
-				if (blockIndex < SECTION_SIZE3)
-					paletteIndices[blockIndex++] = paletteIndex;
+				uint64_t paletteIndex = curLong & bitMask;
+				if (paletteIndex >= (uint64_t)paletteSize)
+					paletteIndex = 0;
+				paletteIndices[blockIndex++] = (uint16_t)paletteIndex;
 				curLong >>= bitsPerBlock;
 				bitsLeft -= bitsPerBlock;
 			}

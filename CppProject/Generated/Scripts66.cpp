@@ -7,6 +7,8 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
+#include "Asset/Sprite.hpp"
 
 namespace CppProject
 {
@@ -84,6 +86,9 @@ namespace CppProject
 	
 	IntType texture_create(VarType fn)
 	{
+		QImage predecoded;
+		if (AsyncLoader::Instance().TakePredecodedImage(fn.ToStr().QStr(), predecoded))
+			return texture_create_from_image(predecoded);
 		if (!file_exists_lib(fn))
 			return texture_create_missing();
 		return sprite_add_lib({ fn });

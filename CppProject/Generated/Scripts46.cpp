@@ -168,7 +168,6 @@ namespace CppProject
 		sVar(project_render_outline_dist_fade_enable) = value_get_real(DsMap(map).Value(/*"render_outline_dist_fade_enable"*/ STR(2634)), sVar(project_render_outline_dist_fade_enable));
 		sVar(project_render_outline_dist_fade) = value_get_real(DsMap(map).Value(/*"render_outline_dist_fade"*/ STR(2635)), sVar(project_render_outline_dist_fade));
 		sVar(project_render_outline_color) = value_get_color(DsMap(map).Value(/*"render_outline_color"*/ STR(2636)), sVar(project_render_outline_color));
-		sVar(project_render_volumetric_lights) = value_get_real(DsMap(map).Value(/*"render_volumetric_lights"*/ STR(2637)), sVar(project_render_volumetric_lights));
 		sVar(project_render_volumetric_intensity) = value_get_real(DsMap(map).Value(/*"render_volumetric_intensity"*/ STR(2638)), sVar(project_render_volumetric_intensity));
 		sVar(project_render_volumetric_spot_density) = value_get_real(DsMap(map).Value(/*"render_volumetric_spot_density"*/ STR(2639)), sVar(project_render_volumetric_spot_density));
 		sVar(project_render_volumetric_point_radius) = value_get_real(DsMap(map).Value(/*"render_volumetric_point_radius"*/ STR(2640)), sVar(project_render_volumetric_point_radius));

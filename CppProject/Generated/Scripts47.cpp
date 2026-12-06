@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
@@ -136,17 +137,102 @@ namespace CppProject
 		project_reset_backup(self);
 		history_clear(self);
 		tl_deselect_all();
+		context_menu_close(self);
+		// Close any lingering menus that may hold references to destroyed timelines/templates/resources
+		if (ds_list_valid(sInt(menu_list)))
+		{
+			while (ds_list_size(sInt(menu_list)) > IntType(0))
+			{
+				VarType mId = DsList(sInt(menu_list)).Value(IntType(0));
+				if (instance_exists(mId))
+				{
+					IntType prevSize = ds_list_size(sInt(menu_list));
+					instance_destroy(self, { mId });
+					if (ds_list_valid(sInt(menu_list)) && ds_list_size(sInt(menu_list)) == prevSize)
+						ds_list_delete(sInt(menu_list), IntType(0));
+				}
+				else
+					ds_list_delete(sInt(menu_list), IntType(0));
+			}
+		}
+		sInt(menu_popup) = null_;
+		sVar(menu_current) = null_;
+		sVar(menu_model_current) = null_;
+		sVar(menu_model_state) = null_;
+		sInt(menu_model_state_current) = null_;
+		// Close any active settings menu popover so it never references destroyed project objects
+		if (sInt(settings_menu_list) != null_ && instance_exists(sInt(settings_menu_list)))
+			list_destroy(self, sInt(settings_menu_list));
+		sInt(settings_menu_list) = null_;
+		sStr(settings_menu_name) = /*""*/ STR(0);
+		sStr(settings_menu_ani_type) = /*""*/ STR(0);
+		sVar(settings_menu_ani) = IntType(0);
+		sInt(settings_menu_script) = null_;
+		sInt(settings_menu_amount) = IntType(0);
+		sVar(window_busy) = /*""*/ STR(0);
+		sVar(window_focus) = /*""*/ STR(0);
+		global::list_item_script = null_;
+		global::list_item_script_value = null_;
+		global::list_item_value = null_;
+		global::list_item_last = null_;
+
+		// Cancel any pending async resource loads before destroying resources
+		AsyncLoader::Instance().OnProjectReset();
+		if (ds_exists(global::load_queue, ds_type_priority))
+		{
+			while (ds_priority_size(global::load_queue) > IntType(0))
+				ds_priority_delete_max(global::load_queue);
+		}
+		if (instance_exists(sInt(popup_loading)))
+		{
+			ObjType(obj_popup, sInt(popup_loading))->load_object = null_;
+			ObjType(obj_popup, sInt(popup_loading))->load_script = null_;
+		}
+		if (sInt(popup) != null_ && sInt(popup) != sInt(popup_newproject))
+			popup_close(self);
+		if (instance_exists(sInt(popup_pattern_editor)))
+		{
+			ObjType(obj_popup, sInt(popup_pattern_editor))->pattern_edit = null_;
+			if (instance_exists(ObjType(obj_popup, sInt(popup_pattern_editor))->pattern_edit_preview))
+			{
+				ObjType(obj_preview, ObjType(obj_popup, sInt(popup_pattern_editor))->pattern_edit_preview)->select = null_;
+				ObjType(obj_preview, ObjType(obj_popup, sInt(popup_pattern_editor))->pattern_edit_preview)->last_select = null_;
+			}
+		}
+		if (instance_exists(sInt(popup_armor_editor)))
+			ObjType(obj_popup, sInt(popup_armor_editor))->armor_edit = null_;
+
 		global::temp_edit = null_;
 		global::res_edit = null_;
 		global::tl_edit = null_;
 		global::tl_edit_amount = IntType(0);
+		global::ptype_edit = null_;
+		global::pattern_update = ArrType();
+		global::armor_update = ArrType();
+		global::render_camera = null_;
+		global::render_view_current = null_;
+		global::render_effects = IntType(0);
+		global::render_has_prev_view_proj = false;
+		if (ds_list_valid(global::render_shadowless_point_list))
+			ds_list_clear(global::render_shadowless_point_list);
+		global::render_shadowless_point_amount = IntType(0);
+		{
+			extern BoolType g_render_vol_spot_shadow_valid;
+			extern BoolType g_render_vol_spot_has_depth;
+			extern IntType g_render_vol_spot_shadow_tl;
+			extern void render_invalidate_shadow_cache();
+			g_render_vol_spot_shadow_valid = false;
+			g_render_vol_spot_has_depth = false;
+			g_render_vol_spot_shadow_tl = null_;
+			render_invalidate_shadow_cache();
+		}
 		render_free();
-		extern void tl_ext_reset_all();
-		tl_ext_reset_all();
-		extern void anim_layers_reset();
-		anim_layers_reset();
 		global::render_samples = -IntType(1);
+		ObjType(obj_preview, sInt(lib_preview))->select = null_;
+		ObjType(obj_preview, sInt(lib_preview))->last_select = null_;
 		ObjType(obj_preview, sInt(lib_preview))->update = true;
+		ObjType(obj_preview, sInt(res_preview))->select = null_;
+		ObjType(obj_preview, sInt(res_preview))->last_select = null_;
 		ObjType(obj_preview, sInt(res_preview))->update = true;
 		sVar(project_file) = /*""*/ STR(0);
 		sStr(project_folder) = /*""*/ STR(0);
@@ -157,7 +243,14 @@ namespace CppProject
 		sVar(project_custom_thumbnail) = false;
 		if (sprite_exists(sInt(project_thumbnail_image)))
 		{
-			texture_free(sInt(project_thumbnail_image));
+			BoolType usedByRecent = false;
+			withAll (obj_recent, self->id)
+			{
+				if (self->thumbnail == global::_app->project_thumbnail_image)
+					usedByRecent = true;
+			}
+			if (!usedByRecent)
+				texture_free(sInt(project_thumbnail_image));
 			sInt(project_thumbnail_image) = null_;
 		}
 		sVar(project_video_width) = IntType(1280);
@@ -178,6 +271,19 @@ namespace CppProject
 		ds_list_clear(sInt(project_model_list));
 		camera_work_reset(self);
 		log({ /*"Destroying instances"*/ STR(2821) });
+		// Detach global background resource pointers before destroying resources so res_event_destroy
+		// never triggers ground/sky texture rebuilds against half-destroyed resources.
+		sVar(background_image) = null_;
+		sVar(background_sky_sun_tex) = global::mc_res;
+		sVar(background_sky_moon_tex) = global::mc_res;
+		sVar(background_sky_clouds_tex) = global::mc_res;
+		sVar(background_ground_tex) = global::mc_res;
+		sVar(background_ground_tex_material) = global::mc_res;
+		sVar(background_ground_tex_normal) = global::mc_res;
+
+		withAll (obj_particle, self->id)
+			instance_destroy(ScopeAny(self));
+
 		withAll (obj_timeline, self->id)
 			if (!self->delete_ready)
 				tl_remove_clean(ScopeAny(self));
@@ -187,8 +293,14 @@ namespace CppProject
 		
 		withAll (obj_keyframe, self->id)
 			instance_destroy(ScopeAny(self));
+
+		extern void anim_layers_reset();
+		anim_layers_reset();
 		
 		withAll (obj_template, self->id)
+			instance_destroy(ScopeAny(self));
+
+		withAll (obj_particle_type, self->id)
 			instance_destroy(ScopeAny(self));
 		
 		withAll (obj_resource, self->id)
@@ -197,6 +309,61 @@ namespace CppProject
 		
 		withAll (obj_marker, self->id)
 			instance_destroy(ScopeAny(self));
+
+		// Scrub any stale project resource/timeline/model references left in bench_settings
+		if (instance_exists(sInt(bench_settings)))
+		{
+			withOne (obj_bench_settings, sInt(bench_settings), self->id)
+			{
+				if (self->model != null_ && !instance_exists(self->model))
+					self->model = null_;
+				if (self->model_file != null_ && !instance_exists(self->model_file))
+				{
+					self->model_file = null_;
+					self->model_part = null_;
+				}
+				if (self->model_part != null_ && !instance_exists(self->model_part))
+					self->model_part = null_;
+				if (self->scenery != null_ && !instance_exists(self->scenery))
+					self->scenery = null_;
+				if (self->shape_tex != null_ && !instance_exists(self->shape_tex))
+					self->shape_tex = null_;
+				if (self->shape_tex_material != null_ && !instance_exists(self->shape_tex_material))
+					self->shape_tex_material = null_;
+				if (self->shape_tex_normal != null_ && !instance_exists(self->shape_tex_normal))
+					self->shape_tex_normal = null_;
+				if (self->model_tex != global::mc_res && !instance_exists(self->model_tex))
+					self->model_tex = global::mc_res;
+				if (self->model_tex_material != global::mc_res && !instance_exists(self->model_tex_material))
+					self->model_tex_material = global::mc_res;
+				if (self->model_tex_normal != global::mc_res && !instance_exists(self->model_tex_normal))
+					self->model_tex_normal = global::mc_res;
+				if (self->item_tex != global::mc_res && !instance_exists(self->item_tex))
+					self->item_tex = global::mc_res;
+				if (self->item_tex_material != global::mc_res && !instance_exists(self->item_tex_material))
+					self->item_tex_material = global::mc_res;
+				if (self->item_tex_normal != global::mc_res && !instance_exists(self->item_tex_normal))
+					self->item_tex_normal = global::mc_res;
+				if (self->block_tex != global::mc_res && !instance_exists(self->block_tex))
+					self->block_tex = global::mc_res;
+				if (self->block_tex_material != global::mc_res && !instance_exists(self->block_tex_material))
+					self->block_tex_material = global::mc_res;
+				if (self->block_tex_normal != global::mc_res && !instance_exists(self->block_tex_normal))
+					self->block_tex_normal = global::mc_res;
+				if (self->text_font != global::mc_res && !instance_exists(self->text_font))
+					self->text_font = global::mc_res;
+				if (instance_exists(self->preview))
+				{
+					ObjType(obj_preview, self->preview)->select = null_;
+					ObjType(obj_preview, self->preview)->last_select = null_;
+					ObjType(obj_preview, self->preview)->update = true;
+				}
+			}
+		}
+
+		// Run extended state cleanup AFTER object destructors so res_event_destroy frees ext_mesh/ext_rig assets cleanly
+		extern void tl_ext_reset_all();
+		tl_ext_reset_all();
 		
 		withOne (obj_resource, global::mc_res, self->id)
 			self->count = IntType(0);
@@ -213,6 +380,24 @@ namespace CppProject
 		sVar(timeline_zoom) = IntType(16);
 		sVar(timeline_zoom_goal) = IntType(16);
 		sVar(timeline_camera) = null_;
+		sInt(timeline_move_obj) = null_;
+		sVar(timeline_move_highlight_tl) = null_;
+		sVar(timeline_move_highlight_pos) = null_;
+		sInt(timeline_move_kf) = null_;
+		sInt(timeline_settings_import_loop_tl) = null_;
+		sVar(timeline_marker_current) = null_;
+		sVar(timeline_marker_edit) = null_;
+		sVar(timeline_rename) = null_;
+		sInt(select_kf_single) = null_;
+		sInt(place_tl) = null_;
+		sInt(tree_close_parent) = null_;
+		sInt(parent_filter) = global::_app->id;
+		sInt(tree_update_parent_filter) = global::_app->id;
+		sInt(view_control_edit) = null_;
+		sInt(view_control_edit_view) = null_;
+		sInt(context_menu_group_temp) = null_;
+		sVar(context_menu_current) = null_;
+		sInt(context_menu_mouseon_item) = null_;
 		sInt(copy_kf_amount) = IntType(0);
 		sVar(timeline_marker_length) = IntType(0);
 		sVar(timeline_intervals_show) = false;
@@ -220,8 +405,42 @@ namespace CppProject
 		sVar(timeline_interval_offset) = IntType(0);
 		sVar(timeline_hide_color_tag) = array_create({ IntType(9), false });
 		ds_list_clear(sInt(tree_list));
+		ds_list_clear(sInt(tree_list_filter));
 		ds_list_clear(sInt(tree_visible_list));
 		ds_list_clear(sInt(project_timeline_list));
+		ds_list_clear(sInt(timeline_marker_list));
+		ds_list_clear(global::render_list);
+		// Ensure sortlists hold zero stale IDs from the previous project
+		if (instance_exists(sInt(lib_list)))
+		{
+			if (ds_list_valid(idInt(sInt(lib_list), list))) ds_list_clear(idInt(sInt(lib_list), list));
+			if (ds_list_valid(idInt(sInt(lib_list), display_list))) ds_list_clear(idInt(sInt(lib_list), display_list));
+		}
+		if (instance_exists(sInt(ptype_list)))
+		{
+			if (ds_list_valid(idInt(sInt(ptype_list), list))) ds_list_clear(idInt(sInt(ptype_list), list));
+			if (ds_list_valid(idInt(sInt(ptype_list), display_list))) ds_list_clear(idInt(sInt(ptype_list), display_list));
+		}
+		if (instance_exists(sInt(res_list)))
+		{
+			if (ds_list_valid(idInt(sInt(res_list), list)))
+			{
+				ds_list_clear(idInt(sInt(res_list), list));
+				ds_list_add({ idInt(sInt(res_list), list), global::mc_res });
+			}
+			if (ds_list_valid(idInt(sInt(res_list), display_list)))
+			{
+				ds_list_clear(idInt(sInt(res_list), display_list));
+				ds_list_add({ idInt(sInt(res_list), display_list), global::mc_res });
+			}
+		}
+		global::temp_edit = null_;
+		global::res_edit = global::mc_res;
+		global::tl_edit = null_;
+		global::tl_edit_amount = IntType(0);
+		global::ptype_edit = null_;
+		ObjType(obj_preview, sInt(lib_preview))->select = null_;
+		ObjType(obj_preview, sInt(res_preview))->select = global::mc_res;
 		app_update_tl_edit(self);
 		for (IntType v = IntType(0); v < e_value_amount; v++)
 			sArr(value_default)[v] = tl_value_default(v);
@@ -467,7 +686,6 @@ namespace CppProject
 		sVar(project_render_outline_dist_fade_enable) = false;
 		sVar(project_render_outline_dist_fade) = 0.5;
 		sVar(project_render_outline_color) = c_black;
-		sVar(project_render_volumetric_lights) = false;
 		sVar(project_render_volumetric_intensity) = 0.75;
 		sVar(project_render_volumetric_spot_density) = 0.85;
 		sVar(project_render_volumetric_point_radius) = 1.0;
@@ -1051,7 +1269,6 @@ namespace CppProject
 		json_save_var_bool(/*"render_outline_dist_fade_enable"*/ STR(2634), sVar(project_render_outline_dist_fade_enable));
 		json_save_var(/*"render_outline_dist_fade"*/ STR(2635), sVar(project_render_outline_dist_fade));
 		json_save_var_color(/*"render_outline_color"*/ STR(2636), sVar(project_render_outline_color));
-		json_save_var_bool(/*"render_volumetric_lights"*/ STR(2637), sVar(project_render_volumetric_lights));
 		json_save_var(/*"render_volumetric_intensity"*/ STR(2638), sVar(project_render_volumetric_intensity));
 		json_save_var(/*"render_volumetric_spot_density"*/ STR(2639), sVar(project_render_volumetric_spot_density));
 		json_save_var(/*"render_volumetric_point_radius"*/ STR(2640), sVar(project_render_volumetric_point_radius));

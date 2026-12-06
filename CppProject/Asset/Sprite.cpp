@@ -506,6 +506,24 @@ namespace CppProject
 		frames.append(frm);
 	}
 
+	Sprite::Sprite(const QImage& image, QPoint origin) : Asset(ID_Sprite)
+	{
+		allSprites.append(this);
+		this->origin = origin;
+		QImage rgba = image;
+		if (!rgba.isNull() && rgba.format() != QImage::Format_RGBA8888)
+			rgba = rgba.convertToFormat(QImage::Format_RGBA8888);
+		size = rgba.size();
+		frames.append(new Frame(rgba, false));
+	}
+
+	IntType texture_create_from_image(const QImage& img)
+	{
+		if (img.isNull())
+			return -4;
+		return (new Sprite(img, { 0, 0 }))->id;
+	}
+
 	Sprite::Sprite(Surface* surface, QPoint origin) : Asset(ID_Sprite)
 	{
 		allSprites.append(this);

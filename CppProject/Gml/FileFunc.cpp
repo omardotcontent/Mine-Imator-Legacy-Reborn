@@ -279,20 +279,12 @@ namespace CppProject
 		return "";
 	}
 
-	IntType json_load_from_string(StringType json, IntType typeMapId = 0)
+	IntType json_load_from_doc(const QJsonDocument& loadDoc, IntType typeMapId = 0)
 	{
-		if (json.IsEmpty() || (!json.StartsWith("{") && !json.StartsWith("[")))
+		if (loadDoc.isNull() || !loadDoc.isObject())
 			return -1;
 
 		IntHashMap* typeMap = FindSubAssetOpt(IntHashMap, Map, typeMapId);
-		QJsonParseError jsonError;
-		QJsonDocument loadDoc = QJsonDocument::fromJson(json.ToUtf8(), &jsonError);
-		if (jsonError.error)
-		{
-			global::json_error = jsonError.errorString() + " on line " + NumStr(json.Left(jsonError.offset).Count("\n"));
-			DEBUG("JSON error: " + global::json_error);
-			return -1;
-		}
 
 		function<VarType(const QJsonValue&, e_json_type& outType)> loadValue;
 		function<IntType(const QJsonArray&)> loadArray;
@@ -383,6 +375,23 @@ namespace CppProject
 		};
 
 		return loadObject(loadDoc.object());
+	}
+
+	IntType json_load_from_string(StringType json, IntType typeMapId = 0)
+	{
+		if (json.IsEmpty() || (!json.StartsWith("{") && !json.StartsWith("[")))
+			return -1;
+
+		QJsonParseError jsonError;
+		QJsonDocument loadDoc = QJsonDocument::fromJson(json.ToUtf8(), &jsonError);
+		if (jsonError.error)
+		{
+			global::json_error = jsonError.errorString() + " on line " + NumStr(json.Left(jsonError.offset).Count("\n"));
+			DEBUG("JSON error: " + global::json_error);
+			return -1;
+		}
+
+		return json_load_from_doc(loadDoc, typeMapId);
 	}
 
 	IntType json_decode(StringType json)

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Render/Displacement.hpp"
 #include "Render/Tier1Lighting.hpp"
 
@@ -193,6 +194,8 @@ namespace CppProject
 		extern RealType g_render_sun_light_near;
 		extern RealType g_render_sun_light_far;
 		extern BoolType g_render_vol_spot_shadow_valid;
+		extern BoolType g_render_vol_spot_has_depth;
+		extern IntType g_render_vol_spot_shadow_tl;
 		extern MatrixType g_render_vol_spot_light_matrix;
 		extern RealType g_render_vol_spot_light_near;
 		extern RealType g_render_vol_spot_light_far;
@@ -220,12 +223,13 @@ namespace CppProject
 		render_set_uniform_vec3(StringType("uSunLightDir"), global::_app->background_sun_direction.Real(X_), global::_app->background_sun_direction.Real(Y_), global::_app->background_sun_direction.Real(Z_));
 		render_set_uniform_color(StringType("uSunLightColor"), global::_app->background_sunlight_color_final, IntType(1));
 
+		BoolType hasSpotData = (g_render_vol_spot_shadow_valid && g_render_vol_spot_shadow_idx >= IntType(0));
 		BoolType hasSpotShadow = (global::render_shadows > 0 &&
-		                          g_render_vol_spot_shadow_valid &&
-		                          g_render_vol_spot_shadow_idx >= IntType(0) &&
+		                          hasSpotData &&
+		                          g_render_vol_spot_has_depth &&
 		                          surface_exists((IntType)(global::render_surface_spot_buffer)));
 		render_set_uniform_int(StringType("uSpotShadowEnable"), hasSpotShadow ? IntType(1) : IntType(0));
-		render_set_uniform_int(StringType("uSpotShadowIndex"), hasSpotShadow ? g_render_vol_spot_shadow_idx : -IntType(1));
+		render_set_uniform_int(StringType("uSpotShadowIndex"), hasSpotData ? g_render_vol_spot_shadow_idx : -IntType(1));
 		render_set_uniform(StringType("uSpotLightMatrix"), g_render_vol_spot_light_matrix);
 		render_set_uniform(StringType("uSpotLightNear"), g_render_vol_spot_light_near);
 		render_set_uniform(StringType("uSpotLightFar"), g_render_vol_spot_light_far);
@@ -234,6 +238,8 @@ namespace CppProject
 		                  surface_get_texture((IntType)(hasSpotShadow ? global::render_surface_spot_buffer : global::render_surface_gbuf_depth)));
 		gpu_set_texfilter_ext(DsMap(sInt(sampler_map)).Value(StringType("uSpotDepthBuffer")), false);
 		gpu_set_texrepeat_ext(DsMap(sInt(sampler_map)).Value(StringType("uSpotDepthBuffer")), false);
+		extern void tl_ext_setup_vol_spot_gobo_uniforms(ScopeAny self, IntType spotTlId);
+		tl_ext_setup_vol_spot_gobo_uniforms(self, hasSpotData ? g_render_vol_spot_shadow_tl : null_);
 
 		extern void tl_ext_submit_volume_wind();
 		tl_ext_submit_volume_wind();
@@ -471,7 +477,7 @@ namespace CppProject
 			render_set_uniform_color(/*"uSkyColor"*/ STR(3233), global::_app->background_sky_color_final, IntType(1));
 		if (!is_undefined(DsMap(sInt(uniform_map)).Value(/*"uHorizonColor"*/ STR(3234))) && DsMap(sInt(uniform_map)).Value(/*"uHorizonColor"*/ STR(3234)) > -IntType(1))
 			render_set_uniform_color(/*"uHorizonColor"*/ STR(3234), global::_app->background_fog_color_final, IntType(1));
-		BoolType cam_wet_ov = (global::render_camera != null_ && global::render_effects > 0 && idVar(global::render_camera, value).Value(e_value_CAM_WETNESS_OVERRIDE) > 0);
+		BoolType cam_wet_ov = (global::render_camera != null_ && instance_exists(global::render_camera) && global::render_effects > 0 && idVar(global::render_camera, value).Value(e_value_CAM_WETNESS_OVERRIDE) > 0);
 		if (!is_undefined(DsMap(sInt(uniform_map)).Value(/*"uWaterRipples"*/ STR(3282))) && DsMap(sInt(uniform_map)).Value(/*"uWaterRipples"*/ STR(3282)) > -IntType(1))
 		{
 			if (cam_wet_ov)
@@ -510,7 +516,7 @@ namespace CppProject
 		}
 		if (!is_undefined(DsMap(sInt(uniform_map)).Value(/*"uCelEnable"*/ STR(2875))) && DsMap(sInt(uniform_map)).Value(/*"uCelEnable"*/ STR(2875)) > -IntType(1))
 		{
-			if (global::render_camera != null_ && global::render_effects > 0 && idVar(global::render_camera, value).Value(e_value_CAM_CEL_SHADING) > 0)
+			if (global::render_camera != null_ && instance_exists(global::render_camera) && global::render_effects > 0 && idVar(global::render_camera, value).Value(e_value_CAM_CEL_SHADING) > 0)
 			{
 				render_set_uniform_int(/*"uCelEnable"*/ STR(2875), IntType(1));
 				render_set_uniform(/*"uCelSteps"*/ STR(3287), idVar(global::render_camera, value).Value(e_value_CAM_CEL_STEPS));
@@ -589,8 +595,20 @@ namespace CppProject
 		draw_divide(sVar(content_x), sVar(content_y), sVar(content_width));
 		draw_gradient(sVar(content_x), sVar(content_y) - shadow_size, sVar(content_width), shadow_size, c_black, IntType(0), IntType(0), shadow_alpha, shadow_alpha);
 		shortcut_bar_update();
+		const bool drawAsyncSection = AsyncLoader::Instance().ShouldDrawUI();
+		if (drawAsyncSection)
+		{
+			RealType reserveW = std::min((RealType)344.0, std::max((RealType)224.0, sVar(content_width).ToReal() * 0.35 + 4.0));
+			RealType clipW = std::max((RealType)0.0, sVar(content_width).ToReal() - reserveW);
+			clip_begin(sVar(content_x), sVar(content_y), clipW, sVar(content_height));
+		}
 		for (IntType i = IntType(0); i < ds_list_size(sInt(shortcut_bar_list)); i++)
 			shortcut_draw(self, DsList(sInt(shortcut_bar_list)).Value(i));
+		if (drawAsyncSection)
+		{
+			clip_end();
+			AsyncLoader::Instance().DrawShortcutBarSection(self, sVar(content_x), sVar(content_y), sVar(content_width), sVar(content_height));
+		}
 		return 0.0;
 	}
 	

@@ -32,8 +32,8 @@ namespace CppProject
 				{ TAG_COMPOUND, { "Level", "properties", "Properties", "block_states", "block_entities", "TileEntities", "biomes" }},
 				{ TAG_LIST, { "sections", "Sections", "palette", "Palette" }},
 				{ TAG_LONG_ARRAY, { "data", "BlockStates"}},
-				{ TAG_STRING, { "Name", "id", "Status", "" }},
-				{ TAG_INT, { "DataVersion", "xPos", "zPos" }},
+				{ TAG_STRING, { "Name", "id", "Status", "status", "" }},
+				{ TAG_INT, { "DataVersion", "xPos", "zPos", "Y" }},
 			});
 			NbtCompound chunkCompound(stream);
 
@@ -78,34 +78,40 @@ namespace CppProject
 			if (chunkRoot->HasKey("Biomes"))
 			{
 				const Heap<int8_t>& biomesArray = chunkRoot->ByteArray("Biomes");
-				const Map& legacyIdsMap = DsMap(global::legacy_biomes_ids_map);
+				if (biomesArray.Size() >= SECTION_SIZE * SECTION_SIZE)
+				{
+					const Map& legacyIdsMap = DsMap(global::legacy_biomes_ids_map);
 
-				legacyBiomes.Alloc(SECTION_SIZE * SECTION_SIZE);
-				for (IntType x = 0; x < SECTION_SIZE; x++)
-				for (IntType z = 0; z < SECTION_SIZE; z++)
-					legacyBiomes[z * SECTION_SIZE + x] = Preview::mcBiomeIdIndexMap[legacyIdsMap.Value(biomesArray.Value(z * SECTION_SIZE + x))];
+					legacyBiomes.Alloc(SECTION_SIZE * SECTION_SIZE);
+					for (IntType x = 0; x < SECTION_SIZE; x++)
+					for (IntType z = 0; z < SECTION_SIZE; z++)
+						legacyBiomes[z * SECTION_SIZE + x] = Preview::mcBiomeIdIndexMap[legacyIdsMap.Value(biomesArray.Value(z * SECTION_SIZE + x))];
+				}
 			}
 			
 			// Parse existing sections
 			if (format >= JAVA_1_2)
 			{
 				// Must be fully loaded
-				if (chunkRoot->HasKey("Status")) {
-					StringType status = chunkRoot->String("Status").Replaced("minecraft:", "");
+				StringType statusKey = chunkRoot->HasKey("Status") ? "Status" : (chunkRoot->HasKey("status") ? "status" : "");
+				if (!statusKey.IsEmpty()) {
+					StringType status = chunkRoot->String(statusKey).Replaced("minecraft:", "");
 					if (status != "full" &&
 						status != "fullchunk" &&
 						status != "postprocessed")
 						return;
 				}
 
-				StringType sectionsName = (format >= JAVA_1_18 ? "sections" : "Sections");
+				StringType sectionsName = chunkRoot->HasKey("sections") ? "sections" : "Sections";
 				if (!chunkRoot->HasKey(sectionsName))
 					return;
 
 				QVector<NbtCompound*> sectionsList = chunkRoot->List<TAG_COMPOUND, NbtCompound>(sectionsName);
 				for (NbtCompound* comp : sectionsList)
 				{
-					IntType y = comp->Byte("Y");
+					if (!comp->HasKey("Y"))
+						continue;
+					IntType y = (comp->GetType("Y") == TAG_INT) ? comp->Int("Y") : (IntType)comp->Byte("Y");
 					if (y < CHUNK_SECTION_MIN || y >= CHUNK_SECTION_MIN + CHUNK_SECTIONS)
 						continue;
 
@@ -152,12 +158,16 @@ namespace CppProject
 						id = blockEntity->String("id");
 						worldPos = { blockEntity->Int("x"), blockEntity->Int("y"), blockEntity->Int("z")};
 					}
-					else
+					else if (blockEntity->HasKey("Id") && blockEntity->HasKey("Pos"))
 					{
 						id = blockEntity->String("Id");
 						QVector<NbtInt*> posList = blockEntity->List<TAG_INT, NbtInt>("Pos");
+						if (posList.size() < 3)
+							continue;
 						worldPos = { posList[0]->value, posList[1]->value, posList[2]->value };
 					}
+					else
+						continue;
 
 					// Get script
 					id = id.Replaced("minecraft:", "");
@@ -367,6 +377,7 @@ namespace CppProject
 				mesh.faceData[s].FreeData();
 				mesh.vertexData[s].FreeData();
 			}
+			mesh.vertexData[CHUNK_SECTIONS].FreeData();
 		}
 	}
 

@@ -11,6 +11,9 @@ namespace CppProject
 		// Creates a buffer for reading
 		Buffer(StringType filename);
 
+		// Creates a buffer directly from in-memory bytes
+		Buffer(const QByteArray& bytes);
+
 		// Creates a buffer for writing
 		Buffer(IntType size, BoolType grow, IntType align);
 
@@ -31,4 +34,6 @@ namespace CppProject
 		IntType align = 1;
 		Heap<uchar> data;
 	};
+
+	IntType buffer_load_from_bytes(const QByteArray& bytes);
 }

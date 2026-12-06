@@ -4,12 +4,51 @@ Notable changes in **Mine-Imator: Legacy Reborn**, based on repository history a
 
 ---
 
-## Unreleased (Local Workspace WIP — Not on `origin/master`)
+## `v1.1.1` (2026-12-06 — Async Asset Loading, UI Scale & Viewport FOV, World Importer 26.3, & FMEA Hardening)
 
-- Vulkan graphics backend prototype (`RendererBackend`, `VulkanContext`, `ShaderLoadVulkan`, `shaderc`)
+- **Non-Blocking Multi-Threaded Asset & Project Loading (`AsyncLoader`)**:
+  - Replaced blocking freezes and modal loading popups with a multi-threaded background worker pool (`CppProject/Asset/AsyncLoader.hpp/.cpp`) and budgeted main-thread GPU upload (~6 ms/frame), letting you freely orbit, pan, walk around the viewport, and use the UI while projects and assets stream in and pop into the scene as each finishes.
+  - Offloaded `.zip` extraction, `.miproject`/`.miobject`/`.miparticles` JSON parsing, `Gzip::Decompress` (schematics & `.meshcache`), FFmpeg audio decoding + waveform peak generation (`Sound::DecodeFileToPcm`), `ImportMeshFiles` bundling, and texture/companion image decoding (`LoadImageQuiet` -> zero-disk `Sprite(QImage)`) onto worker threads.
+  - Added a non-blocking progress bar docked on the right side of the bottom shortcut bar (with a floating bottom-right fallback when hidden), taskbar progress sync, a click-to-expand queue details drawer with a **Cancel** button, generation-based cancellation on project switch/exit, and Save/Export/Autosave guards while loading is active.
+- **Interface Scale, Custom Scale & Camera Sway Fix (Issue #81)**:
+  - Fixed live interface scaling (`50%–300%`) and sanitized custom `settings.midata` scale values, improved fractional DPI auto-detection, fixed `< 1.0` UI clipping/double-scaling by blitting the logical-sized UI surface at `1:1` across OpenGL/Vulkan/D3D11, and anchored locked mouse movement to physical cursor coordinates with sub-pixel remainder accumulation to eliminate camera sway on fractional scales.
+- **Viewport Work Camera FOV Control**:
+  - Added a live `FOV 45°` pill to the viewport header next to camera bookmarks with click-to-open slider/textbox/presets (`20°–120°`, quick presets `30°/45°/60°/70°/90°/110°`), scroll-wheel ±5° stepping, and right/middle-click reset to `45°`.
+- **Spot Gobos & Volumetric Cleanup**:
+  - Fixed spotlight gobo specular tinting, Fog Volume gobo projection, Animation Layers blending, `g_tlExtDefault` fallback, `sprite_exists` safety, and `uGoboTexture` sampler state; removed dead legacy global *"Volumetric lights & halos"* strings while keeping 3D Fog Volumes and `.miproject` compatibility intact.
+- **Branding & UI Polish**:
+  - Fixed custom `spr_logo` sizing and centering across the Startup header and **About Mine-imator** popup, removed the subtitle text beneath the logo, and simplified the version display beside/below the logo to show only the release version (`v1.1.1`).
+- **World Importer (Minecraft `26.3` + Selection & Rotation Overhaul)**:
+  - Fixed Minecraft `26.1`–`26.3` world loading: reads `singleplayer_uuid` and prioritizes `players/data/` over legacy `playerdata/`, fixes player file timestamp sorting (newest-first instead of oldest-first), resolves `dimensions/minecraft/<dim>/region` per-dimension with legacy fallbacks, guards missing/short `spawn.pos`/`Pos`/`Rotation` NBT arrays, and adds uncompressed chunk (`compressionType == 3`) + bounds checks in `Region.cpp`.
+  - Made block palette parsing version-agnostic across `id`/`Name`/`""` heterogeneous wrappers, `properties`/`Properties`, and `26.3` shorthand string palettes in both `World/Section.cpp` and `.nbt` structure loading (`Scripts25.cpp`), preserving 1:1 palette indexing on unknown entries, enforcing Release-mode bounds checks, and seeding true Minecraft Java default block states (`axis=y`, slab `type=bottom`, chest `type=single`, stairs/trapdoor `half=bottom`, bed `part=foot`, button/lever `face=wall`, door `hinge=left`, hopper/observer/rod/campfire/wall/mushroom defaults) whenever `26.3` omits default `"properties"`.
+  - Fixed 1.18+ / `26.3` 4×4×4 biome expansion in `Section::ParseBiomePalettePreview`, fixed `Chunk::Mesh::vertexData[CHUNK_SECTIONS + 1]` heap buffer overflow, and fixed `openLoadRegions` divide-by-zero.
+  - Overhauled `World/Preview.cpp` rotations and selection: restored the Y-flipped projection matrix (`m[1], m[5], m[9], m[13] *= -1`, matching `matrix_set`) in `GetWorldPosition()` and `Mode::RESIZE` so cursor picking, selection placement, resize, and zoom target the exact cursor location; fixed Wayland `Mode::ROTATE` virtual-wrap delta and cursor restoration; fixed HiDPI/Wayland `Mode::FLY` lock-center spin bug; refreshed depth cache on world/region load; fixed `Surface::GetDepth` Vulkan `[0, 1]` NDC parity; fixed `world_checker` Nether/End dimension parity; allowed 1×1×1 selections; and clamped selection Y to `[-64, 320]`.
+- **Rendering & Shader Fixes (Water Caustics, Atmospheric Sky Fog, Foliage & Shadows)**:
+  - **Underwater Block Caustics**: Added an opaque non-water depth/normal pass (`Tier1RenderOpaqueGBuffer`, gated by `g_tier1_skip_water_depth` when `caustics_enable` is active) and updated `shader_high_refraction.fsh` to project sun/moon caustics onto the actual 3D underwater blocks behind the water surface (with incidence, water-column depth, shadow luminance, and refraction alignment) rather than painting them onto the water surface itself.
+  - **Atmospheric Sky Fog**: Wired vanilla sky fog (`background_fog_show`, `background_fog_sky`, `background_fog_color_final`, `background_fog_height`), Mie sun scatter (`project_render_fog_scatter`), and analytical exponential height mist (`project_render_height_fog*`) into `shader_high_atmo_sky.fsh` so fog no longer disappears when Atmospheric Sky is enabled.
+  - **Close-Up Foliage & Shadow Stability**: Fixed OpenGL `textureQueryLod(s, uvLod).y` -> `.x` in `ShaderLoadOpenGL.cpp` so `GL_TEXTURE_LOD_BIAS` (including `-16` on transparent grass/leaves) is respected instead of mip-fading with distance, and disabled the automatic close-up near sun shadow cascade in `Scripts50.cpp` to eliminate camera-distance shadow cross-fading/popping and close-up grass self-shadowing artifacts.
+- **Crash Fixes (`[FATAL ERROR] Invalid id ... in Find:86` during `project_reset` & project switching)**:
+  - Guarded `particle_event_destroy` against destroyed `creator` timelines, destroyed `obj_particle` before timelines in `project_reset()`, detached global background texture refs prior to `obj_resource` destruction, moved `anim_layers_reset()` and `tl_ext_reset_all()` after object destruction, fixed infinite loop in `temp_particles_type_clear`, fixed copy-paste `background_ground_update_texture_material` call in `res_event_destroy`, and destroyed `sVar(model_file)` cleanly in `res_event_destroy`.
+  - Fixed project-switching stale-ID crashes (projects with active/textured cameras, async audio/video loads, glTF rigs, open menus/previews, or workbench references): cleared stale `global::render_camera` in `render_done()` and `project_reset()` plus `instance_exists` guards in `shader_use()` and `render_start()` (preventing `background_sky_update_clouds` -> `draw_texture_start` -> `shader_use` from dereferencing a destroyed camera timeline during `project_reset`), cleared `global::armor_update`, `global::render_view_current`, `global::render_shadowless_point_list`, `g_render_vol_spot_shadow_tl`, drained `global::load_queue`, closed `popup_loading` and lingering `obj_menu`s/context menus, scrubbed all UI/timeline/preview/sortlist/bench_settings stale IDs, and cleaned up external rig/mesh/light/popup globals in `tl_ext_reset_all()`.
+  - Fixed `recent_add()` sharing `project_thumbnail_image` with `obj_recent->thumbnail` (which caused freed sprite IDs on project switch), guarded `draw_recent` thumbnails with `sprite_exists` and balanced `clip_end()`, hardened `project_load_find_save_ids`, `app_update_cameras`, `popup_loading_draw`, `render_world`, `render_world_tl`, `sortlist_update`, `tab_properties_library`, `tab_properties_resources`, `temp_get_shape_tex*`, `view_draw`, and remaining C++ destructors (`Scripts1.cpp`) with `instance_exists`/`try-catch` guards.
+  - Added Linux `<execinfo.h>` backtrace logging to `Printer::Fatal` (`Common.cpp`) so any future fatal error prints its call stack to `log.txt`.
+- **Full-Project FMEA Remediations**:
+  - Removed stale D3D11 embedded bytecode pairs (`world_checker.{vsh,fsh}.d3d`, `shader_clip.{vsh,fsh}.d3d`) for Windows/OpenGL shader parity.
+  - Fixed real-time audio use-after-free on audio resource reload (`res_load_audio` now calls `audio_free_buffer_sound`).
+  - Fixed odd-dimension `YUV420P` MP4/MOV/WebM export crashes in `MovieLib.cpp` (auto-aligns encoder dimensions to even multiples and guards null export surface).
+  - Added `project_render_alpha_mode` to `history_copy_render_settings` and `!ext.gobo_tex_path.IsEmpty()` to `TlExtHasNonDefault`.
+  - Fixed Linux `.deb` dependencies (removed obsolete `libzip4` and redundant bundled-lib deps) and bundled `libshaderc.so.1` + Vulkan SPIR-V shader cache in Linux CI packaging.
+
+---
+
+## `v1.1.0` (Committed on `master`)
+
+- Vulkan graphics backend (`RendererBackend`, `VulkanContext`, `ShaderLoadVulkan`, `shaderc`, Windows packaged SPIR-V precompilation)
+- Native Linux Wayland support (relative pointer, pointer constraints, HiDPI fractional scaling)
 - Timeline Animation Layers (`AnimLayers`: additive/override blend modes, weights, mute/solo/lock, merge down)
-- ExternalRig & `ufbx` skeletal rig/morph/animation import + 2-bone/FABRIK IK (`ExternalRig`, `ufbx`)
-- 3D PBR Voxel/Smooth Displacement (`Displacement`)
+- ExternalRig & `ufbx` skeletal rig/morph/animation import + 2-bone/FABRIK IK + Custom Model Bend Bone selector (`ExternalRig`, `ufbx`)
+- 3D PBR Voxel/Smooth Displacement (`Displacement`) & Tier 1 PBR/GI/AtmoSky lighting suite
+- Restored absolute grid snapping for rotation gizmos (PR #5)
 
 ---
 

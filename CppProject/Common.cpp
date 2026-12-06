@@ -1,6 +1,10 @@
 #include "Common.hpp"
 #include <QMutex>
 #include <QMutexLocker>
+#if !OS_WINDOWS
+#include <execinfo.h>
+#include <cstdlib>
+#endif
 
 namespace CppProject
 {
@@ -45,6 +49,16 @@ namespace CppProject
 	void Printer::Fatal(QString text)
 	{
 		Printer::Line("[FATAL ERROR] " + text);
+	#if !OS_WINDOWS
+		void* frames[24];
+		int frameCount = backtrace(frames, 24);
+		if (char** symbols = backtrace_symbols(frames, frameCount))
+		{
+			for (int i = 0; i < frameCount; i++)
+				Printer::Line(QString("   #%1 %2").arg(i).arg(symbols[i]));
+			std::free(symbols);
+		}
+	#endif
 		throw text;
 	}
 

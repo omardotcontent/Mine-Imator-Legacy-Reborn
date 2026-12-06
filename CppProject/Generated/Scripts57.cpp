@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Render/SkyClouds.hpp"
 #include "Render/Tier1Lighting.hpp"
 
@@ -524,6 +525,8 @@ namespace CppProject
 	
 	void project_save(ScopeAny self, VarArgs argument)
 	{
+		if (AsyncLoader::Instance().WarnIfBusyForAction(self, "asyncloadblocksave"))
+			return;
 		IntType argument_count = argument.Size();
 		VarType fn = (argument_count > IntType(0) ? argument[IntType(0)] : sVar(project_file));
 		log({ /*"Saving project"*/ STR(3184), fn });

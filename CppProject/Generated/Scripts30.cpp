@@ -34,6 +34,8 @@ namespace CppProject
 	
 	RealType background_ground_update_texture_material(ScopeAny self)
 	{
+		if (sVar(background_ground_tex_material) == null_ || !instance_exists(sVar(background_ground_tex_material)))
+			sVar(background_ground_tex_material) = global::mc_res;
 		if (!idBool(sVar(background_ground_tex_material), ready) || (sVar(background_ground_slot) == sVar(background_ground_slot_material) && idVar(sVar(background_ground_tex_material), save_id) == sVar(background_ground_tex_material_prev)))
 			return IntType(0);
 		sVar(background_ground_slot_material) = sVar(background_ground_slot);

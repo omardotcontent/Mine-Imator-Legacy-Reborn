@@ -572,6 +572,11 @@ namespace CppProject
 		cam = ObjType(obj_view, view)->camera;
 		if (cam == -IntType(5))
 			cam = sVar(timeline_camera);
+		if (cam != -IntType(4) && cam != -IntType(5) && !instance_exists(cam))
+		{
+			cam = -IntType(4);
+			sVar(timeline_camera) = null_;
+		}
 		padding = IntType(4);
 		captionx = boxx + IntType(12);
 		captiony = boxy + padding;
@@ -749,8 +754,9 @@ namespace CppProject
 		ObjType(value_animation, ObjType(micro_animation, global::current_microani)->fade)->value = IntType(1);
 		ObjType(obj_view, sInt(view_second))->title = camname;
 
-		// Work Camera Bookmarks (1..5)
-		if (cam == null_ && !menuactive && (captionx + cammenuw + IntType(115) < dx))
+		// Work Camera Bookmarks (1..5) & Quick FOV Control
+		RealType extraX = captionx + cammenuw - IntType(2);
+		if (cam == null_ && !menuactive && (extraX + IntType(117) < dx))
 		{
 			extern BoolType g_cam_work_bookmark_used[5];
 			extern VecType g_cam_work_bookmark_from[5];
@@ -763,7 +769,7 @@ namespace CppProject
 			extern RealType g_cam_work_bookmark_roll[5];
 			extern RealType g_cam_work_bookmark_fov[5];
 
-			RealType bmx = captionx + cammenuw - IntType(2);
+			RealType bmx = extraX;
 			draw_divide_vertical(bmx, dy + IntType(2), IntType(20));
 			bmx += IntType(6);
 			for (int b = 0; b < 5; b++)
@@ -814,6 +820,49 @@ namespace CppProject
 					}
 				}
 				bmx += IntType(21);
+			}
+			extraX = bmx + IntType(2);
+		}
+		if (cam == null_ && !menuactive)
+		{
+			draw_set_font(sInt(font_caption));
+			StringType fovLabel = text_get({ StringType("viewworkfovshort"), string(round(sReal(setting_camera_work_fov))) });
+			RealType fovW = max({ IntType(56), string_width(fovLabel) + IntType(14) });
+			if (extraX + fovW + IntType(8) < dx)
+			{
+				draw_divide_vertical(extraX, dy + IntType(2), IntType(20));
+				RealType fx = extraX + IntType(6);
+				StringType fovMenuName = string(view) + StringType("viewworkfov");
+				BoolType fovMenuOpen = (sStr(settings_menu_name) == fovMenuName && sStr(settings_menu_ani_type) != /*"hide"*/ STR(844));
+				BoolType fovHover = (sVar(window_busy) == /*""*/ STR(0) && app_mouse_box(self, fx, dy + IntType(2), fovW, IntType(20)) && sBool(content_mouseon));
+				BoolType fovCustom = (round(sReal(setting_camera_work_fov)) != IntType(45));
+				IntType fovCol = (fovMenuOpen || fovCustom) ? global::c_accent : global::c_level_top;
+				RealType fovAlpha = fovMenuOpen ? 0.35 : (fovCustom ? (fovHover ? 0.35 : 0.20) : (fovHover ? 0.85 : 0.45));
+				draw_box_rounded(fx, dy + IntType(2), fovW, IntType(20), fovCol, fovAlpha, true, true, true, true, IntType(3));
+				draw_outline(fx, dy + IntType(2), fovW, IntType(20), IntType(1), (fovMenuOpen || fovCustom) ? global::c_accent : global::c_border, (fovMenuOpen || fovCustom) ? 0.85 : global::a_border, true);
+				draw_label(self, { fovLabel, fx + fovW * 0.5, dy + IntType(12), fa_center, fa_middle, (fovMenuOpen || fovCustom) ? global::c_accent : global::c_text_secondary, 1.0, sInt(font_caption) });
+				if (fovHover)
+				{
+					sInt(mouse_cursor) = cr_handpoint;
+					tip_set(self, text_get({ StringType("viewworkfovtip") }), fx, dy + IntType(2), fovW, IntType(20));
+					if (sReal(mouse_wheel) != IntType(0))
+					{
+						action_setting_camera_work_fov(self, -sReal(mouse_wheel) * IntType(5), true);
+						settings_save(self);
+					}
+					if (sBool(mouse_right_pressed) || sBool(mouse_middle_pressed))
+					{
+						action_setting_camera_work_fov(self, IntType(45), false);
+						settings_save(self);
+						app_mouse_clear(self);
+					}
+					else if (sBool(mouse_left_pressed) && !fovMenuOpen)
+					{
+						menu_settings_set(self, fx, dy, fovMenuName, IntType(24));
+						sInt(settings_menu_view) = view;
+						sInt(settings_menu_script) = IntType(3109);
+					}
+				}
 			}
 		}
 		global::microani_prefix = /*""*/ STR(0);

@@ -820,7 +820,17 @@ namespace CppProject
 			}
 		}
 		
-		texture_free(sInt(project_thumbnail_image));
+		if (sprite_exists(sInt(project_thumbnail_image)))
+		{
+			BoolType usedByRecent = false;
+			withAll (obj_recent, self->id)
+			{
+				if (self->thumbnail == global::_app->project_thumbnail_image)
+					usedByRecent = true;
+			}
+			if (!usedByRecent)
+				texture_free(sInt(project_thumbnail_image));
+		}
 		sInt(project_thumbnail_image) = texture_create(thumbnailfn);
 		sReal(recent_add_wait) = IntType(0);
 		BoolType wasNew = (obj == null_);
@@ -831,7 +841,7 @@ namespace CppProject
 			self->name = global::_app->project_name;
 			self->author = global::_app->project_author;
 			self->description = global::_app->project_description;
-			self->thumbnail = global::_app->project_thumbnail_image;
+			self->thumbnail = texture_create(thumbnailfn);
 			self->filename = global::_app->project_file;
 			self->last_opened = date_current_datetime();
 			if (wasNew)

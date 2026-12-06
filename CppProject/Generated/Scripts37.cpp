@@ -413,6 +413,8 @@ namespace CppProject
 			for (IntType i = IntType(0); i < array_length(VarType::CreateRef(global::armor_update)); i++)
 			{
 				obj = global::armor_update.Value(i);
+				if (!instance_exists(obj))
+					continue;
 				withOne (Object, obj, global::_app->id)
 				{
 					for (IntType j = IntType(0); j < IntType(4); j++)
@@ -606,13 +608,14 @@ namespace CppProject
 	
 	void model_file_event_destroy(Scope<obj_model_file> self)
 	{
-		if (self->part_list != null_)
+		if (self->part_list != null_ && ds_list_valid(self->part_list))
 		{
 			for (IntType p = IntType(0); p < ds_list_size(self->part_list); p++)
 				withOne (Object, DsList(self->part_list).Value(p), self->id)
 					instance_destroy(self);
 			
 			ds_list_destroy(self->part_list);
+			self->part_list = null_;
 		}
 	}
 	

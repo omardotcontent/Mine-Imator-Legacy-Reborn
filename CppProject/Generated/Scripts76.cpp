@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -826,7 +827,7 @@ namespace CppProject
 					
 				}
 				
-				if (global::tl_edit != null_ && global::tl_edit != cam && ObjType(obj_view, view)->gizmos > 0)
+				if (global::tl_edit != null_ && instance_exists(global::tl_edit) && global::tl_edit != cam && ObjType(obj_view, view)->gizmos > 0)
 				{
 					BoolType vis = idBool(global::tl_edit, render_visible);
 					idVec(global::tl_edit, world_pos_2d) = view_shape_project(idVar(global::tl_edit, world_pos));
@@ -923,6 +924,7 @@ namespace CppProject
 				
 				
 				window_draw_toasts(self);
+				AsyncLoader::Instance().DrawOverlay(self);
 				popup_draw(self);
 				break;
 			}

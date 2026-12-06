@@ -21,8 +21,7 @@ Guidance for AI coding agents (Antigravity, Codex, Claude Code, Copilot) working
 ## Baseline vs. Uncommitted Local WIP Warning
 
 Check `git status` before assuming whether a feature is published or in-progress:
-- **`origin/master` (`v1.1.0+`)** is the committed baseline.
-- The local working tree may contain **uncommitted WIP** features (currently: Vulkan graphics backend + `shaderc`, `AnimLayers`, `ExternalRig` / `ufbx`, and `Displacement`).
+- **`origin/master` (`v1.1.1`)** includes the Vulkan graphics backend + `shaderc`, native Linux Wayland support, `AnimLayers`, `ExternalRig` / `ufbx`, `Displacement`, Tier 1 PBR/GI/AtmoSky lighting, and the `v1.1.1` World Importer `26.3` & FMEA hardening fixes.
 - **Never discard, revert, or overwrite uncommitted local WIP** unless the user explicitly asks. Keep docs and changes clear about what is on `origin/master` vs. local WIP.
 
 ---
@@ -38,7 +37,7 @@ Check `git status` before assuming whether a feature is published or in-progress
    - Keep `GmProject/datafiles/Data/` and `GmProject/datafiles/Particles/` accurate — both local builds and CI copy them directly.
    - If you register or modify sprite frames in `Mappings.cpp` / `GmProject/sprites/`, keep the frame count in `Mappings.cpp`'s `AddSprite(...)` exact with the `.yy` file, because `CppProject/Asset/BuildResources.cmake` validates frame counts at CMake configure time.
 3. **Respect version & branding macros**:
-   - External branding/installers/workflows use **Mine-Imator: Legacy Reborn** (`1.1.0` in `Installer/Windows/setup.iss`, `Installer/Linux/Mine-imator/DEBIAN/control`, `GmProject/options/linux/options_linux.yy`, `.github/workflows/release.yml`, and `CMakeLists.txt` `APP_DISPLAY_NAME` / `APP_STORAGE_NAME`).
+   - External branding/installers/workflows use **Mine-Imator: Legacy Reborn** (`1.1.1` in `Installer/Windows/setup.iss`, `Installer/Linux/Mine-imator/DEBIAN/control`, `Installer/Linux/Mine-imator/usr/share/applications/mine-imator-legacy-reborn.desktop`, `CppProject/Asset/Icons/appicon.rc`, `GmProject/options/linux/options_linux.yy`, `CppProject/Generated/Mappings.cpp`, `.github/workflows/release.yml`, and `CMakeLists.txt` `APP_DISPLAY_NAME` / `APP_STORAGE_NAME`).
    - `GmProject/scripts/macros/macros.gml` (and matching generated C++ macros) intentionally keeps `"2.0.2 Continuation Build 1.0.15 (Alpha 1)"` internally alongside `minecraft_version` `"26.3"`. Do not change internal version or `project_format` macros unless explicitly requested.
 
 ---

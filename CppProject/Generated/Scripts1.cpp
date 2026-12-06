@@ -177,7 +177,8 @@ namespace CppProject
 	
 	obj_keyframe::~obj_keyframe()
 	{
-		keyframe_event_destroy(Scope<obj_keyframe>(this));
+		try { keyframe_event_destroy(Scope<obj_keyframe>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_keyframe: " + ex); }
 	}
 	
 	obj_language::obj_language()
@@ -217,7 +218,8 @@ namespace CppProject
 	
 	obj_marker::~obj_marker()
 	{
-		marker_event_destroy(Scope<obj_marker>(this));
+		try { marker_event_destroy(Scope<obj_marker>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_marker: " + ex); }
 	}
 	
 	obj_menu::obj_menu()
@@ -259,7 +261,8 @@ namespace CppProject
 	
 	obj_model_file::~obj_model_file()
 	{
-		model_file_event_destroy(Scope<obj_model_file>(this));
+		try { model_file_event_destroy(Scope<obj_model_file>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_model_file: " + ex); }
 	}
 	
 	obj_model_part::obj_model_part()
@@ -270,7 +273,8 @@ namespace CppProject
 	
 	obj_model_part::~obj_model_part()
 	{
-		model_part_event_destroy(Scope<obj_model_part>(this));
+		try { model_part_event_destroy(Scope<obj_model_part>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_model_part: " + ex); }
 	}
 	
 	obj_model_shape::obj_model_shape()
@@ -281,7 +285,8 @@ namespace CppProject
 	
 	obj_model_shape::~obj_model_shape()
 	{
-		model_shape_event_destroy(Scope<obj_model_shape>(this));
+		try { model_shape_event_destroy(Scope<obj_model_shape>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_model_shape: " + ex); }
 	}
 	
 	obj_panel::obj_panel()
@@ -299,7 +304,8 @@ namespace CppProject
 	
 	obj_particle::~obj_particle()
 	{
-		particle_event_destroy(Scope<obj_particle>(this));
+		try { particle_event_destroy(Scope<obj_particle>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_particle: " + ex); }
 	}
 	
 	obj_particle_template::obj_particle_template()
@@ -317,7 +323,8 @@ namespace CppProject
 	
 	obj_particle_type::~obj_particle_type()
 	{
-		ptype_event_destroy(Scope<obj_particle_type>(this));
+		try { ptype_event_destroy(Scope<obj_particle_type>(this)); }
+		catch (const QString& ex) { WARNING("Exception in ~obj_particle_type: " + ex); }
 	}
 	
 	obj_popup::obj_popup()

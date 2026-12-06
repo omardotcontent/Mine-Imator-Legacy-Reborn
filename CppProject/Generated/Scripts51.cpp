@@ -383,6 +383,8 @@ namespace CppProject
 		IntType argument_count = argument.Size();
 		global::render_target = argument[IntType(0)];
 		global::render_camera = argument[IntType(1)];
+		if (global::render_camera != null_ && !instance_exists(global::render_camera))
+			global::render_camera = null_;
 		global::render_width = sVar(project_video_width);
 		global::render_height = sVar(project_video_height);
 		if (surface_exists(global::render_pass_surf))
@@ -1079,6 +1081,8 @@ namespace CppProject
 		for (i = IntType(0); i < renderlistsize; i++)
 		{
 			tl = DsList(global::render_list).Value(i);
+			if (!instance_exists(tl))
+				continue;
 			if (idVar(tl, depth) >= IntType(0))
 				break;
 			withOne (Object, tl, self->id)
@@ -1093,8 +1097,13 @@ namespace CppProject
 			render_world_tl_reset();
 		}
 		for (; i < renderlistsize; i++)
-			withOne (Object, DsList(global::render_list).Value(i), self->id)
+		{
+			tl = DsList(global::render_list).Value(i);
+			if (!instance_exists(tl))
+				continue;
+			withOne (Object, tl, self->id)
 				render_world_tl(self);
+		}
 		
 		extern void render_world_onion_skin(ScopeAny self);
 		if (global::render_mode == e_render_mode_COLOR_FOG || global::render_mode == e_render_mode_COLOR_FOG_LIGHTS)

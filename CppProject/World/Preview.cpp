@@ -7,6 +7,7 @@
 #include "Asset/Surface.hpp"
 #include "Asset/VertexBuffer.hpp"
 #include "Generated/Scripts.hpp"
+#include "Library/WaylandSupport.hpp"
 #include "Render/GraphicsApiHandler.hpp"
 #include "Render/PrimitiveRenderer.hpp"
 #include "Render/Texture.hpp"
@@ -14,6 +15,8 @@
 
 namespace CppProject
 {
+	extern BoolType wayland_engage_virtual_wrap();
+
 	QVector<BiomeTint> Preview::biomeTints;
 	QHash<StringType, uint16_t> Preview::mcBlockIdStyleIndexMap, Preview::filteredMcBlockIdStyleIndexMap;
 	QHash<StringType, uint16_t> Preview::mcBiomeIdIndexMap;
@@ -161,9 +164,9 @@ namespace CppProject
 		GFX->shader->SubmitVec2(GFX->shader->GetUniformIndex("uSize"), rect.width(), rect.height());
 		IntType dim = 0;
 		if (dimension == "the_nether")
-			dim = 1; // the backgrounds only work properly when these two dim values are flipped and idk why
-		else if (dimension == "the_end")
 			dim = -1;
+		else if (dimension == "the_end")
+			dim = 1;
 		GFX->shader->SubmitInt(GFX->shader->GetUniformIndex("uDim"), dim);
 		PR->Begin(pr_trianglestrip);
 		draw_vertex_texture(0, 0, 0, 0);
@@ -190,13 +193,18 @@ namespace CppProject
 				if (region->meshStatus == Region::UPDATE_BUFFERS)
 					loaded++;
 			}
-			progress /= openLoadRegions.size();
+			if (!openLoadRegions.isEmpty())
+				progress /= openLoadRegions.size();
+			else
+				progress = 1.0;
 
 			if (loaded == openLoadRegions.size()) // Done
 			{
 				openLoadRegions.clear();
 				progress = 1.0;
 				mode = DEFAULT;
+				if (Surface* surface = FindSurface(global::_app->world_import_surface))
+					surface->ClearDepthCache();
 			}
 
 			// Loading bar
@@ -281,7 +289,10 @@ namespace CppProject
 
 		for (Region* region : World::regions)
 			if (region->meshStatus == Region::UPDATE_BUFFERS)
+			{
 				region->UpdateBuffers();
+				updateSurfaces = true;
+			}
 
 		for (uint8_t m = 0; m < Region::MeshTypeAmount; m++)
 		{
@@ -405,7 +416,7 @@ namespace CppProject
 							mode = Mode::CLICK;
 						else
 						{
-							float depth;
+							float depth = 1.0f;
 							resizeStartSelection = selection;
 							resizeStartPos = GetWorldPosition(resizeSurface, mousePoint, depth);
 							mode = Mode::RESIZE;
@@ -431,8 +442,22 @@ namespace CppProject
 
 			if (mode >= Mode::RESIZE && !mouse_check_button(mouseButton)) // Exit resize/camera movement
 			{
-				if (mode == Mode::FLY) // Restore cursor
-					display_mouse_set(mouseLastX, mouseLastY);
+				if (mode == Mode::FLY || mode == Mode::ROTATE) // Restore cursor & unlock pointer
+				{
+					if (WaylandSupport::IsWaylandSession() && AppWin && AppWin->waylandPointerLocked)
+					{
+						IntType restoreX = (mode == Mode::ROTATE) ? mouseClickX : mouseLastX;
+						IntType restoreY = (mode == Mode::ROTATE) ? mouseClickY : mouseLastY;
+						WaylandSupport::UnlockPointer(AppWin, restoreX * App->scale, restoreY * App->scale);
+						AppWin->waylandPointerLocked = false;
+						AppWin->waylandVirtualWrap = false;
+						AppWin->waylandFrameDeltaX = 0.0;
+						AppWin->waylandFrameDeltaY = 0.0;
+						AppWin->mouseLocked = false;
+					}
+					else if (mode == Mode::FLY)
+						display_mouse_set(mouseLastX, mouseLastY);
+				}
 				global::_app->window_busy = "worldimportrelease";
 				mode = Mode::DEFAULT;
 				updateSurfaces = true;
@@ -448,7 +473,12 @@ namespace CppProject
 
 						if (std::abs(gmlGlobal::mouse_x - mouseClickX) > 2 ||
 							std::abs(gmlGlobal::mouse_y - mouseClickY) > 2)
+						{
+							mouseLastX = gmlGlobal::mouse_x;
+							mouseLastY = gmlGlobal::mouse_y;
+							wayland_engage_virtual_wrap();
 							mode = Mode::ROTATE;
+						}
 						
 						else if (!mouse_check_button(mb_left))
 						{
@@ -461,14 +491,21 @@ namespace CppProject
 					// Create selection
 					case Mode::SELECT:
 					{
-						selection.end = mouseBlock + WorldVec(1, 1, 1);
+						WorldVec clampedEnd = {
+							mouseBlock.x + 1,
+							std::clamp(mouseBlock.y + 1, (IntType)(CHUNK_HEIGHT_MIN + 1), (IntType)CHUNK_HEIGHT_MAX),
+							mouseBlock.z + 1
+						};
+						selection.end = clampedEnd;
 						global::_app->shortcut_bar_state = "worldimportselection";
 
 						if (mouse_check_button(mb_left)) // Confirm
 						{
 							selection.Adjust();
+							selection.start.y = std::clamp(selection.start.y, (IntType)CHUNK_HEIGHT_MIN, (IntType)(CHUNK_HEIGHT_MAX - 1));
+							selection.end.y = std::clamp(selection.end.y, selection.start.y + 1, (IntType)CHUNK_HEIGHT_MAX);
 							VecType size = selection.GetSize();
-							selection.active = (size.x > 1 || size.y > 1 || size.z > 1);
+							selection.active = (size.x >= 1 && size.y >= 1 && size.z >= 1);
 							mode = Mode::DEFAULT;
 							global::_app->window_busy = "worldimportrelease";
 							updateBoxResizeSurface = true;
@@ -486,43 +523,70 @@ namespace CppProject
 						break;
 					}
 
-					// Resize selection face
+					// Resize selection face using exact analytic ray-to-axis closest point (works at any angle/API without depth precision drift or NaN)
 					case Mode::RESIZE:
 					{
-						if (updateBoxResizeSurface)
-							break;
-
-						if (resizeDirValid)
+						if (rect.width() > 0 && rect.height() > 0 && resizeDir.GetLength() > 0.5)
 						{
-							float depth;
-							VecType mousePlanePos = GetWorldPosition(resizeSurface, mousePoint, depth);
-							VecType mouseMoveVec = mousePlanePos - resizeStartPos;
-							IntType delta = VecType::DotProduct(mouseMoveVec.GetNormalized(), resizeDir) * mouseMoveVec.GetLength();
-							
-							if (resizeDir.x > 0) // Right
-								selection.end.x = std::max(selection.start.x + 1, resizeStartSelection.end.x + delta);
-							if (resizeDir.x < 0) // Left
-								selection.start.x = std::min(selection.end.x - 1, resizeStartSelection.start.x - delta);
-							if (resizeDir.y > 0) // Front
-								selection.end.y = std::max(selection.start.y + 1, resizeStartSelection.end.y + delta);
-							if (resizeDir.y < 0) // Back
-								selection.start.y = std::min(selection.end.y - 1, resizeStartSelection.start.y - delta);
-							if (resizeDir.z > 0) // Top
-								selection.end.z = std::max(selection.start.z + 1, resizeStartSelection.end.z + delta);
-							if (resizeDir.z < 0) // Bottom
-								selection.start.z = std::min(selection.end.z - 1, resizeStartSelection.start.z - delta);
+							float tx = (float)mousePoint.x() / (float)rect.width();
+							float ty = 1.0f - (float)mousePoint.y() / (float)rect.height();
+							// Match matrix_set(matrix_projection, matrixP) which negates column 2 (Y-flip)
+							Matrix projM = matrixP;
+							projM.m[1] *= -1;
+							projM.m[5] *= -1;
+							projM.m[9] *= -1;
+							projM.m[13] *= -1;
+							Matrix invP = projM.GetInversed();
+							Matrix invV = matrixV.GetInversed();
+							VecType nearClip = { tx * 2.0 - 1.0, ty * 2.0 - 1.0, 0.0, 1.0 };
+							VecType farClip  = { tx * 2.0 - 1.0, ty * 2.0 - 1.0, 1.0, 1.0 };
+							VecType nearView = vec4_homogenize(invP * nearClip);
+							VecType farView  = vec4_homogenize(invP * farClip);
+							VecType nearWorld = invV * VecType(nearView.x, nearView.y, nearView.z, 1.0);
+							VecType farWorld  = invV * VecType(farView.x, farView.y, farView.z, 1.0);
+							VecType rayDir = (farWorld - nearWorld).GetNormalized();
+
+							VecType axisDir = resizeDir.GetNormalized();
+							VecType w0 = resizeStartPos - camPos;
+							RealType b = VecType::DotProduct(axisDir, rayDir);
+							RealType d = VecType::DotProduct(axisDir, w0);
+							RealType e = VecType::DotProduct(rayDir, w0);
+							RealType denom = 1.0 - b * b;
+
+							if (denom > 1e-4)
+							{
+								RealType t = (b * e - d) / denom;
+								if (std::isfinite(t))
+								{
+									IntType delta = (IntType)std::llround(t);
+									if (resizeDir.x > 0) // Right (+X)
+										selection.end.x = std::max(selection.start.x + 1, resizeStartSelection.end.x + delta);
+									if (resizeDir.x < 0) // Left (-X)
+										selection.start.x = std::min(selection.end.x - 1, resizeStartSelection.start.x - delta);
+									if (resizeDir.y > 0) // Top (+Y)
+										selection.end.y = std::clamp(resizeStartSelection.end.y + delta, selection.start.y + 1, (IntType)CHUNK_HEIGHT_MAX);
+									if (resizeDir.y < 0) // Bottom (-Y)
+										selection.start.y = std::clamp(resizeStartSelection.start.y - delta, (IntType)CHUNK_HEIGHT_MIN, selection.end.y - 1);
+									if (resizeDir.z > 0) // Front (+Z)
+										selection.end.z = std::max(selection.start.z + 1, resizeStartSelection.end.z + delta);
+									if (resizeDir.z < 0) // Back (-Z)
+										selection.start.z = std::min(selection.end.z - 1, resizeStartSelection.start.z - delta);
+								}
+							}
 						}
 
 						global::_app->mouse_cursor = cr_handpoint;
 						break;
 					}
 
-					// Rotate around the target
+					// Rotate around the target (smooth, sensitivity-scaled, and Wayland virtual-wrap safe)
 					case Mode::ROTATE:
 					{
-						camAngleXY += (mouseLastX - gmlGlobal::mouse_x) * 0.25;
-						camAngleZ -= (mouseLastY - gmlGlobal::mouse_y) * 0.25;
-						camAngleZ = std::clamp(camAngleZ, -89.9, 89.9);
+						// wayland_engage_virtual_wrap() already folds relative motion directly into gmlGlobal::mouse_x/y
+						RealType dx = (RealType)(mouseLastX - gmlGlobal::mouse_x);
+						RealType dy = (RealType)(mouseLastY - gmlGlobal::mouse_y);
+						camAngleXY = mod_fix(camAngleXY + dx * flyLookSensitivity * 0.25, 360.0);
+						camAngleZ = std::clamp(camAngleZ - dy * flyLookSensitivity * 0.25, -89.9, 89.9);
 						UpdateCameraPosition();
 
 						global::_app->mouse_cursor = cr_size_all;
@@ -556,12 +620,17 @@ namespace CppProject
 					// Lock mouse in center and get delta position, and apply movement vector to camera position+target
 					case Mode::FLY:
 					{
-						// Get mouse delta from window center
+						// Get mouse lock center in logical coordinates (HiDPI + Wayland safe)
 						IntType lockX, lockY;
 						if (AppWin->mouseEnableLock)
 						{
-							lockX = window_get_x() + rect.center().x();
-							lockY = window_get_y() + rect.center().y();
+						#if OS_WINDOWS
+							lockX = (IntType)std::llround(AppWin->x() / App->scale) + rect.center().x();
+							lockY = (IntType)std::llround(AppWin->y() / App->scale) + rect.center().y();
+						#else
+							lockX = rect.center().x();
+							lockY = rect.center().y();
+						#endif
 						}
 						else
 						{
@@ -571,9 +640,10 @@ namespace CppProject
 
 						if (mouseLocked)
 						{
-							camAngleXY += (lockX - display_mouse_get_x()) * flyLookSensitivity * 0.25;
-							camAngleZ -= (lockY - display_mouse_get_y()) * flyLookSensitivity * 0.25;
-							camAngleZ = std::clamp(camAngleZ, -89.9, 89.9);
+							RealType dx = (RealType)(lockX - display_mouse_get_x());
+							RealType dy = (RealType)(lockY - display_mouse_get_y());
+							camAngleXY = mod_fix(camAngleXY + dx * flyLookSensitivity * 0.25, 360.0);
+							camAngleZ = std::clamp(camAngleZ - dy * flyLookSensitivity * 0.25, -89.9, 89.9);
 							UpdateCameraTarget();
 						}
 
@@ -867,15 +937,24 @@ namespace CppProject
 
 	VecType Preview::GetWorldPosition(Surface* surface, QPoint point, float& outDepth)
 	{
+		if (!surface || surface->size.width() <= 0 || surface->size.height() <= 0)
+			return camTarget;
+
 		float depth = surface->GetDepth(point);
 		if (depth < 1.0)
 			outDepth = depth;
 
 		float tx = (float)point.x() / surface->size.width();
-		float ty = 1.0 - (float)point.y() / surface->size.height();
+		float ty = 1.0f - (float)point.y() / surface->size.height();
 		VecType clipSpace = { tx * 2.0 - 1.0, ty * 2.0 - 1.0, outDepth * 2.0 - 1.0, 1.0 };
-		VecType viewSpace = vec4_homogenize(GFX->matrixP.GetInversed() * clipSpace);
-		return GFX->matrixV.GetInversed() * VecType(viewSpace.x, viewSpace.y, viewSpace.z, 1.0);
+		// Match matrix_set(matrix_projection, matrixP) which negates column 2 (Y-flip)
+		Matrix projM = matrixP;
+		projM.m[1] *= -1;
+		projM.m[5] *= -1;
+		projM.m[9] *= -1;
+		projM.m[13] *= -1;
+		VecType viewSpace = vec4_homogenize(projM.GetInversed() * clipSpace);
+		return matrixV.GetInversed() * VecType(viewSpace.x, viewSpace.y, viewSpace.z, 1.0);
 	}
 
 	void Preview::GoToPlayer()
@@ -913,7 +992,10 @@ namespace CppProject
 
 		selection.start = mid - size / 2.0;
 		selection.end = mid + size / 2.0;
+		selection.start.y = std::clamp(selection.start.y, (IntType)CHUNK_HEIGHT_MIN, (IntType)(CHUNK_HEIGHT_MAX - 1));
+		selection.end.y = std::clamp(selection.end.y, selection.start.y + 1, (IntType)CHUNK_HEIGHT_MAX);
 		selection.active = true;
+		UpdateBoxResizeSurface();
 	}
 
 	void Preview::LoadRegions(IntType x, IntType z)

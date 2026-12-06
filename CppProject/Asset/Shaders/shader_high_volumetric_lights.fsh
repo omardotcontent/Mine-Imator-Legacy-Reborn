@@ -6,6 +6,7 @@ varying vec2 vTexCoord;
 uniform sampler2D uDepthBuffer;
 uniform sampler2D uSunDepthBuffer;
 uniform sampler2D uSpotDepthBuffer;
+uniform sampler2D uGoboTexture;
 
 uniform vec2 uScreenSize;
 uniform float uNear;
@@ -35,6 +36,10 @@ uniform mat4 uSpotLightMatrix;
 uniform float uSpotLightNear;
 uniform float uSpotLightFar;
 uniform float uSpotShadowTexel;
+uniform int uGoboMode;
+uniform float uGoboScale;
+uniform float uGoboAngle;
+uniform float uGoboTime;
 uniform vec4 uVolumeWind;
 
 uniform vec4 uLightData[64];
@@ -136,6 +141,86 @@ float evalSpotVisibility(vec3 worldP, float rotAng)
 	return vis;
 }
 
+float hash21VolGobo(vec2 p)
+{
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float noise2DVolGobo(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash21VolGobo(i);
+	float b = hash21VolGobo(i + vec2(1.0, 0.0));
+	float c = hash21VolGobo(i + vec2(0.0, 1.0));
+	float d = hash21VolGobo(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+vec3 evalVolSpotGobo(vec3 worldP)
+{
+	if (uGoboMode <= 0)
+		return vec3(1.0);
+	vec4 spSc = uSpotLightMatrix * vec4(worldP, 1.0);
+	if (spSc.w <= 0.001)
+		return vec3(1.0);
+	vec2 uv = (vec2(spSc.x, -spSc.y) / max(0.0001, spSc.w) + 1.0) * 0.5;
+	if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0)
+		return vec3(0.0);
+	vec2 c = (uv - 0.5) * max(0.1, uGoboScale);
+	float ca = cos(uGoboAngle);
+	float sa = sin(uGoboAngle);
+	vec2 ruv = vec2(c.x * ca - c.y * sa, c.x * sa + c.y * ca) + 0.5;
+	if (uGoboMode == 1)
+	{
+		float slats = smoothstep(0.28, 0.38, fract(ruv.y * 9.0)) * (1.0 - smoothstep(0.88, 0.96, fract(ruv.y * 9.0)));
+		float vbar = smoothstep(0.025, 0.045, abs(ruv.x - 0.5));
+		float frame = smoothstep(0.02, 0.05, ruv.x) * smoothstep(0.02, 0.05, 1.0 - ruv.x) * smoothstep(0.02, 0.05, ruv.y) * smoothstep(0.02, 0.05, 1.0 - ruv.y);
+		return vec3(slats * vbar * frame);
+	}
+	else if (uGoboMode == 2)
+	{
+		vec2 w1 = vec2(sin(uGoboTime * 0.8), cos(uGoboTime * 0.6)) * 0.18;
+		vec2 w2 = vec2(cos(uGoboTime * 1.1), sin(uGoboTime * 0.9)) * 0.12;
+		float n = noise2DVolGobo(ruv * 5.0 + w1) * 0.6 + noise2DVolGobo(ruv * 11.0 - w2) * 0.4;
+		return vec3(smoothstep(0.38, 0.62, n));
+	}
+	else if (uGoboMode == 3)
+	{
+		vec2 p1 = ruv * 6.0 + vec2(uGoboTime * 0.4, uGoboTime * 0.3);
+		vec2 p2 = ruv * 6.5 - vec2(uGoboTime * 0.35, -uGoboTime * 0.45);
+		float c1 = abs(noise2DVolGobo(p1) - 0.5);
+		float c2 = abs(noise2DVolGobo(p2) - 0.5);
+		float caust = pow(clamp(1.0 - min(c1, c2) * 3.2, 0.0, 1.0), 2.2);
+		return vec3(0.25 + caust * 1.35);
+	}
+	else if (uGoboMode == 4)
+	{
+		vec2 cell = fract(ruv * 4.0);
+		vec2 cid = floor(ruv * 4.0);
+		float lead = smoothstep(0.04, 0.09, cell.x) * smoothstep(0.04, 0.09, 1.0 - cell.x) * smoothstep(0.04, 0.09, cell.y) * smoothstep(0.04, 0.09, 1.0 - cell.y);
+		float h = hash21VolGobo(cid);
+		vec3 paneCol = 0.55 + 0.45 * cos(6.2831853 * (h + vec3(0.0, 0.33, 0.67)));
+		return paneCol * lead;
+	}
+	else if (uGoboMode == 5)
+	{
+		float d = length(ruv - 0.5) * 2.0;
+		float hotspot = exp(-d * d * 3.5);
+		float ring = smoothstep(0.75, 0.88, d) * (1.0 - smoothstep(0.90, 1.0, d)) * 0.45;
+		return vec3(clamp(hotspot + ring, 0.0, 1.0));
+	}
+	else if (uGoboMode == 6)
+	{
+		vec4 tex = texture2D(/* lod0 */uGoboTexture, clamp(ruv, 0.0, 1.0));
+		return tex.rgb * tex.a;
+	}
+	return vec3(1.0);
+}
+
 // Evaluate lighting scattered from all Point, Spot, and Emit lights at a sample inside a Volume
 vec3 evalInVolumeLights(vec3 sampleView, vec3 worldP, vec3 rayDir, int lcount, float rotAng)
 {
@@ -164,6 +249,7 @@ vec3 evalInVolumeLights(vec3 sampleView, vec3 worldP, vec3 rayDir, int lcount, f
 
 			vec3 lightToSample = toSample / max(0.0001, dist);
 
+			vec3 goboTint = vec3(1.0);
 			if (kd2.w >= -0.5)
 			{
 				float cosOuter = kd2.w;
@@ -171,15 +257,20 @@ vec3 evalInVolumeLights(vec3 sampleView, vec3 worldP, vec3 rayDir, int lcount, f
 				float cosAng = dot(lightToSample, kd2.xyz);
 				float coneW = smoothstep(cosOuter, cosInner, cosAng);
 				atten *= coneW;
-				if (k == uSpotShadowIndex && uSpotShadowEnable > 0 && atten > 0.0005)
-					atten *= evalSpotVisibility(worldP, rotAng);
+				if (k == uSpotShadowIndex && atten > 0.0005)
+				{
+					if (uSpotShadowEnable > 0)
+						atten *= evalSpotVisibility(worldP, rotAng);
+					if (uGoboMode > 0)
+						goboTint = evalVolSpotGobo(worldP);
+				}
 			}
 
 			if (atten > 0.0005)
 			{
 				float cosTheta = clamp(dot(rayDir, -lightToSample), -1.0, 1.0);
 				float phase = 0.38 + 0.62 * min(volHgPhase(cosTheta, 0.52), 4.5);
-				scatter += kd1.rgb * kd1.w * atten * phase * 2.15;
+				scatter += kd1.rgb * goboTint * kd1.w * atten * phase * 2.15;
 			}
 		}
 	}

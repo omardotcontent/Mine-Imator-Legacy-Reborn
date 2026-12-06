@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -127,6 +128,7 @@ namespace CppProject
 					res_load(ScopeAny(self));
 
 			if (!(sReal(history_redo) > 0) && !ObjType(obj_resource, res)->replaced &&
+				!AsyncLoader::Instance().IsResourcePending(res) &&
 				ObjType(obj_resource, res)->model_block_map == null_ &&
 				ObjType(obj_resource, res)->model_file == null_ &&
 				ObjType(obj_resource, res)->model_shape_vbuffer_map == null_)
@@ -898,6 +900,7 @@ namespace CppProject
 	{
 		sReal(setting_camera_work_fov) = sReal(setting_camera_work_fov) * add + val;
 		sReal(setting_camera_work_fov) = clamp(sReal(setting_camera_work_fov), IntType(20), IntType(120));
+		global::render_samples = -IntType(1);
 	}
 	
 	void action_setting_fade_gizmos(ScopeAny self, VarType yes)
@@ -975,12 +978,29 @@ namespace CppProject
 	
 	void action_setting_interface_scale(ScopeAny self, VarType argument0)
 	{
-		sVar(setting_interface_scale) = argument0;
+		RealType factor = (RealType)argument0;
+		if (!std::isfinite(factor) || factor <= 0.0)
+			factor = 1.0;
+		factor = clamp(factor, 0.5, 3.0);
+		sVar(setting_interface_scale) = factor;
+		interface_scale_set(factor);
+		settings_save(self);
 	}
 	
 	void action_setting_interface_scale_auto(ScopeAny self, VarType enabled)
 	{
 		sVar(setting_interface_scale_auto) = enabled;
+		if (sVar(setting_interface_scale_auto) > 0)
+			sVar(setting_interface_scale) = interface_scale_default_get();
+		else
+		{
+			RealType factor = (RealType)sVar(setting_interface_scale);
+			if (!std::isfinite(factor) || factor <= 0.0)
+				factor = 1.0;
+			sVar(setting_interface_scale) = clamp(factor, 0.5, 3.0);
+		}
+		interface_scale_set((RealType)sVar(setting_interface_scale));
+		settings_save(self);
 	}
 	
 	RealType action_setting_language_load(ScopeAny self, StringType fn)

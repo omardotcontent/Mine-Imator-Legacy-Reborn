@@ -142,6 +142,7 @@ namespace CppProject
 	extern void action_tl_ext_custom_bend_direction(ScopeAny self, VarType mode);
 	extern void action_tl_ext_custom_bend_reset(ScopeAny self);
 	extern void action_setting_audio_scrub(ScopeAny self, VarType enable);
+	extern void menu_view_work_fov_settings(ScopeAny self);
 	extern void action_setting_graphics_backend(ScopeAny self, VarType val);
 	extern void action_tl_ext_pbr_override_enable(ScopeAny self, VarType enable);
 	extern void action_tl_ext_pbr_disp_mode(ScopeAny self, VarType val);
@@ -238,7 +239,7 @@ namespace CppProject
 		AddSprite("spr_icons", ID_spr_icons, 392, 12, 12);
 		AddSprite("spr_jonathan_splash", ID_spr_jonathan_splash, 1, 250, 200);
 		AddSprite("spr_load_assets", ID_spr_load_assets, 1, 114, 121);
-		AddSprite("spr_logo", ID_spr_logo, 1, 250, 32);
+		AddSprite("spr_logo", ID_spr_logo, 1, 178, 44);
 		AddSprite("spr_map_cone", ID_spr_map_cone, 1, 0, 0);
 		AddSprite("spr_map_cube", ID_spr_map_cube, 1, 0, 0);
 		AddSprite("spr_map_cylinder", ID_spr_map_cylinder, 1, 0, 0);
@@ -684,7 +685,6 @@ namespace CppProject
 		AddScript("action_project_render_transparent_block_texture_filtering", ID_action_project_render_transparent_block_texture_filtering, { action_project_render_transparent_block_texture_filtering(ScopeAny(s, o), a[0]); return VarType(); });
 		AddScript("action_project_render_vibrance", ID_action_project_render_vibrance, { action_project_render_vibrance(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("action_project_render_volumetric_intensity", ID_action_project_render_volumetric_intensity, { action_project_render_volumetric_intensity(ScopeAny(s, o), a[0], a[1]); return VarType(); });
-		AddScript("action_project_render_volumetric_lights", ID_action_project_render_volumetric_lights, { action_project_render_volumetric_lights(ScopeAny(s, o), a[0]); return VarType(); });
 		AddScript("action_project_render_volumetric_point_radius", ID_action_project_render_volumetric_point_radius, { action_project_render_volumetric_point_radius(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("action_project_render_volumetric_spot_density", ID_action_project_render_volumetric_spot_density, { action_project_render_volumetric_spot_density(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("action_project_render_volumetric_steps", ID_action_project_render_volumetric_steps, { action_project_render_volumetric_steps(ScopeAny(s, o), a[0], a[1]); return VarType(); });
@@ -2907,6 +2907,7 @@ namespace CppProject
 		AddScript("action_project_render_caustics_enable", ID_action_project_render_caustics_enable, { action_project_render_caustics_enable(ScopeAny(s, o), a[0]); return VarType(); });
 		AddScript("action_project_render_caustics_strength", ID_action_project_render_caustics_strength, { action_project_render_caustics_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("action_project_render_caustics_scale", ID_action_project_render_caustics_scale, { action_project_render_caustics_scale(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("menu_view_work_fov_settings", IntType(3109), { menu_view_work_fov_settings(ScopeAny(s, o)); return VarType(); });
 	}
 	
 	void obj_colorpicker::InitMembers()
@@ -3507,7 +3508,6 @@ namespace CppProject
 		DefineObjectMember(ID_app, M_project_render_outline_dist_fade_enable, project_render_outline_dist_fade_enable, VARIANT_t);
 		DefineObjectMember(ID_app, M_project_render_outline_dist_fade, project_render_outline_dist_fade, VARIANT_t);
 		DefineObjectMember(ID_app, M_project_render_outline_color, project_render_outline_color, VARIANT_t);
-		DefineObjectMember(ID_app, M_project_render_volumetric_lights, project_render_volumetric_lights, VARIANT_t);
 		DefineObjectMember(ID_app, M_project_render_volumetric_intensity, project_render_volumetric_intensity, VARIANT_t);
 		DefineObjectMember(ID_app, M_project_render_volumetric_spot_density, project_render_volumetric_spot_density, VARIANT_t);
 		DefineObjectMember(ID_app, M_project_render_volumetric_point_radius, project_render_volumetric_point_radius, VARIANT_t);
@@ -5644,7 +5644,6 @@ namespace CppProject
 		DefineObjectMember(ID_obj_history_save, M_project_render_outline_dist_fade_enable, project_render_outline_dist_fade_enable, VARIANT_t);
 		DefineObjectMember(ID_obj_history_save, M_project_render_outline_dist_fade, project_render_outline_dist_fade, VARIANT_t);
 		DefineObjectMember(ID_obj_history_save, M_project_render_outline_color, project_render_outline_color, VARIANT_t);
-		DefineObjectMember(ID_obj_history_save, M_project_render_volumetric_lights, project_render_volumetric_lights, VARIANT_t);
 		DefineObjectMember(ID_obj_history_save, M_project_render_volumetric_intensity, project_render_volumetric_intensity, VARIANT_t);
 		DefineObjectMember(ID_obj_history_save, M_project_render_volumetric_spot_density, project_render_volumetric_spot_density, VARIANT_t);
 		DefineObjectMember(ID_obj_history_save, M_project_render_volumetric_point_radius, project_render_volumetric_point_radius, VARIANT_t);
@@ -9248,8 +9247,8 @@ namespace CppProject
 		Add(" is not defined in the translation, the key will be formatted");
 		Add("2.0.2");
 		Add("Legacy Reborn");
-		Add("v1.1.0");
-		Add("2026.11.23");
+		Add("v1.1.1");
+		Add("2026.12.02");
 		Add("26.3");
 		Add("Data/");
 		Add("Projects/");

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Asset/Buffer.hpp"
 #include "Asset/ExternalRig.hpp"
 #include "Asset/MeshFiles.hpp"
@@ -1307,6 +1308,53 @@ namespace CppProject
 			draw_switch(self, StringType(items[i].key), sVar(dx), sVar(dy), items[i].val, items[i].scriptId);
 			tab_next(self);
 		}
+		sVar(settings_menu_w) = (menuw + IntType(24));
+	}
+
+	void menu_view_work_fov_settings(ScopeAny self)
+	{
+		draw_set_font(sInt(font_label));
+		IntType menuw = IntType(240);
+		sVar(dw) = menuw;
+		IntType fovTbx = ObjType(obj_category, ObjType(obj_tab, sInt(settings))->controls)->tbx_camera_work_fov;
+		tab_control_meter(self);
+		draw_meter(self, StringType("settingscameraworkfov"), sVar(dx), sVar(dy), sVar(dw), sReal(setting_camera_work_fov), IntType(20), IntType(120), IntType(45), IntType(1), fovTbx, ID_action_setting_camera_work_fov, StringType("settingscameraworkfovtip"));
+		if (sVar(window_focus) == StringType("settingscameraworkfov") && sVar(window_busy) != StringType("settingscameraworkfov"))
+			sVar(window_focus) = /*""*/ STR(0);
+		tab_next(self);
+
+		draw_divide(sVar(content_x), sVar(dy), sVar(content_width));
+		sVar(dy) += IntType(8);
+		draw_label(self, { text_get({ StringType("viewworkfovpresets") }), sVar(dx), sVar(dy) + IntType(10), fa_left, fa_bottom, global::c_text_tertiary, global::a_text_tertiary, sInt(font_label) });
+		sVar(dy) += IntType(16);
+
+		static const IntType presets[6] = { IntType(30), IntType(45), IntType(60), IntType(70), IntType(90), IntType(110) };
+		tab_control(self, IntType(24));
+		RealType gap = 4.0;
+		RealType btnW = floor(((RealType)menuw - gap * 5.0) / 6.0);
+		for (int i = 0; i < 6; i++)
+		{
+			RealType bx = (RealType)sVar(dx) + (RealType)i * (btnW + gap);
+			BoolType active = (round(sReal(setting_camera_work_fov)) == presets[i]);
+			BoolType hover = (sVar(window_busy) == /*""*/ STR(0) && app_mouse_box(self, bx, sVar(dy), btnW, IntType(22)) && sBool(content_mouseon));
+			IntType col = active ? global::c_accent : global::c_level_middle;
+			RealType alpha = active ? 0.30 : (hover ? 0.90 : 0.60);
+			draw_box_rounded(bx, sVar(dy), btnW, IntType(22), col, alpha, true, true, true, true, IntType(3));
+			draw_outline(bx, sVar(dy), btnW, IntType(22), IntType(1), active ? global::c_accent : global::c_border, active ? 0.90 : global::a_border, true);
+			draw_label(self, { string(presets[i]) + /*"°"*/ STR(638), bx + btnW * 0.5, (RealType)sVar(dy) + 11.0, fa_center, fa_middle, active ? global::c_accent : global::c_text_main, 1.0, sInt(font_caption) });
+			if (hover)
+			{
+				sInt(mouse_cursor) = cr_handpoint;
+				if (sBool(mouse_left_released))
+				{
+					action_setting_camera_work_fov(self, presets[i], false);
+					settings_save(self);
+					sVar(window_focus) = /*""*/ STR(0);
+					app_mouse_clear(self);
+				}
+			}
+		}
+		tab_next(self);
 		sVar(settings_menu_w) = (menuw + IntType(24));
 	}
 
@@ -2784,11 +2832,7 @@ namespace CppProject
 		if (img.isNull())
 			return -1;
 		QImage rgba = (img.format() == QImage::Format_RGBA8888) ? img : img.convertToFormat(QImage::Format_RGBA8888);
-		QTemporaryFile tmp(QDir::temp().filePath("legacy-reborn-ext-XXXXXX.png"));
-		if (!tmp.open() || !rgba.save(&tmp, "PNG"))
-			return -1;
-		tmp.close();
-		return texture_create(StringType(tmp.fileName()));
+		return texture_create_from_image(rgba);
 	}
 
 	static bool IsImageTangentNormalMap(const QImage& img)
@@ -3173,7 +3217,9 @@ namespace CppProject
 			QString resolved = ResolveMeshCompanionPath(matDir, baseDir, rawRef);
 			if (resolved.isEmpty())
 				return {};
-			QImage img = LoadImageQuiet(resolved);
+			QImage img;
+			if (!AsyncLoader::Instance().TakePredecodedImage(resolved, img))
+				img = LoadImageQuiet(resolved);
 			if (img.isNull())
 				return {};
 			if (outResolved)
@@ -9470,7 +9516,34 @@ namespace CppProject
 		extern void DisplacementClearCache();
 		DisplacementClearCache();
 		tl_ext_free_mirror_surfaces();
+		// Free any leftover animated submesh frames before clearing metadata
+		for (auto it = g_ext_mesh_meta.constBegin(); it != g_ext_mesh_meta.constEnd(); ++it)
+		{
+			for (const ExternalSubmeshMeta& m : it.value())
+			{
+				if (m.key.QStr().endsWith("__blend"))
+					continue;
+				IntType baseDiff = m.animDiffuseFrames.isEmpty() ? null_ : m.animDiffuseFrames[0];
+				for (int i = 1; i < m.animDiffuseFrames.size(); i++)
+				{
+					IntType spr = m.animDiffuseFrames[i];
+					if (spr > 0 && spr != baseDiff && sprite_exists(spr))
+						texture_free(spr);
+				}
+				IntType baseMat = m.animMaterialFrames.isEmpty() ? null_ : m.animMaterialFrames[0];
+				for (int i = 1; i < m.animMaterialFrames.size(); i++)
+				{
+					IntType spr = m.animMaterialFrames[i];
+					if (spr > 0 && spr != baseMat && sprite_exists(spr))
+						texture_free(spr);
+				}
+			}
+		}
 		g_ext_mesh_meta.clear();
+		g_ext_mesh_mat_hints.clear();
+		g_ext_mesh_source_stem.clear();
+		g_ext_mesh_source_dir.clear();
+		g_res_ext_tex_dirs.clear();
 		ext_rig_clear_all();
 		for (auto it = g_extMatTexCache.constBegin(); it != g_extMatTexCache.constEnd(); ++it)
 		{
@@ -9490,6 +9563,11 @@ namespace CppProject
 		g_extHistoryMap.clear();
 		g_extSavedTlKfs.clear();
 		g_active_mirror_tl = null_;
+		g_hdr_shadow_exclude_tl = null_;
+		extern IntType g_active_spot_light_tl;
+		g_active_spot_light_tl = null_;
+		extern IntType g_popup_custom_bend_tl;
+		g_popup_custom_bend_tl = null_;
 		g_rendering_planar_mirror = false;
 		g_audioPrevTrackPos.clear();
 		g_audioPrevLisValid = false;
@@ -9795,6 +9873,23 @@ namespace CppProject
 			accum.mirror_enable = true;
 		accum.mirror_strength = std::clamp((double)blendR(accum.mirror_strength, layerExt.mirror_strength, baseDef.mirror_strength), 0.0, 1.0);
 		accum.mirror_blur = std::clamp((double)blendR(accum.mirror_blur, layerExt.mirror_blur, baseDef.mirror_blur), 0.0, 20.0);
+		if (isOverride && w >= 0.5)
+		{
+			accum.gobo_mode = layerExt.gobo_mode;
+			accum.gobo_tex_sprite = layerExt.gobo_tex_sprite;
+			accum.gobo_tex_name = layerExt.gobo_tex_name;
+			accum.gobo_tex_path = layerExt.gobo_tex_path;
+		}
+		else if (layerExt.gobo_mode > 0 && w >= 0.5)
+		{
+			accum.gobo_mode = layerExt.gobo_mode;
+			if (layerExt.gobo_tex_sprite != null_ || !layerExt.gobo_tex_path.IsEmpty())
+			{
+				accum.gobo_tex_sprite = layerExt.gobo_tex_sprite;
+				accum.gobo_tex_name = layerExt.gobo_tex_name;
+				accum.gobo_tex_path = layerExt.gobo_tex_path;
+			}
+		}
 		accum.gobo_scale = std::clamp((double)blendR(accum.gobo_scale, layerExt.gobo_scale, baseDef.gobo_scale), 0.1, 10.0);
 		accum.gobo_angle = blendR(accum.gobo_angle, layerExt.gobo_angle, baseDef.gobo_angle);
 		accum.volume_density = std::clamp((double)blendR(accum.volume_density, layerExt.volume_density, baseDef.volume_density), 0.0, 10.0);
@@ -10303,7 +10398,7 @@ namespace CppProject
 
 	static BoolType TlExtHasNonDefault(const TlExtData& ext)
 	{
-		if (ext.mirror_enable || ext.gobo_mode > 0 || ext.volume_mode > 0 || ext.hdr_light_enable ||
+		if (ext.mirror_enable || ext.gobo_mode > 0 || !ext.gobo_tex_path.IsEmpty() || ext.volume_mode > 0 || ext.hdr_light_enable ||
 		    ext.mod_shake_enable || ext.mod_wave_enable || ext.mod_spin_enable || ext.mod_bounce_enable ||
 		    ext.pbr_override_enable || ext.pbr_disp_mode >= 0 || ext.pbr_pom_depth >= 0.0 ||
 		    ext.pbr_disp_res > 0 || ext.pbr_pom_samples > 0 || ext.pbr_normal_strength >= 0.0 ||
@@ -14929,7 +15024,9 @@ namespace CppProject
 	{
 		if (global::tl_edit == null_)
 			return;
-		const TlExtData ext = g_tlExtMap.contains(global::tl_edit) ? g_tlExtMap[global::tl_edit] : TlExtData();
+		const TlExtData ext = g_tlExtMap.contains(global::tl_edit)
+			? g_tlExtMap[global::tl_edit]
+			: (g_tlExtDefault.contains(global::tl_edit) ? g_tlExtDefault[global::tl_edit] : TlExtData());
 		static const char* goboNames[7] = {
 			"None",
 			"Window blinds",
@@ -14959,10 +15056,11 @@ namespace CppProject
 						{
 							StringType disp = filename_name(fn);
 							EditSelectedFrameExt(self, [spr, disp, fn](TlExtData& ed) {
+								ed.gobo_mode = 6;
 								ed.gobo_tex_sprite = spr;
 								ed.gobo_tex_name = disp;
 								ed.gobo_tex_path = fn;
-							});
+							}, 2913, false);
 						}
 					}
 				}
@@ -17038,18 +17136,43 @@ namespace CppProject
 	// =========================================================================
 	IntType g_active_spot_light_tl = null_;
 
-	void tl_ext_setup_spot_gobo_uniforms(ScopeAny self)
+	BoolType tl_ext_spot_has_gobo(IntType tlId)
+	{
+		if (tlId == null_ || !instance_exists(tlId))
+			return false;
+		if (g_tlExtMap.contains(tlId))
+			return g_tlExtMap[tlId].gobo_mode > 0;
+		if (g_tlExtDefault.contains(tlId))
+			return g_tlExtDefault[tlId].gobo_mode > 0;
+		return false;
+	}
+
+	static void SubmitSpotGoboUniformsForTl(ScopeAny self, IntType spotTlId)
 	{
 		IntType gmode = 0;
 		RealType gscale = 1.0;
 		RealType gangle = 0.0;
 		IntType gtex = sprite_get_texture(ID_spr_shape, 0);
 
-		if (g_active_spot_light_tl != null_ && HasTlExt(g_active_spot_light_tl))
+		const TlExtData* extPtr = nullptr;
+		if (spotTlId != null_ && instance_exists(spotTlId))
 		{
-			const TlExtData& ext = GetTlExt(g_active_spot_light_tl);
-			gmode = ext.gobo_mode;
-			gscale = ext.gobo_scale;
+			auto it = g_tlExtMap.constFind(spotTlId);
+			if (it != g_tlExtMap.constEnd())
+				extPtr = &it.value();
+			else
+			{
+				auto defIt = g_tlExtDefault.constFind(spotTlId);
+				if (defIt != g_tlExtDefault.constEnd())
+					extPtr = &defIt.value();
+			}
+		}
+
+		if (extPtr != nullptr)
+		{
+			const TlExtData& ext = *extPtr;
+			gmode = std::clamp((int)ext.gobo_mode, 0, 6);
+			gscale = std::clamp((double)ext.gobo_scale, 0.1, 10.0);
 			gangle = ext.gobo_angle;
 			if (gmode == 6)
 			{
@@ -17059,19 +17182,20 @@ namespace CppProject
 				}
 				else
 				{
-					VarType texObj = idVar(g_active_spot_light_tl, value).Value(e_value_TEXTURE_OBJ);
-					if (texObj == null_ || !(idVar(texObj, texture) > 0))
+					VarType texObj = idVar(spotTlId, value).Value(e_value_TEXTURE_OBJ);
+					if (texObj == null_ || !instance_exists(texObj) || !sprite_exists((IntType)idVar(texObj, texture)))
 					{
+						texObj = null_;
 						withAll (obj_resource, noone)
 						{
-							if (self->type == e_res_type_TEXTURE && self->texture > 0)
+							if (self->type == e_res_type_TEXTURE && self->texture > 0 && sprite_exists((IntType)self->texture))
 							{
 								texObj = self->id;
 								break;
 							}
 						}
 					}
-					if (texObj != null_ && idVar(texObj, texture) > 0)
+					if (texObj != null_ && instance_exists(texObj) && sprite_exists((IntType)idVar(texObj, texture)))
 						gtex = sprite_get_texture((IntType)idVar(texObj, texture), 0);
 				}
 			}
@@ -17083,7 +17207,21 @@ namespace CppProject
 		render_set_uniform(StringType("uGoboTime"), global::_app->background_time * 0.05);
 		VarType samplerIdx = DsMap(sInt(sampler_map)).Value(StringType("uGoboTexture"));
 		if (!is_undefined(samplerIdx) && samplerIdx > -IntType(1))
+		{
 			texture_set_stage(samplerIdx, gtex);
+			gpu_set_texfilter_ext(samplerIdx, true);
+			gpu_set_texrepeat_ext(samplerIdx, false);
+		}
+	}
+
+	void tl_ext_setup_spot_gobo_uniforms(ScopeAny self)
+	{
+		SubmitSpotGoboUniformsForTl(self, g_active_spot_light_tl);
+	}
+
+	void tl_ext_setup_vol_spot_gobo_uniforms(ScopeAny self, IntType spotTlId)
+	{
+		SubmitSpotGoboUniformsForTl(self, spotTlId);
 	}
 
 	static BoolType IsActiveVolumeObject(obj_timeline* tlObj, const TlExtData& ext)

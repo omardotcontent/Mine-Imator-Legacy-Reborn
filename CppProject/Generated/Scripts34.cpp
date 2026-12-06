@@ -1504,14 +1504,15 @@ namespace CppProject
 			
 			case 1627: // settingsinterfacescale
 			{
+				menu_add_item({ 0.5, StringType("50%") });
 				menu_add_item({ 0.75, /*"75%"*/ STR(1628) });
 				menu_add_item({ IntType(1), /*"100%"*/ STR(1629) });
 				menu_add_item({ 1.25, /*"125%"*/ STR(1630) });
 				menu_add_item({ 1.5, /*"150%"*/ STR(1631) });
 				menu_add_item({ 1.75, /*"175%"*/ STR(1632) });
 				menu_add_item({ IntType(2), /*"200%"*/ STR(1633) });
-				if (interface_scale_default_get() >= IntType(3))
-					menu_add_item({ IntType(3), /*"300%"*/ STR(1634) });
+				menu_add_item({ 2.5, StringType("250%") });
+				menu_add_item({ IntType(3), /*"300%"*/ STR(1634) });
 				break;
 			}
 			

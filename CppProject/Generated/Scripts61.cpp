@@ -13,6 +13,8 @@ namespace CppProject
 {
 	RealType tab_properties_library(ScopeAny self)
 	{
+		if (global::temp_edit != null_ && !instance_exists(global::temp_edit))
+			global::temp_edit = null_;
 		tab_control(self, IntType(160));
 		preview_draw(self, ObjType(obj_category, idInt(sVar(tab), library))->preview, sVar(dx), sVar(dy), sVar(dw), IntType(160));
 		tab_next(self);
@@ -29,7 +31,7 @@ namespace CppProject
 		if (draw_button_icon(self, { /*"libraryremove"*/ STR(3565), sVar(dx) + (IntType(28) * IntType(3)), sVar(dy), IntType(24), IntType(24), false, icons_DELETE, null_, global::temp_edit == null_, /*"tooltiptemplateremove"*/ STR(3566) }))
 			action_lib_remove(self);
 		tab_next(self);
-		if (global::temp_edit == null_)
+		if (global::temp_edit == null_ || !instance_exists(global::temp_edit))
 			return IntType(0);
 		tab_control_textfield(self, false);
 		ObjType(obj_textbox, ObjType(obj_category, idInt(sVar(tab), library))->tbx_name)->text = idVar(global::temp_edit, name);

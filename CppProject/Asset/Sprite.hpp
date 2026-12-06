@@ -11,6 +11,7 @@ namespace CppProject
 	// that cause libpng to spam "known incorrect sRGB profile" warnings.
 	QImage LoadImageFromDataQuiet(const QByteArray& rawBytes);
 	QImage LoadImageQuiet(const QString& path);
+	IntType texture_create_from_image(const QImage& img);
 
 	// Sprite asset
 	struct Sprite : Asset
@@ -18,6 +19,7 @@ namespace CppProject
 		Sprite(Sprite* other);
 		Sprite(QString name, IntType subAssetId, int numFrames, QPoint origin);
 		Sprite(const StringType& filename, QPoint origin);
+		Sprite(const QImage& image, QPoint origin);
 		Sprite(Surface* surface, QPoint origin);
 		Sprite(Surface* surface, QRect rect, QPoint origin);
 		~Sprite();

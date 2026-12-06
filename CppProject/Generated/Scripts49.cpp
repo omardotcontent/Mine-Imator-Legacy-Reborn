@@ -29,6 +29,7 @@ namespace CppProject
 		draw_set_color(global::render_prev_color);
 		draw_set_alpha(global::render_prev_alpha);
 		camera_apply(global::cam_window);
+		global::render_camera = null_;
 		return global::render_target;
 	}
 	
@@ -1196,6 +1197,7 @@ namespace CppProject
 		global::render_surface_gbuf_depth = surface_require(global::render_surface_gbuf_depth, gw, gh);
 		global::render_surface_gbuf_normal = surface_require(global::render_surface_gbuf_normal, gw, gh);
 		global::render_surface_gbuf_mat = surface_require(global::render_surface_gbuf_mat, gw, gh);
+		Tier1RenderOpaqueGBuffer(self, gw, gh);
 		surface_set_target_ext(IntType(0), (IntType)(global::render_surface_gbuf_depth));
 		surface_set_target_ext(IntType(1), (IntType)(global::render_surface_gbuf_normal));
 		surface_set_target_ext(IntType(2), (IntType)(global::render_surface_gbuf_mat));

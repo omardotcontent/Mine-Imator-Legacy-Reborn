@@ -2523,7 +2523,6 @@ namespace CppProject
 		VarType project_render_outline_dist_fade_enable;
 		VarType project_render_outline_dist_fade;
 		VarType project_render_outline_color;
-		VarType project_render_volumetric_lights;
 		VarType project_render_volumetric_intensity;
 		VarType project_render_volumetric_spot_density;
 		VarType project_render_volumetric_point_radius;
@@ -4670,7 +4669,6 @@ namespace CppProject
 		VarType project_render_outline_dist_fade_enable;
 		VarType project_render_outline_dist_fade;
 		VarType project_render_outline_color;
-		VarType project_render_volumetric_lights;
 		VarType project_render_volumetric_intensity;
 		VarType project_render_volumetric_spot_density;
 		VarType project_render_volumetric_point_radius;
@@ -6886,7 +6884,6 @@ namespace CppProject
 	void action_project_render_transparent_block_texture_filtering(ScopeAny self, VarType filtering);
 	void action_project_render_vibrance(ScopeAny self, RealType val, VarType add);
 	void action_project_render_volumetric_intensity(ScopeAny self, RealType val, VarType add);
-	void action_project_render_volumetric_lights(ScopeAny self, VarType val);
 	void action_project_render_volumetric_point_radius(ScopeAny self, RealType val, VarType add);
 	void action_project_render_volumetric_spot_density(ScopeAny self, RealType val, VarType add);
 	void action_project_render_volumetric_steps(ScopeAny self, VarType val, VarType add);
@@ -9467,7 +9464,6 @@ namespace CppProject
 	#define ID_action_project_render_transparent_block_texture_filtering IntType(542)
 	#define ID_action_project_render_vibrance IntType(543)
 	#define ID_action_project_render_volumetric_intensity IntType(544)
-	#define ID_action_project_render_volumetric_lights IntType(545)
 	#define ID_action_project_render_volumetric_point_radius IntType(546)
 	#define ID_action_project_render_volumetric_spot_density IntType(547)
 	#define ID_action_project_render_volumetric_steps IntType(548)
@@ -13107,7 +13103,6 @@ namespace CppProject
 	#define M_project_render_transparent_block_texture_filtering IntType(1615)
 	#define M_project_render_vibrance IntType(1616)
 	#define M_project_render_volumetric_intensity IntType(1617)
-	#define M_project_render_volumetric_lights IntType(1618)
 	#define M_project_render_volumetric_point_radius IntType(1619)
 	#define M_project_render_volumetric_spot_density IntType(1620)
 	#define M_project_render_volumetric_steps IntType(1621)

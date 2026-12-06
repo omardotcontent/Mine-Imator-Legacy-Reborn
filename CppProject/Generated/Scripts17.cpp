@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 
 namespace CppProject
 {
@@ -50,6 +51,7 @@ namespace CppProject
 			app_update_interface(self);
 			app_update_lists(self);
 			app_update_minecraft_resources();
+			AsyncLoader::Instance().Step(self);
 			global::current_step += global::delta;
 		}
 		return 0.0;

@@ -82,10 +82,12 @@ namespace CppProject
 
 	#if API_D3D11
 		float depth = VK_ACTIVE
-			? (depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF
+			? (((depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF) + 1.0) / 2.0
 			: ((depthStencilData.value(point.y() * size.width() + point.x()) & 0xFFFFFF) / (RealType)0xFFFFFF + 1.0) / 2.0;
 	#else
-		float depth = (depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF;
+		float depth = VK_ACTIVE
+			? (((depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF) + 1.0) / 2.0
+			: (depthStencilData.value(point.y() * size.width() + point.x()) >> 8) / (RealType)0xFFFFFF;
 	#endif
 
 		cacheDepthStencilData = cache;

@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Render/Tier1Lighting.hpp"
 
 namespace CppProject
 {
@@ -286,7 +287,7 @@ namespace CppProject
 		}
 		if (!vbuffer_is_empty(vbuffer[e_block_depth_DEPTH2][e_block_vbuffer_WATER]))
 		{
-			if (global::render_mode != e_render_mode_HIGH_LIGHT_SUN_DEPTH && global::render_mode != e_render_mode_HIGH_LIGHT_SPOT_DEPTH && global::render_mode != e_render_mode_HIGH_LIGHT_POINT_DEPTH)
+			if (!g_tier1_skip_water_depth && global::render_mode != e_render_mode_HIGH_LIGHT_SUN_DEPTH && global::render_mode != e_render_mode_HIGH_LIGHT_SPOT_DEPTH && global::render_mode != e_render_mode_HIGH_LIGHT_POINT_DEPTH)
 			{
 				render_set_texture(texani);
 				render_set_uniform_vec2(StringType("uPbrTileGrid"), global::minecraft_block_animated_sheet_size.Value(IntType(0)), global::minecraft_block_animated_sheet_size.Value(IntType(1)));
@@ -382,6 +383,8 @@ namespace CppProject
 			render_set_uniform_color(/*"uReplaceColor"*/ STR(2864), c_white, IntType(1));
 		VarType blend = block_texture_get_blend(sVar(background_ground_name), sVar(background_ground_tex));
 		BoolType iswater = (sVar(background_ground_name) == /*"block/water_flow"*/ STR(1907) || sVar(background_ground_name) == /*"block/water_still"*/ STR(1905));
+		if (iswater && g_tier1_skip_water_depth)
+			return IntType(0);
 		render_set_uniform_int(/*"uIsGround"*/ STR(2865), IntType(1));
 		render_set_uniform_color(/*"uBlendColor"*/ STR(2075), blend, IntType(1));
 		render_set_uniform_color(/*"uGlowColor"*/ STR(2866), c_black, IntType(1));

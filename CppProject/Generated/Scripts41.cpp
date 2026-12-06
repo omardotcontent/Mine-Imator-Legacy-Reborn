@@ -245,7 +245,12 @@ namespace CppProject
 	
 	void particle_event_destroy(Scope<obj_particle> self)
 	{
-		ds_list_delete(idInt(self->creator, particle_list), ds_list_find_index(idInt(self->creator, particle_list), self->id));
+		if (self->creator != null_ && instance_exists(self->creator) && ds_list_valid(idInt(self->creator, particle_list)))
+		{
+			IntType idx = ds_list_find_index(idInt(self->creator, particle_list), self->id);
+			if (idx >= IntType(0))
+				ds_list_delete(idInt(self->creator, particle_list), idx);
+		}
 	}
 	
 	VarType particle_get_animation_percent(RealType step, RealType time, VarType startframe, VarType endframe, VarType anispeed, VarType onend)
@@ -965,7 +970,6 @@ namespace CppProject
 		sVar(project_render_outline_dist_fade_enable) = idVar(obj, project_render_outline_dist_fade_enable);
 		sVar(project_render_outline_dist_fade) = idVar(obj, project_render_outline_dist_fade);
 		sVar(project_render_outline_color) = idVar(obj, project_render_outline_color);
-		sVar(project_render_volumetric_lights) = idVar(obj, project_render_volumetric_lights);
 		sVar(project_render_volumetric_intensity) = idVar(obj, project_render_volumetric_intensity);
 		sVar(project_render_volumetric_spot_density) = idVar(obj, project_render_volumetric_spot_density);
 		sVar(project_render_volumetric_point_radius) = idVar(obj, project_render_volumetric_point_radius);
@@ -1026,6 +1030,7 @@ namespace CppProject
 		sVar(project_render_texture_filtering) = idVar(obj, project_render_texture_filtering);
 		sVar(project_render_transparent_block_texture_filtering) = idVar(obj, project_render_transparent_block_texture_filtering);
 		sVar(project_render_texture_filtering_level) = idVar(obj, project_render_texture_filtering_level);
+		sVar(project_render_alpha_mode) = idVar(obj, project_render_alpha_mode);
 		sVar(project_render_tonemapper) = idVar(obj, project_render_tonemapper);
 		sVar(project_render_exposure) = idVar(obj, project_render_exposure);
 		sVar(project_render_gamma) = idVar(obj, project_render_gamma);

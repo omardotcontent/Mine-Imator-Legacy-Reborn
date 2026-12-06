@@ -233,11 +233,12 @@ namespace CppProject
 		D3DContext->OMGetBlendState(&prevState, nullptr, nullptr);
 		D3DContext->OMSetBlendState(GFX->d3dNoBlendState, blendFactor, 0xFFFFFFFF);
 
-		// Draw rendered surface
+		// Draw rendered surface (already sized to logical scaled dimensions; PR projects with surface->ortho)
 		GFX->surface = surface;
 		GFX->SetCulling(false);
-		gpu_set_texfilter(false);
-		draw_surface_ext(surface->id, 0, 0, App->scale, App->scale, 0.0, -1, 1.0);
+		const bool fractionalScale = std::abs(App->scale - std::round(App->scale)) > 0.001;
+		gpu_set_texfilter(fractionalScale);
+		draw_surface_ext(surface->id, 0, 0, 1.0, 1.0, 0.0, -1, 1.0);
 		GFX->SubmitBatch();
 		GFX->SetCulling(true);
 
@@ -274,6 +275,11 @@ namespace CppProject
 			mouseDown.clear();
 			mouseLocked = false;
 			mouseUnlock = false;
+			winMouseLockActive = false;
+			mouseLockRemX = 0.0;
+			mouseLockRemY = 0.0;
+			mouseLockFrameDx = 0;
+			mouseLockFrameDy = 0;
 			if (waylandPointerLocked)
 			{
 				double hintX = std::clamp(waylandVirtualWrap ? waylandVirtualX : (double)mousePos.x(), 0.0, (double)std::max(0, width() - 1));
@@ -294,16 +300,20 @@ namespace CppProject
 
 	void AppWindow::resizeEvent(QResizeEvent* event)
 	{
+		const double s = std::clamp((double)App->scale, 0.5, 3.0);
+		const QSize logicalSize(
+			std::max(1, (int)std::ceil((double)width() / s)),
+			std::max(1, (int)std::ceil((double)height() / s)));
 		if (VK_ACTIVE)
 		{
 			if (vkSurface)
-				vkSurface->Resize(size());
+				vkSurface->Resize(logicalSize);
 			if (vkSwapchain)
 				vkSwapchain->MarkDirty();
 			return;
 		}
 	#if API_D3D11
-		surface->Resize(size());
+		surface->Resize(logicalSize);
 		releaseAndReset(d3dRTV);
 
 		D3DCheckError(d3dSwapchain->ResizeBuffers(2, width(), height(), DXGI_FORMAT_B8G8R8A8_UNORM, 0));
@@ -501,6 +511,11 @@ namespace CppProject
 		if (!mouseDown.value(mb_left) && !mouseDown.value(mb_right) && !mouseDown.value(mb_middle))
 		{
 			mouseUnlock = true;
+			winMouseLockActive = false;
+			mouseLockRemX = 0.0;
+			mouseLockRemY = 0.0;
+			mouseLockFrameDx = 0;
+			mouseLockFrameDy = 0;
 			if (waylandPointerLocked)
 			{
 				double hintX = std::clamp(waylandVirtualWrap ? waylandVirtualX : (double)mousePos.x(), 0.0, (double)std::max(0, width() - 1));
