@@ -151,8 +151,8 @@ namespace CppProject
             body.replace(QRegularExpression("\\breturn\\s*;"), "return " + result + ";");
             code.replace(main.capturedStart(), main.capturedLength(), header + body + "\n\treturn " + result + ";\n}");
         };
-        translateMain(vsCode, "Vars main(Input _input)\n{\n\tVars _vars;\n\tAttrs _attrs;" + setAttrs, "_vars");
-        translateMain(fsCode, "PSOut main(Vars _vars)\n{\n\tPSOut _out;", "_out");
+        translateMain(vsCode, "Vars main(Input _input)\n{\n\tVars _vars = (Vars)0;\n\tAttrs _attrs = (Attrs)0;" + setAttrs, "_vars");
+        translateMain(fsCode, "PSOut main(Vars _vars)\n{\n\tPSOut _out = (PSOut)0;", "_out");
 
         // Create fragment shader output
         numOutputs = 1;

@@ -4,13 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       tag_mode:
-        description: 'Use an existing Git tag or create a new tag at this commit'
+        description: 'How to handle the release tag (create-or-update never fails on re-runs; build-only skips publishing)'
         type: choice
         required: true
         options:
+          - create-or-update
           - create-new
           - use-existing
-        default: create-new
+          - build-only
+        default: create-or-update
       tag:
         description: 'Release tag (for example v1.1.1)'
         required: true
@@ -20,8 +22,76 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    name: Validate Release Inputs
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.vars.outputs.tag }}
+      version: ${{ steps.vars.outputs.version }}
+      tag_mode: ${{ steps.vars.outputs.tag_mode }}
+      tag_exists: ${{ steps.vars.outputs.tag_exists }}
+      should_release: ${{ steps.vars.outputs.should_release }}
+    steps:
+      - name: Checkout repository tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          fetch-tags: true
+
+      - name: Validate release tag selection
+        id: vars
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag }}
+          TAG_MODE: ${{ github.event.inputs.tag_mode }}
+        run: |
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            TAG_MODE="use-existing"
+          fi
+
+          if [ "$TAG_MODE" = "build-only" ]; then
+            VERSION=""
+            if [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?)$ ]]; then
+              VERSION="${BASH_REMATCH[1]}"
+            fi
+            echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "tag_mode=$TAG_MODE" >> "$GITHUB_OUTPUT"
+            echo "tag_exists=false" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?)$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG (expected e.g. v1.1.1)" >&2
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+
+          if git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
+            TAG_EXISTS=true
+          else
+            TAG_EXISTS=false
+          fi
+
+          if [ "$TAG_MODE" = "use-existing" ] && [ "$TAG_EXISTS" != "true" ]; then
+            echo "Tag $RELEASE_TAG does not exist. Choose create-or-update, create-new, or an existing tag." >&2
+            exit 1
+          fi
+          if [ "$TAG_MODE" = "create-new" ] && [ "$TAG_EXISTS" = "true" ]; then
+            echo "Tag $RELEASE_TAG already exists. Choose create-or-update, use-existing, or a new tag." >&2
+            exit 1
+          fi
+
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag_mode=$TAG_MODE" >> "$GITHUB_OUTPUT"
+          echo "tag_exists=$TAG_EXISTS" >> "$GITHUB_OUTPUT"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+
   build-linux:
     name: Build Linux (x86_64)
+    needs: [preflight]
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repository
@@ -29,8 +99,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y \
             clang \
             cmake ninja-build \
             qtbase5-dev qtbase5-dev-tools qtwayland5 \
@@ -38,6 +108,44 @@ jobs:
             libzip-dev libopenal-dev libfreetype6-dev \
             libavformat-dev libavcodec-dev libswresample-dev libswscale-dev libavutil-dev \
             pkg-config patchelf
+
+      - name: Cache Linux libshaderc (Vulkan SDK 1.4.341.1)
+        id: cache-linux-shaderc
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/shaderc-linux
+          key: linux-shaderc-1.4.341.1-v1
+
+      - name: Install Linux libshaderc (Ubuntu 22.04 compatible)
+        run: |
+          SHADERC_DIR="${{ runner.temp }}/shaderc-linux"
+          SHADERC_SO="$SHADERC_DIR/libshaderc.so.1"
+          mkdir -p "$SHADERC_DIR"
+
+          if [ ! -f "$SHADERC_SO" ]; then
+            EXTRACT_DIR="${{ runner.temp }}/vk-extract"
+            TARBALL="${{ runner.temp }}/vulkansdk-linux.tar.xz"
+            rm -rf "$EXTRACT_DIR" "$TARBALL"
+            mkdir -p "$EXTRACT_DIR"
+            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$TARBALL" \
+              "https://sdk.lunarg.com/sdk/download/1.4.341.1/linux/vulkansdk-linux-x86_64-1.4.341.1.tar.xz?Human=true"
+            tar -xJf "$TARBALL" -C "$EXTRACT_DIR" --wildcards '*/x86_64/lib/libshaderc_shared.so*'
+            FOUND_SO=$(find "$EXTRACT_DIR" -name 'libshaderc_shared.so.1' | head -n 1)
+            if [ -z "$FOUND_SO" ] || [ ! -e "$FOUND_SO" ]; then
+              echo "libshaderc_shared.so.1 not found in LunarG Vulkan SDK tarball" >&2
+              exit 1
+            fi
+            cp -L "$FOUND_SO" "$SHADERC_SO"
+            rm -rf "$EXTRACT_DIR" "$TARBALL"
+          fi
+
+          LDD_OUT=$(ldd "$SHADERC_SO" 2>&1)
+          echo "$LDD_OUT"
+          if echo "$LDD_OUT" | grep -q "not found"; then
+            echo "Incompatible libshaderc.so.1 detected on Ubuntu 22.04" >&2
+            exit 1
+          fi
+          echo "LINUX_SHADERC_PATH=$SHADERC_SO" >> "$GITHUB_ENV"
 
       - name: Configure CMake
         run: |
@@ -60,9 +168,7 @@ jobs:
           cp build/Mine-imator "$PACKAGE_DIR/"
           cp -r GmProject/datafiles/Data "$PACKAGE_DIR/"
           cp -r GmProject/datafiles/Particles "$PACKAGE_DIR/"
-          if [ -f "CppProject/External/Linux/libshaderc.so.1" ]; then
-            cp CppProject/External/Linux/libshaderc.so.1 "$PACKAGE_DIR/Data/libshaderc.so.1"
-          fi
+          cp -L "$LINUX_SHADERC_PATH" "$PACKAGE_DIR/Data/libshaderc.so.1"
 
           # Bundle Qt5 runtime plugins (X11 + native Wayland) so portable builds work without system Qt5
           QT_PLUGINS_DIR=$(qmake -query QT_INSTALL_PLUGINS)
@@ -163,7 +269,8 @@ jobs:
               scanned.add(current)
 
               res = subprocess.run(["ldd", str(current)], capture_output=True, text=True, check=True)
-              for raw_line in res.stdout.splitlines():
+              combined_output = res.stdout + "\n" + res.stderr
+              for raw_line in combined_output.splitlines():
                   line = raw_line.strip()
                   if "not found" in line:
                       raise RuntimeError(f"Unresolved dependency while bundling {current}: {line}")
@@ -221,11 +328,22 @@ jobs:
               )
           EOF
 
-          # Precompile packaged Vulkan SPIR-V shader cache if libshaderc is bundled
-          if [ -f "$PACKAGE_DIR/Data/libshaderc.so.1" ]; then
-            QT_QPA_PLATFORM=offscreen "$PACKAGE_DIR/Mine-imator" --prepare-vulkan-shader-cache || true
-            rm -f "$HOME/Mine-imator-Legacy-Reborn/log.txt"
+          # Precompile packaged Vulkan SPIR-V shader cache using bundled Ubuntu-22.04-compatible libshaderc
+          LOG_FILE="$HOME/Mine-imator-Legacy-Reborn/log.txt"
+          rm -f "$LOG_FILE"
+          if ! QT_QPA_PLATFORM=offscreen "$PACKAGE_DIR/Mine-imator" --prepare-vulkan-shader-cache; then
+            echo "=== Linux Vulkan shader cache prep log ==="
+            [ -f "$LOG_FILE" ] && tail -n 80 "$LOG_FILE"
+            exit 1
           fi
+          VK_SPV_COUNT=$(find "$PACKAGE_DIR/Data/ShaderCache/Vulkan" -maxdepth 1 -name '*.spv' 2>/dev/null | wc -l)
+          echo "Prepared $VK_SPV_COUNT precompiled Linux Vulkan SPIR-V shader stages."
+          if [ "$VK_SPV_COUNT" -lt 100 ]; then
+            [ -f "$LOG_FILE" ] && tail -n 80 "$LOG_FILE"
+            echo "Expected >= 100 precompiled Vulkan .spv files, found $VK_SPV_COUNT" >&2
+            exit 1
+          fi
+          rm -f "$LOG_FILE"
 
           cd package
           tar -czvf ../Mine-imator-Legacy-Reborn-Linux-x86_64.tar.gz Mine-imator-Legacy-Reborn-Linux-x86_64
@@ -257,20 +375,22 @@ jobs:
               "libasound.so", "libfontconfig.so", "libexpat.so", "libuuid.so", "libz.so",
           )
 
-          res = subprocess.run(["ldd", str(app_dir / "Mine-imator")], capture_output=True, text=True, check=True)
+          targets = [app_dir / "Mine-imator", app_dir / "Data" / "libshaderc.so.1"]
           leaked = []
           missing = []
-          for raw_line in res.stdout.splitlines():
-              line = raw_line.strip()
-              if "not found" in line:
-                  missing.append(line)
-              elif " => " in line:
-                  name, right = line.split(" => ", 1)
-                  name = name.strip()
-                  resolved = Path(right.split()[0].strip()).resolve()
-                  if not any(name.startswith(p) for p in HOST_ALLOWED):
-                      if lib_dir not in resolved.parents:
-                          leaked.append(f"{name} -> {resolved}")
+          for target in targets:
+              res = subprocess.run(["ldd", str(target)], capture_output=True, text=True, check=True)
+              for raw_line in (res.stdout + "\n" + res.stderr).splitlines():
+                  line = raw_line.strip()
+                  if "not found" in line:
+                      missing.append(f"{target.name}: {line}")
+                  elif " => " in line:
+                      name, right = line.split(" => ", 1)
+                      name = name.strip()
+                      resolved = Path(right.split()[0].strip()).resolve()
+                      if not any(name.startswith(p) for p in HOST_ALLOWED):
+                          if lib_dir not in resolved.parents:
+                              leaked.append(f"{target.name}: {name} -> {resolved}")
 
           if missing:
               raise SystemExit("Missing libraries:\n" + "\n".join(missing))
@@ -284,8 +404,8 @@ jobs:
             -v /tmp/verify-linux/Mine-imator-Legacy-Reborn-Linux-x86_64:/app:ro \
             ubuntu:24.04 bash -euo pipefail -c '
               export DEBIAN_FRONTEND=noninteractive
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends \
+              apt-get -o Acquire::Retries=3 update -qq
+              apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends \
                 libgl1 libegl1 libopengl0 libx11-6 libx11-xcb1 libxcb1 \
                 libasound2t64 libfontconfig1 libdrm2 libgbm1 \
                 libwayland-client0 libwayland-egl1 libwayland-cursor0 >/dev/null
@@ -294,7 +414,7 @@ jobs:
               ldd /app/Mine-imator | grep -E "libav|libsrt|libomp|libQt5" || true
 
               FAILED=0
-              for target in /app/Mine-imator /app/lib/*.so* /app/plugins/*/*.so*; do
+              for target in /app/Mine-imator /app/Data/*.so* /app/lib/*.so* /app/plugins/*/*.so*; do
                 [ -f "$target" ] || continue
                 MISSING=$(ldd "$target" 2>&1 | grep "not found" || true)
                 if [ -n "$MISSING" ]; then
@@ -307,14 +427,32 @@ jobs:
               if [ "$FAILED" -ne 0 ]; then
                 exit 1
               fi
-              echo "Clean-room Ubuntu 24.04 verification passed with 0 missing libraries."
+
+              # Verify packaged Vulkan SPIR-V shader cache hits 100% with 0 compilations (even on read-only /app)
+              QT_QPA_PLATFORM=offscreen /app/Mine-imator --prepare-vulkan-shader-cache
+              LOG_FILE="$HOME/Mine-imator-Legacy-Reborn/log.txt"
+              if ! grep -q "Packaged Vulkan shader cache prepared" "$LOG_FILE"; then
+                cat "$LOG_FILE"
+                exit 1
+              fi
+              if grep -q "Compiling Vulkan shader:" "$LOG_FILE"; then
+                grep "Compiling Vulkan shader:" "$LOG_FILE"
+                echo "Packaged Linux app recompiled Vulkan shaders instead of using Data/ShaderCache/Vulkan" >&2
+                exit 1
+              fi
+              echo "Clean-room Ubuntu 24.04 verification passed with 0 missing libraries and 0 Vulkan shader recompiles."
             '
 
       - name: Package Debian (.deb)
+        env:
+          PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           rm -rf deb-staging
           mkdir -p deb-staging/usr/local/bin
           cp -r Installer/Linux/Mine-imator/. deb-staging/
+          if [ -n "$PREFLIGHT_VERSION" ] && [ -f deb-staging/DEBIAN/control ]; then
+            sed -i "s/^Version:.*/Version: ${PREFLIGHT_VERSION}/" deb-staging/DEBIAN/control
+          fi
           cp -r package/Mine-imator-Legacy-Reborn-Linux-x86_64 deb-staging/usr/local/bin/Mine-imator-Legacy-Reborn
           dpkg-deb --root-owner-group --build deb-staging Mine-imator-Legacy-Reborn-Linux-x86_64.deb
 
@@ -328,47 +466,79 @@ jobs:
 
   build-windows:
     name: Build Windows (x64)
+    needs: [preflight]
     runs-on: windows-2022
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v3
+        uses: jurplel/install-qt-action@v4
         with:
           version: '5.15.2'
           arch: 'win64_msvc2019_64'
+          cache: true
+
+      - name: Cache vcpkg binary archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: windows-vcpkg-x64-zlib-libzip-freetype-openal-vulkan-v1
 
       - name: Install vcpkg dependencies
+        shell: pwsh
         run: |
+          $vcpkgCache = Join-Path $env:RUNNER_TEMP 'vcpkg-cache'
+          New-Item -ItemType Directory -Path $vcpkgCache -Force | Out-Null
+          $env:VCPKG_DEFAULT_BINARY_CACHE = $vcpkgCache
           vcpkg install zlib libzip freetype openal-soft vulkan-headers --triplet x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
 
       - name: Download & Extract FFmpeg
         shell: pwsh
         run: |
-          curl.exe -L -f --retry 3 --retry-delay 5 -o ffmpeg.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
+          curl.exe -L -f --retry 5 --retry-delay 5 --retry-all-errors -o ffmpeg.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip"
           if ($LASTEXITCODE -ne 0) { throw 'FFmpeg download failed' }
           $ffmpegDir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Remove-Item -Recurse -Force $ffmpegDir -ErrorAction SilentlyContinue
           Expand-Archive -Path 'ffmpeg.zip' -DestinationPath $ffmpegDir
           $ffmpegRoot = (Get-ChildItem -Path $ffmpegDir -Directory | Select-Object -First 1).FullName
           echo "FFMPEG_DIR=$ffmpegRoot" >> $env:GITHUB_ENV
 
+      - name: Cache Windows shaderc_shared.dll (Vulkan SDK 1.4.341.1)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/shaderc-win
+          key: windows-shaderc-1.4.341.1-v1
+
       - name: Install Vulkan SDK (shaderc)
         shell: pwsh
         run: |
-          $vkInstaller = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
-          $vkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
-          curl.exe -L -f --retry 3 --retry-delay 5 -o $vkInstaller "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe"
-          if ($LASTEXITCODE -ne 0) { throw 'Vulkan SDK download failed' }
-          $proc = Start-Process -FilePath $vkInstaller `
-            -ArgumentList @('--root', $vkRoot, '--accept-licenses', '--default-answer', '--confirm-command', 'install') `
-            -Wait -PassThru
-          if ($proc.ExitCode -ne 0) { throw "Vulkan SDK silent install failed with exit code $($proc.ExitCode)" }
-          $shadercDll = Join-Path $vkRoot 'Bin\shaderc_shared.dll'
-          if (-not (Test-Path -LiteralPath $shadercDll)) {
-            throw "shaderc_shared.dll not found under $vkRoot\Bin"
+          $shadercCacheDir = Join-Path $env:RUNNER_TEMP 'shaderc-win'
+          $cachedDll = Join-Path $shadercCacheDir 'shaderc_shared.dll'
+          New-Item -ItemType Directory -Path $shadercCacheDir -Force | Out-Null
+
+          if (-not (Test-Path -LiteralPath $cachedDll)) {
+            $vkInstaller = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
+            $vkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+            Remove-Item -Recurse -Force $vkRoot -ErrorAction SilentlyContinue
+            curl.exe -L -f --retry 5 --retry-delay 5 --retry-all-errors -o $vkInstaller "https://sdk.lunarg.com/sdk/download/1.4.341.1/windows/vulkansdk-windows-X64-1.4.341.1.exe?Human=true"
+            if ($LASTEXITCODE -ne 0) { throw 'Vulkan SDK download failed' }
+            $proc = Start-Process -FilePath $vkInstaller `
+              -ArgumentList @('--root', $vkRoot, '--accept-licenses', '--default-answer', '--confirm-command', 'install') `
+              -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Vulkan SDK silent install failed with exit code $($proc.ExitCode)" }
+            $shadercDll = Join-Path $vkRoot 'Bin\shaderc_shared.dll'
+            if (-not (Test-Path -LiteralPath $shadercDll)) {
+              throw "shaderc_shared.dll not found under $vkRoot\Bin"
+            }
+            Copy-Item -LiteralPath $shadercDll -Destination $cachedDll -Force
           }
-          echo "VULKAN_SDK_ROOT=$vkRoot" >> $env:GITHUB_ENV
+
+          if (-not (Test-Path -LiteralPath $cachedDll)) {
+            throw "Cached shaderc_shared.dll missing at $cachedDll"
+          }
+          echo "WINDOWS_SHADERC_DLL=$cachedDll" >> $env:GITHUB_ENV
 
       - name: Configure CMake
         shell: pwsh
@@ -387,7 +557,8 @@ jobs:
         shell: pwsh
         run: |
           $dist = 'dist/Mine-imator-Legacy-Reborn'
-          New-Item -ItemType Directory -Path $dist -Force
+          Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Path $dist -Force | Out-Null
           Copy-Item 'build/Release/Mine-imator-Legacy-Reborn.exe' $dist
           windeployqt.exe --release --no-translations --compiler-runtime "$dist/Mine-imator-Legacy-Reborn.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Qt deployment failed' }
@@ -398,7 +569,7 @@ jobs:
           }
           Copy-Item -Recurse 'GmProject/datafiles/Data' "$dist/Data"
           Copy-Item -Recurse 'GmProject/datafiles/Particles' "$dist/Particles"
-          Copy-Item "$env:VULKAN_SDK_ROOT/Bin/shaderc_shared.dll" "$dist/Data/shaderc_shared.dll"
+          Copy-Item -LiteralPath $env:WINDOWS_SHADERC_DLL -Destination "$dist/Data/shaderc_shared.dll"
 
       - name: Prepare Windows shader cache (D3D11 + Vulkan SPIR-V)
         shell: pwsh
@@ -409,15 +580,19 @@ jobs:
             -ArgumentList '--prepare-shader-cache' -WorkingDirectory $dist -WindowStyle Hidden -PassThru
           if (-not $process.WaitForExit(300000)) {
             Stop-Process -Id $process.Id
-            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 40 }
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 }
             throw 'Windows shader preparation timed out'
           }
           if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $log) -or -not (Select-String -Quiet -LiteralPath $log 'Packaged shader cache prepared') -or -not (Select-String -Quiet -LiteralPath $log 'Prepared Vulkan SPIR-V shader cache:')) {
-            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 }
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 }
             throw "Windows shader preparation failed with exit code $($process.ExitCode)"
           }
+          $d3dCsoCount = (Get-ChildItem -Path (Join-Path $dist 'Data/ShaderCache') -Filter '*.cso' -ErrorAction SilentlyContinue).Count
           $vkSpvCount = (Get-ChildItem -Path (Join-Path $dist 'Data/ShaderCache/Vulkan') -Filter '*.spv' -ErrorAction SilentlyContinue).Count
-          Write-Host "Prepared $vkSpvCount precompiled Vulkan SPIR-V shader stages."
+          Write-Host "Prepared $d3dCsoCount Direct3D11 .cso stages and $vkSpvCount Vulkan SPIR-V .spv stages."
+          if ($d3dCsoCount -lt 100) {
+            throw "Expected >= 100 precompiled Direct3D11 .cso files, found $d3dCsoCount"
+          }
           if ($vkSpvCount -lt 100) {
             throw "Expected >= 100 precompiled Vulkan .spv files, found $vkSpvCount"
           }
@@ -427,6 +602,7 @@ jobs:
         shell: pwsh
         run: |
           $dist = Join-Path $env:RUNNER_TEMP 'legacy-reborn-smoke'
+          Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
           Copy-Item -Recurse 'dist/Mine-imator-Legacy-Reborn' $dist
           $env:QT_PLUGIN_PATH = $null
           $log = Join-Path $dist 'Data/log.txt'
@@ -468,15 +644,23 @@ jobs:
       - name: Create Portable ZIP
         shell: pwsh
         run: |
+          Remove-Item -Force 'Mine-imator-Legacy-Reborn-Windows-x64.zip' -ErrorAction SilentlyContinue
           Compress-Archive -Path 'dist/Mine-imator-Legacy-Reborn' -DestinationPath 'Mine-imator-Legacy-Reborn-Windows-x64.zip'
 
       - name: Create Inno Setup Installer
         shell: pwsh
+        env:
+          PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           $dist = (Resolve-Path 'dist/Mine-imator-Legacy-Reborn').Path
-          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' "/DAppSourceDir=$dist" Installer/Windows/setup.iss
+          $isccArgs = @("/DAppSourceDir=$dist")
+          if (-not [string]::IsNullOrWhiteSpace($env:PREFLIGHT_VERSION)) {
+            $isccArgs += "/DAppVersion=$($env:PREFLIGHT_VERSION)"
+          }
+          $isccArgs += 'Installer/Windows/setup.iss'
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' @isccArgs
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
-          Move-Item "Installer/Windows/installer.exe" "Mine-imator-Legacy-Reborn-Windows-x64-Installer.exe"
+          Move-Item -Force "Installer/Windows/installer.exe" "Mine-imator-Legacy-Reborn-Windows-x64-Installer.exe"
 
       - name: Upload Windows Artifacts
         uses: actions/upload-artifact@v4
@@ -488,11 +672,11 @@ jobs:
 
   release:
     name: Publish Release
-    needs: [build-linux, build-windows]
+    needs: [preflight, build-linux, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: needs.preflight.outputs.should_release == 'true'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -510,39 +694,24 @@ jobs:
           find artifacts -type f -exec cp {} release-files/ \;
           ls -la release-files
 
-      - name: Validate release tag selection
-        id: vars
+      - name: Sync release tag for create-or-update
         env:
-          RELEASE_TAG: ${{ github.event.inputs.tag }}
-          TAG_MODE: ${{ github.event.inputs.tag_mode }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          TAG_MODE: ${{ needs.preflight.outputs.tag_mode }}
+          TAG_EXISTS: ${{ needs.preflight.outputs.tag_exists }}
         run: |
-          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
-            RELEASE_TAG="${GITHUB_REF_NAME}"
-            TAG_MODE="use-existing"
+          if [ "$TAG_MODE" = "create-or-update" ] && [ "$TAG_EXISTS" = "true" ]; then
+            CURRENT_TARGET=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}" || true)
+            if [ "$CURRENT_TARGET" != "$GITHUB_SHA" ]; then
+              git tag -f "$RELEASE_TAG" "$GITHUB_SHA"
+              git push -f origin "refs/tags/$RELEASE_TAG"
+            fi
           fi
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
-            echo "Invalid release tag: $RELEASE_TAG (expected e.g. v1.1.0)" >&2
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/$RELEASE_TAG" >/dev/null; then
-            TAG_EXISTS=true
-          else
-            TAG_EXISTS=false
-          fi
-          if [ "$TAG_MODE" = "use-existing" ] && [ "$TAG_EXISTS" != "true" ]; then
-            echo "Tag $RELEASE_TAG does not exist. Choose create-new or select an existing tag." >&2
-            exit 1
-          fi
-          if [ "$TAG_MODE" = "create-new" ] && [ "$TAG_EXISTS" = "true" ]; then
-            echo "Tag $RELEASE_TAG already exists. Choose use-existing or enter a new tag." >&2
-            exit 1
-          fi
-          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.vars.outputs.tag }}
+          tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: "Mine-Imator: Legacy Reborn"
           draft: false
@@ -551,7 +720,7 @@ jobs:
           body: |
             # Mine-Imator: Legacy Reborn
 
-            Welcome to the official v1.1.1 release of **Mine-Imator: Legacy Reborn**, maintained by **OmarDotContent**.
+            Welcome to the official ${{ needs.preflight.outputs.tag }} release of **Mine-Imator: Legacy Reborn**, maintained by **OmarDotContent**.
 
             This project brings the lightweight pre-2.0 render pipeline back to life, optimized to run smoothly on weaker and older hardware while integrating modern visual features from community projects.
 

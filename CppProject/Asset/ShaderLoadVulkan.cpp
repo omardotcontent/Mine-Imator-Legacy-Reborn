@@ -91,7 +91,9 @@ namespace CppProject
 					<< "libshaderc.1.dylib";
 			#else
 				candidates << (appDir + "/Data/libshaderc.so.1")
+					<< (appDir + "/Data/libshaderc_shared.so.1")
 					<< "Data/libshaderc.so.1"
+					<< "Data/libshaderc_shared.so.1"
 					<< "libshaderc.so.1"
 					<< "libshaderc_shared.so.1";
 			#endif
@@ -656,6 +658,7 @@ namespace CppProject
 		};
 		QVector<ShaderSpec> specs;
 		QSet<QString> seen;
+		QSet<QString> seenNames;
 
 		auto addSpec = [&](const QString& sName, VertexFormat fmt, BoolType batch)
 		{
@@ -663,6 +666,7 @@ namespace CppProject
 			if (seen.contains(key))
 				return;
 			seen.insert(key);
+			seenNames.insert(sName);
 			specs.append({ sName, fmt, batch });
 		};
 
@@ -672,38 +676,31 @@ namespace CppProject
 				if (sh)
 					addSpec(sh->name, sh->vertexFormat, sh->useBatching);
 		}
-		else
-		{
-			// Headless enumeration of all bundled shaders
-			QString shaderDir =
-			#if DEBUG_MODE
-				QString(ASSETS_DIR "/Shaders");
-			#else
-				QString(":/Shaders");
-			#endif
-			QDir dir(shaderDir);
-			const QStringList vshFiles = dir.entryList(QStringList() << "*.vsh", QDir::Files, QDir::Name);
-			for (const QString& file : vshFiles)
-			{
-				QString base = file.left(file.size() - 4);
-				if (base == "primitive" || base == "world_checker")
-					addSpec(base, PRIMITIVE, false);
-				else if (base == "world_preview")
-					addSpec(base, WORLD, false);
-				else if (base == "world_box" || base == "world_box_resize" || base == "world_player")
-					addSpec(base, VERTEX_BUFFER, true);
-				else
-					addSpec(base, UNKNOWN, false);
-			}
-		}
 
-		// Always ensure World Importer preview shaders are cached too (created lazily on demand)
+		// Always ensure primitive and World Importer preview shaders are cached with exact vertex formats
 		addSpec("primitive", PRIMITIVE, false);
 		addSpec("world_checker", PRIMITIVE, false);
 		addSpec("world_preview", WORLD, false);
 		addSpec("world_box", VERTEX_BUFFER, true);
 		addSpec("world_box_resize", VERTEX_BUFFER, true);
 		addSpec("world_player", VERTEX_BUFFER, true);
+
+		// Also discover any bundled .vsh shaders not yet registered in allShaders
+		QString shaderDir =
+		#if DEBUG_MODE
+			QString(ASSETS_DIR "/Shaders");
+		#else
+			QString(":/Shaders");
+		#endif
+		QDir dir(shaderDir);
+		const QStringList vshFiles = dir.entryList(QStringList() << "*.vsh", QDir::Files, QDir::Name);
+		for (const QString& file : vshFiles)
+		{
+			QString base = file.left(file.size() - 4);
+			if (seenNames.contains(base))
+				continue;
+			addSpec(base, UNKNOWN, false);
+		}
 
 		if (specs.isEmpty())
 		{

@@ -20,6 +20,7 @@
 #include "Render/VulkanContext.hpp"
 
 #include <QDesktopWidget>
+#include <QDir>
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -28,6 +29,7 @@
 #include <QNetworkInterface>
 #include <QProgressDialog>
 #include <QScreen>
+#include <QSet>
 #include <QStyle>
 #include <QTimer>
 #include <QStandardPaths>
@@ -226,6 +228,42 @@ namespace CppProject
 			startingGraphics = false;
 			if (checkStartup || prepareShaderCache)
 			{
+				if (prepareShaderCache)
+				{
+					// Precompile lazy World Importer preview shaders (normally created in Preview::Preview())
+					// and any other bundled .vsh shaders not instantiated during GFX->Init().
+					QSet<QString> loadedNames;
+					for (const Shader* shader : Shader::allShaders)
+						if (shader)
+							loadedNames.insert(shader->name);
+
+					auto ensureShader = [&](const QString& shaderName, Shader::VertexFormat fmt, BoolType batch)
+					{
+						if (loadedNames.contains(shaderName))
+							return;
+						loadedNames.insert(shaderName);
+						new Shader(shaderName, fmt, batch);
+					};
+
+					ensureShader("world_checker", Shader::PRIMITIVE, false);
+					ensureShader("world_preview", Shader::WORLD, false);
+					ensureShader("world_box", Shader::VERTEX_BUFFER, true);
+					ensureShader("world_box_resize", Shader::VERTEX_BUFFER, true);
+					ensureShader("world_player", Shader::VERTEX_BUFFER, true);
+
+					QString shaderDir =
+					#if DEBUG_MODE
+						QString(ASSETS_DIR "/Shaders");
+					#else
+						QString(":/Shaders");
+					#endif
+					const QStringList vshFiles = QDir(shaderDir).entryList(QStringList() << "*.vsh", QDir::Files, QDir::Name);
+					for (const QString& file : vshFiles)
+					{
+						const QString base = file.left(file.size() - 4);
+						ensureShader(base, Shader::UNKNOWN, false);
+					}
+				}
 				bool valid = !Shader::allShaders.isEmpty();
 				for (const Shader* shader : Shader::allShaders)
 					if (!shader->IsLoaded())
