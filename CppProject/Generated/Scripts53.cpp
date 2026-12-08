@@ -151,7 +151,13 @@ namespace CppProject
 			global::cam_far = global::cam_far_prev;
 		
 		gpu_set_ztestenable(true);
-		render_set_projection(global::cam_from, global::cam_to, global::cam_up, global::cam_fov, global::render_ratio, global::cam_near, global::cam_far);
+		RealType projRatio = global::render_ratio;
+		if (global::render_camera > 0 && instance_exists(global::render_camera))
+		{
+			extern RealType tl_ext_get_cam_aspect(IntType tlId);
+			projRatio *= tl_ext_get_cam_aspect(global::render_camera);
+		}
+		render_set_projection(global::cam_from, global::cam_to, global::cam_up, global::cam_fov, projRatio, global::cam_near, global::cam_far);
 		global::proj_from = global::cam_from;
 		global::render_proj_from = global::proj_from;
 		global::proj_matrix = matrix_get(matrix_projection);
@@ -228,7 +234,17 @@ namespace CppProject
 			return IntType(0);
 		if (global::render_mode == e_render_mode_CLICK)
 		{
-			if (sReal(selected) > 0 || sVar(lock) > 0 || !tl_update_list_filter(self->id))
+			extern BoolType g_setting_select_locked_parent;
+			IntType clickTl = self->id;
+			if (g_setting_select_locked_parent)
+			{
+				while (idVar(clickTl, parent) != global::_app->id && idVar(idVar(clickTl, parent), lock) > 0)
+					clickTl = idVar(clickTl, parent);
+			}
+			BoolType blockedByLock = g_setting_select_locked_parent
+				? (idVar(clickTl, lock) > 0 && idVar(clickTl, parent) == global::_app->id)
+				: (sVar(lock) > 0);
+			if (sReal(selected) > 0 || blockedByLock || !tl_update_list_filter(self->id))
 				return IntType(0);
 			render_set_uniform_color(/*"uReplaceColor"*/ STR(2864), self->id, IntType(1));
 		}

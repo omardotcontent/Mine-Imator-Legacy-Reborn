@@ -230,7 +230,7 @@ namespace CppProject
 			popup_newproject_clear(self);
 			popup_switch(self, sInt(popup_newproject));
 		}
-		if (sReal(recent_list_amount) > IntType(0))
+		if (ds_list_size(sInt(recent_list)) > IntType(0))
 			sVar(dx) -= 12.0 + browsewidth;
 		else
 			sVar(dx) = centerx;
@@ -240,7 +240,7 @@ namespace CppProject
 			if (project_load(self))
 				sStr(window_state) = /*""*/ STR(0);
 		}
-		if (sReal(recent_list_amount) > IntType(0))
+		if (ds_list_size(sInt(recent_list)) > IntType(0))
 		{
 			if (draw_button_icon(self, { /*"startuprecentdisplay"*/ STR(4634), sVar(dx) - IntType(24) - IntType(8), sVar(dy) + IntType(4), IntType(24), IntType(24), false, sStr(recent_display_mode) == /*"grid"*/ STR(737) ? icons_VIEW_LIST : icons_VIEW_GRID, null_, false, sStr(recent_display_mode) == /*"grid"*/ STR(737) ? /*"tooltipviewlist"*/ STR(4635) : /*"tooltipviewgrid"*/ STR(4636) }))
 			{
@@ -251,7 +251,7 @@ namespace CppProject
 				
 			}
 		}
-		if (sReal(recent_list_amount) > IntType(0))
+		if (ds_list_size(sInt(recent_list)) > IntType(0))
 		{
 			sVar(dx) -= (12.0 + 28.0);
 			sVar(dx) = (sReal(window_width) / 2.0) - ((RealType)sVar(dw) / 2.0);
@@ -265,12 +265,18 @@ namespace CppProject
 			}
 			if (sStr(settings_menu_name) == /*"startupsortby"*/ STR(1613) && sStr(settings_menu_ani_type) != /*"hide"*/ STR(844))
 				ObjType(value_animation, ObjType(micro_animation, global::current_microani)->active)->value = true;
-			sVar(dy) += IntType(72);
+			sVar(dy) += IntType(40);
+			{
+				extern IntType recent_search_get_tbx();
+				RealType searchW = min({ (RealType)sVar(dw), 280.0 });
+				draw_textfield(self, StringType("searchprojects"), sVar(dx), sVar(dy), searchW, IntType(24), recent_search_get_tbx(), IntType(3111), text_get({ StringType("recentsearchcaption") }), /*"none"*/ STR(1003));
+			}
+			sVar(dy) += IntType(36);
 			RealType listheight;
 			if (sStr(recent_display_mode) == /*"list"*/ STR(1216))
-				listheight = min({ sReal(window_height) - sVar(dy), IntType(28) + (min({ ds_list_size(sInt(recent_list)), IntType(8) }) * IntType(44)) });
+				listheight = min({ sReal(window_height) - sVar(dy), IntType(28) + (min({ max({ IntType(1), (IntType)sReal(recent_list_amount) }), IntType(8) }) * IntType(44)) });
 			else
-				listheight = min({ sReal(window_height) - sVar(dy), ceil(sReal(recent_list_amount) / 4.0) * IntType(256) });
+				listheight = min({ sReal(window_height) - sVar(dy), ceil(max({ 1.0, (RealType)sReal(recent_list_amount) }) / 4.0) * IntType(256) });
 			
 			tab_control(self, listheight);
 			draw_recent(self, { sVar(dx), sVar(dy), sVar(dw), listheight });

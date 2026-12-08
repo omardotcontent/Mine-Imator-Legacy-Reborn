@@ -11,7 +11,7 @@
 #define AppMenuName "Mine-Imator Legacy Reborn"
 #endif
 #ifndef AppVersion
-#define AppVersion "1.1.1"
+#define AppVersion "1.1.2"
 #endif
 #ifndef AppYear
 #define AppYear "2026"

@@ -44,7 +44,7 @@ namespace CppProject
 		if (sStr(window_state) == /*"startup"*/ STR(29))
 			return (cnt == IntType(1) && IsDropProjectExt(filename_ext(files.Value(IntType(0)))));
 
-		StringType exts = asset_exts + StringType(";*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
+		StringType exts = asset_exts + StringType("*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
 		for (IntType i = IntType(0); i < cnt; i++)
 		{
 			StringType ext = string_lower(filename_ext(files.Value(i)));

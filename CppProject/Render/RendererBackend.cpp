@@ -43,9 +43,12 @@ namespace CppProject
 		{
 		#ifdef OS_WINDOWS
 			if (b == e_gfx_DIRECTX11) return e_gfx_DIRECTX11;
-		#endif
+			if (b == e_gfx_VULKAN) return e_gfx_VULKAN;
+			return e_gfx_DIRECTX11;
+		#else
 			if (b == e_gfx_VULKAN) return e_gfx_VULKAN;
 			return e_gfx_OPENGL;
+		#endif
 		}
 
 		QString BackendDisplayName(IntType b)

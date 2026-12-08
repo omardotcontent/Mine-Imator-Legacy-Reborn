@@ -209,6 +209,13 @@ namespace CppProject
 	extern void action_background_sky_clouds_vol_max_dist(ScopeAny self, RealType val, VarType add);
 	extern void action_background_sky_clouds_vol_horizon_fade(ScopeAny self, RealType val, VarType add);
 	extern void action_background_sky_clouds_vol_resolution(ScopeAny self, RealType val, VarType add);
+	extern void block_tile_entity_bed(Scope<obj_builder_thread> self, IntType map);
+	extern void action_recent_search(ScopeAny self, VarType search);
+	extern void action_setting_select_locked_parent(ScopeAny self, VarType enable);
+	extern void action_tl_ext_cam_aspect(ScopeAny self, VarType val, VarType add);
+	extern void action_setting_overlay_view_controls(ScopeAny self, VarType enable);
+	extern void action_setting_overlay_view_shapes(ScopeAny self, VarType enable);
+	extern void action_setting_overlay_timeline_guides(ScopeAny self, VarType enable);
 
 	void Asset::Load()
 	{
@@ -2908,6 +2915,13 @@ namespace CppProject
 		AddScript("action_project_render_caustics_strength", ID_action_project_render_caustics_strength, { action_project_render_caustics_strength(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("action_project_render_caustics_scale", ID_action_project_render_caustics_scale, { action_project_render_caustics_scale(ScopeAny(s, o), a[0], a[1]); return VarType(); });
 		AddScript("menu_view_work_fov_settings", IntType(3109), { menu_view_work_fov_settings(ScopeAny(s, o)); return VarType(); });
+		AddScript("block_tile_entity_bed", IntType(3110), { block_tile_entity_bed(Scope<obj_builder_thread>(s, o), a[0]); return VarType(); });
+		AddScript("action_recent_search", IntType(3111), { action_recent_search(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_setting_select_locked_parent", IntType(3112), { action_setting_select_locked_parent(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_tl_ext_cam_aspect", IntType(3113), { action_tl_ext_cam_aspect(ScopeAny(s, o), a[0], a[1]); return VarType(); });
+		AddScript("action_setting_overlay_view_controls", IntType(3114), { action_setting_overlay_view_controls(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_setting_overlay_view_shapes", IntType(3115), { action_setting_overlay_view_shapes(ScopeAny(s, o), a[0]); return VarType(); });
+		AddScript("action_setting_overlay_timeline_guides", IntType(3116), { action_setting_overlay_timeline_guides(ScopeAny(s, o), a[0]); return VarType(); });
 	}
 	
 	void obj_colorpicker::InitMembers()
@@ -9247,7 +9261,7 @@ namespace CppProject
 		Add(" is not defined in the translation, the key will be formatted");
 		Add("2.0.2");
 		Add("Legacy Reborn");
-		Add("v1.1.1");
+		Add("v1.1.2");
 		Add("2026.12.02");
 		Add("26.3");
 		Add("Data/");

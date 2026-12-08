@@ -1265,10 +1265,54 @@ namespace CppProject
 	void action_setting_gizmo_hdr_light(ScopeAny self, VarType enable) { g_setting_gizmo_hdr_light = (enable > 0); }
 	void action_setting_gizmo_modifiers(ScopeAny self, VarType enable) { g_setting_gizmo_modifiers = (enable > 0); }
 
+	extern BoolType g_setting_select_locked_parent;
+	extern BoolType g_setting_overlay_view_controls;
+	extern BoolType g_setting_overlay_view_shapes;
+	extern BoolType g_setting_overlay_timeline_guides;
+	extern StringType g_recent_search;
+
+	void action_setting_select_locked_parent(ScopeAny self, VarType enable)
+	{
+		g_setting_select_locked_parent = (enable > 0);
+	}
+
+	void action_setting_overlay_view_controls(ScopeAny self, VarType enable)
+	{
+		g_setting_overlay_view_controls = (enable > 0);
+	}
+
+	void action_setting_overlay_view_shapes(ScopeAny self, VarType enable)
+	{
+		g_setting_overlay_view_shapes = (enable > 0);
+	}
+
+	void action_setting_overlay_timeline_guides(ScopeAny self, VarType enable)
+	{
+		g_setting_overlay_timeline_guides = (enable > 0);
+	}
+
+	IntType recent_search_get_tbx()
+	{
+		static IntType s_recentSearchTbx = null_;
+		if (s_recentSearchTbx == null_ || !instance_exists(s_recentSearchTbx))
+			s_recentSearchTbx = new_textbox(true, IntType(0), /*""*/ STR(0));
+		return s_recentSearchTbx;
+	}
+
+	void action_recent_search(ScopeAny self, VarType search)
+	{
+		g_recent_search = string(search);
+		recent_update(self);
+	}
+
 	void menu_gizmo_settings(ScopeAny self)
 	{
 		draw_set_font(sInt(font_label));
 		IntType menuw = max({ IntType(230), text_max_width({
+			StringType("viewoverlaysettings"),
+			StringType("viewoverlaycontrols"),
+			StringType("viewoverlayshapes"),
+			StringType("viewoverlayguides"),
 			StringType("viewgizmosettings"),
 			StringType("viewgizmolights"),
 			StringType("viewgizmocamera"),
@@ -1285,6 +1329,19 @@ namespace CppProject
 		}) + IntType(56) });
 		sVar(dw) = menuw;
 		sVar(dy) += IntType(12);
+		draw_label(self, { text_get({ StringType("viewoverlaysettings") }), sVar(dx), sVar(dy), fa_left, fa_bottom, global::c_text_tertiary, global::a_text_tertiary, sInt(font_label) });
+		sVar(dy) += IntType(8);
+		tab_control_switch(self);
+		draw_switch(self, StringType("viewoverlaycontrols"), sVar(dx), sVar(dy), g_setting_overlay_view_controls, IntType(3114));
+		tab_next(self);
+		tab_control_switch(self);
+		draw_switch(self, StringType("viewoverlayshapes"), sVar(dx), sVar(dy), g_setting_overlay_view_shapes, IntType(3115));
+		tab_next(self);
+		tab_control_switch(self);
+		draw_switch(self, StringType("viewoverlayguides"), sVar(dx), sVar(dy), g_setting_overlay_timeline_guides, IntType(3116), StringType("viewoverlayguidestip"));
+		tab_next(self);
+		draw_divide(sVar(content_x), sVar(dy), sVar(content_width));
+		sVar(dy) += IntType(18);
 		draw_label(self, { text_get({ StringType("viewgizmosettings") }), sVar(dx), sVar(dy), fa_left, fa_bottom, global::c_text_tertiary, global::a_text_tertiary, sInt(font_label) });
 		sVar(dy) += IntType(8);
 		struct GizmoToggleItem { const char* key; BoolType val; IntType scriptId; };
@@ -9230,6 +9287,9 @@ namespace CppProject
 		// Custom model IK chain length (1..8, default 2 = classic 2-bone limb IK)
 		IntType ik_chain_length = 2;
 
+		// Camera aspect ratio multiplier override (default 1.0, range 0.1..10.0)
+		RealType cam_aspect = 1.0;
+
 		// Custom model bend bone selector & popup editor constraints
 		QString custom_bend_bone_sid;
 		QString custom_bend_bone_name;
@@ -10337,6 +10397,8 @@ namespace CppProject
 				out.pbr_face_mask = (p >= 0.5) ? d1.pbr_face_mask : d0.pbr_face_mask;
 			}
 
+			out.cam_aspect = std::clamp((double)lerpf(d0.cam_aspect, d1.cam_aspect), 0.1, 10.0);
+
 			g_tlExtMap[self->id] = out;
 		}
 		else if (kfCur != null_)
@@ -10404,6 +10466,7 @@ namespace CppProject
 		    ext.pbr_disp_res > 0 || ext.pbr_pom_samples > 0 || ext.pbr_normal_strength >= 0.0 ||
 		    (ext.pbr_face_mask & 63) != 63 ||
 		    ext.ik_chain_length != 2 ||
+		    std::abs((double)ext.cam_aspect - 1.0) > 1e-4 ||
 		    !ext.custom_bend_bone_sid.isEmpty() ||
 		    !ext.custom_bend_bone_name.isEmpty() ||
 		    CustomBendConfigNonDefault(ext) ||
@@ -10750,6 +10813,8 @@ namespace CppProject
 		}
 		if (ext.ik_chain_length != 2 || writeAllFlags)
 			json_save_var(StringType("ik_chain_length"), ext.ik_chain_length);
+		if (std::abs((double)ext.cam_aspect - 1.0) > 1e-4 || writeAllFlags)
+			json_save_var(StringType("cam_aspect"), ext.cam_aspect);
 		if (!ext.custom_bend_bone_sid.isEmpty() || !ext.custom_bend_bone_name.isEmpty() || CustomBendConfigNonDefault(ext))
 		{
 			if (!ext.custom_bend_bone_sid.isEmpty())
@@ -10992,6 +11057,7 @@ namespace CppProject
 		ext.pbr_face_mask = ((IntType)value_get_real(DsMap(extmap).Value(StringType("pbr_face_mask")), ext.pbr_face_mask)) & IntType(63);
 
 		ext.ik_chain_length = (IntType)std::clamp((int)value_get_real(DsMap(extmap).Value(StringType("ik_chain_length")), ext.ik_chain_length), 1, 8);
+		ext.cam_aspect = std::clamp((double)value_get_real(DsMap(extmap).Value(StringType("cam_aspect")), ext.cam_aspect), 0.1, 10.0);
 		StringType savedBendSid = value_get_string(DsMap(extmap).Value(StringType("custom_bend_bone_sid")), /*""*/ STR(0));
 		if (savedBendSid != /*""*/ STR(0))
 			ext.custom_bend_bone_sid = savedBendSid.QStr();
@@ -12467,6 +12533,30 @@ namespace CppProject
 		if (HasTlExt(tlId))
 			return (IntType)std::clamp((int)GetTlExt(tlId).ik_chain_length, 1, 8);
 		return IntType(2);
+	}
+
+	// ID 3113: Camera aspect ratio multiplier override (0.1..10.0, default 1.0)
+	void action_tl_ext_cam_aspect(ScopeAny self, VarType val, VarType add)
+	{
+		RealType addMul = (RealType)add;
+		EditSelectedFrameExt(self, [val, addMul](TlExtData& ed) {
+			ed.cam_aspect = std::clamp((double)ed.cam_aspect * (double)addMul + (double)val, 0.1, 10.0);
+		}, 3113, true);
+	}
+
+	RealType tl_ext_get_cam_aspect(IntType tlId)
+	{
+		if (tlId > 0 && HasTlExt(tlId))
+			return std::clamp((double)GetTlExt(tlId).cam_aspect, 0.1, 10.0);
+		return 1.0;
+	}
+
+	IntType tl_ext_get_cam_aspect_tbx()
+	{
+		static IntType s_camAspectTbx = null_;
+		if (s_camAspectTbx == null_ || !instance_exists(s_camAspectTbx))
+			s_camAspectTbx = new_textbox_ndecimals();
+		return s_camAspectTbx;
 	}
 
 	static BoolType IsStrictDescendantInSameModel(IntType ancestorTl, IntType candidateTl)

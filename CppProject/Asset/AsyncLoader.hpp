@@ -218,6 +218,8 @@ namespace CppProject
 		QVector<UIItemInfo> trackedItems_;
 		QHash<IntType, int> pendingResCounts_;
 		QVector<std::shared_ptr<std::atomic<bool>>> activeCancelFlags_;
+		QStringList deferredTempDirs_;
+		QString unzipBaseDir_;
 
 		// Pre-decoded image cache (keyed by NormalizePathKey)
 		mutable std::mutex imgCacheMutex_;
@@ -232,6 +234,9 @@ namespace CppProject
 		bool hadActiveWork_ = false;
 		bool drawerOpen_ = false;
 		bool mouseOverUI_ = false;
+		bool cancelBtnPressed_ = false;
+		bool drawerCancelBtnPressed_ = false;
+		bool pillPressed_ = false;
 		bool taskbarActive_ = false;
 		bool preservingProjectReset_ = false;
 		int syncResLoadDepth_ = 0;

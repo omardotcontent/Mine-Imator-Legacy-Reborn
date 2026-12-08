@@ -779,6 +779,18 @@ namespace CppProject
 		return 0.0;
 	}
 	
+	void block_tile_entity_bed(Scope<obj_builder_thread> self, IntType map)
+	{
+		VarType colorid = DsMap(map).Value(/*"color"*/ STR(1014));
+		if (!is_real(colorid) || global::minecraft_swatch_dyes == null_ || !instance_exists(global::minecraft_swatch_dyes))
+			return;
+		IntType ci = (IntType)colorid;
+		if (ci < IntType(0) || ci >= ObjType(obj_swatch, global::minecraft_swatch_dyes)->size)
+			return;
+		RealType newstate = block_set_state_id_value(self->block_current, self->block_state_id_current, /*"color"*/ STR(1014), ObjType(obj_swatch, global::minecraft_swatch_dyes)->color_names.Value(ci));
+		builder_set_state_id(self, self->build_pos_x, self->build_pos_y, self->build_pos_z, (IntType)newstate);
+	}
+
 	void block_tile_entity_banner(Scope<obj_builder_thread> self, IntType map)
 	{
 		VarType patterns, base;

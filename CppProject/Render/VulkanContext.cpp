@@ -1211,6 +1211,20 @@ namespace CppProject
 				imgCount = caps.maxImageCount;
 
 			VkSwapchainKHR oldSc = swapchain;
+			if (oldSc != VK_NULL_HANDLE && r.device != VK_NULL_HANDLE)
+				r.pvkDeviceWaitIdle(r.device);
+
+			VkCompositeAlphaFlagBitsKHR compAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+			if (!(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR))
+			{
+				if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+					compAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+				else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR)
+					compAlpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+				else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR)
+					compAlpha = VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
+			}
+
 			VkSwapchainCreateInfoKHR sci = {};
 			sci.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
 			sci.surface = surface;
@@ -1222,7 +1236,7 @@ namespace CppProject
 			sci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 			sci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 			sci.preTransform = caps.currentTransform;
-			sci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+			sci.compositeAlpha = compAlpha;
 			sci.presentMode = pMode;
 			sci.clipped = VK_TRUE;
 			sci.oldSwapchain = oldSc;

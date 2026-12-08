@@ -4,6 +4,25 @@ Notable changes in **Mine-Imator: Legacy Reborn**, based on repository history a
 
 ---
 
+## `v1.1.2` (2026-12-09 — Windows Vulkan Startup Fix, Asset Import & Async Model Fixes, & Community Build Ports)
+
+- **Windows Vulkan Startup & Swapchain Fixes**:
+  - Fixed Windows startup order in `AppHandler.cpp` so selecting **Vulkan (Experimental)** initializes `VulkanContext` and loads Vulkan GPU resources/shaders *before* the `#if API_D3D11` block (previously D3D11 initialized first, causing Vulkan's `App->LoadResources()` call to early-return with null Vulkan shaders/textures and fail to open).
+  - Fixed `ClampBackend` fallback on Windows (`RendererBackend.cpp`), matched `Shader.cpp` uniform stripping across Windows/Linux for SPIR-V SHA-256 cache parity, explicitly linked `Vulkan::Headers` in Windows CI CMake (`CMakeLists.txt`), and hardened `VulkanSwapchain::EnsureSwapchain` (`vkDeviceWaitIdle` before destroying old swapchains + `supportedCompositeAlpha` fallback).
+- **`.miobject` & Mine-imator Asset Import Fixes**:
+  - Replaced worker-thread `lib_unzip`/`StringType` calls in `AsyncLoader.cpp` with a pure-Qt `UnzipArchiveQt` helper and main-thread-captured `unzipBaseDir_`, eliminating concurrent unsynchronized mutations of Mine-imator's `StringType` table.
+  - Guarded `temp_update_model_timeline_tree` (`Scripts65.cpp`) against deleting unkeyframed model part timelines while `.mimodel`/rig resources are still pending asynchronously.
+  - Fixed `AsyncLoader::RefreshAfterResourceLoaded` ordering so model timelines bind `model_part` *before* rebuilding part shapes, and added missing refreshes for `shape_tex*`, `text_font`, `bench_settings->model`, `tl_update_scenery_part`, `temp_update_armor`, and timeline-level texture/font overrides.
+  - Fixed `.zip` asset detection priority (preferring `.miproject`/`.miobject`/`.miparticles` over embedded `.mimodel`/schematics), deferred temp-extract cleanup until queued resources finish, stripped UTF-8 BOMs from JSON project/asset files, validated assets before recording undo history, and removed the duplicate `;` in `file_dialog_open_asset` / `window_drop_enter`.
+- **Async Model Loading Reliability**:
+  - Fixed accidental cancellation when dragging in the viewport/timeline and releasing over the bottom-right progress pill/drawer by requiring mouse press-start tracking on cancel & drawer buttons.
+  - Fixed external model bundling when `saveFolder` is empty and ensured newly loaded scene & workbench models immediately become visible upon completion.
+- **Ported from Mine-Imator Community Build (`v1.1.0`)**:
+  - **Core Fixes**: Added `block_tile_entity_bed` for legacy schematic bed dye colors, increased `tl_update_ik` convergence passes (up to 3 with early exit) for chained IK targets, fixed camera lens gizmo scaling, and added scale-corrected Camera Frustum / DOF / Point Light / Spotlight range & fade visual guides.
+  - **QoL Features**: Added **Recent projects search** bar on the startup screen, **Select locked parent** option in Interface settings & viewport picking, keyframeable **Camera Aspect multiplier** override (`TlExtData::cam_aspect`), and viewport **Overlays** toggles (`Transform controls`, `Object wireframes`, `Camera & light guides`) in the Gizmos/Overlays menu with `settings.midata` persistence.
+
+---
+
 ## `v1.1.1` (2026-12-06 — Async Asset Loading, UI Scale & Viewport FOV, World Importer 26.3, & FMEA Hardening)
 
 - **Non-Blocking Multi-Threaded Asset & Project Loading (`AsyncLoader`)**:

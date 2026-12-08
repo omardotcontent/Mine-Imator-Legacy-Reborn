@@ -404,6 +404,10 @@ namespace CppProject
 				extern BoolType g_setting_gizmo_volume;
 				extern BoolType g_setting_gizmo_hdr_light;
 				extern BoolType g_setting_gizmo_modifiers;
+				extern BoolType g_setting_select_locked_parent;
+				extern BoolType g_setting_overlay_view_controls;
+				extern BoolType g_setting_overlay_view_shapes;
+				extern BoolType g_setting_overlay_timeline_guides;
 				g_setting_gizmo_lights = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_lights")), g_setting_gizmo_lights) > 0;
 				g_setting_gizmo_camera = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_camera")), g_setting_gizmo_camera) > 0;
 				g_setting_gizmo_environment = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_environment")), g_setting_gizmo_environment) > 0;
@@ -416,6 +420,10 @@ namespace CppProject
 				g_setting_gizmo_volume = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_volume")), g_setting_gizmo_volume) > 0;
 				g_setting_gizmo_hdr_light = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_hdr_light")), g_setting_gizmo_hdr_light) > 0;
 				g_setting_gizmo_modifiers = value_get_real(DsMap(interfacemap).Value(StringType("gizmo_modifiers")), g_setting_gizmo_modifiers) > 0;
+				g_setting_select_locked_parent = value_get_real(DsMap(interfacemap).Value(StringType("select_locked_parent")), g_setting_select_locked_parent) > 0;
+				g_setting_overlay_view_controls = value_get_real(DsMap(interfacemap).Value(StringType("overlay_view_controls")), g_setting_overlay_view_controls) > 0;
+				g_setting_overlay_view_shapes = value_get_real(DsMap(interfacemap).Value(StringType("overlay_view_shapes")), g_setting_overlay_view_shapes) > 0;
+				g_setting_overlay_timeline_guides = value_get_real(DsMap(interfacemap).Value(StringType("overlay_timeline_guides")), g_setting_overlay_timeline_guides) > 0;
 				sVar(setting_camera_lock_mouse) = value_get_real(DsMap(interfacemap).Value(/*"camera_lock_mouse"*/ STR(3013)), sVar(setting_camera_lock_mouse));
 				window_mouse_set_permission(sVar(setting_camera_lock_mouse));
 				sVar(setting_place_new) = value_get_real(DsMap(interfacemap).Value(/*"place_new"*/ STR(3014)), sVar(setting_place_new));
@@ -955,6 +963,10 @@ namespace CppProject
 		extern BoolType g_setting_gizmo_volume;
 		extern BoolType g_setting_gizmo_hdr_light;
 		extern BoolType g_setting_gizmo_modifiers;
+		extern BoolType g_setting_select_locked_parent;
+		extern BoolType g_setting_overlay_view_controls;
+		extern BoolType g_setting_overlay_view_shapes;
+		extern BoolType g_setting_overlay_timeline_guides;
 		json_save_var_bool(StringType("gizmo_lights"), g_setting_gizmo_lights);
 		json_save_var_bool(StringType("gizmo_camera"), g_setting_gizmo_camera);
 		json_save_var_bool(StringType("gizmo_environment"), g_setting_gizmo_environment);
@@ -963,6 +975,10 @@ namespace CppProject
 		json_save_var_bool(StringType("gizmo_folder"), g_setting_gizmo_folder);
 		json_save_var_bool(StringType("gizmo_bones"), g_setting_gizmo_bones);
 		json_save_var_bool(StringType("gizmo_custom_bones"), g_setting_gizmo_custom_bones);
+		json_save_var_bool(StringType("select_locked_parent"), g_setting_select_locked_parent);
+		json_save_var_bool(StringType("overlay_view_controls"), g_setting_overlay_view_controls);
+		json_save_var_bool(StringType("overlay_view_shapes"), g_setting_overlay_view_shapes);
+		json_save_var_bool(StringType("overlay_timeline_guides"), g_setting_overlay_timeline_guides);
 		json_save_var_bool(StringType("gizmo_mirror"), g_setting_gizmo_mirror);
 		json_save_var_bool(StringType("gizmo_volume"), g_setting_gizmo_volume);
 		json_save_var_bool(StringType("gizmo_hdr_light"), g_setting_gizmo_hdr_light);

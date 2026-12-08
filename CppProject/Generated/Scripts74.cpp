@@ -374,9 +374,14 @@ namespace CppProject
 		}
 		if (tl > IntType(0))
 		{
-			if (!(global::tl_edit > 0) && !keyboard_check(vk_control))
-				while (idVar(tl, parent) != global::_app->id && !(idVar(idVar(tl, parent), lock) > 0) && tl_update_list_filter(idVar(tl, parent)))
+			extern BoolType g_setting_select_locked_parent;
+			if ((!(global::tl_edit > 0) && !keyboard_check(vk_control)) || (g_setting_select_locked_parent && idVar(tl, lock) > 0))
+			{
+				while (idVar(tl, parent) != global::_app->id && ((g_setting_select_locked_parent && idVar(tl, lock) > 0) ? (idVar(idVar(tl, parent), lock) > 0) : !(idVar(idVar(tl, parent), lock) > 0)) && tl_update_list_filter(idVar(tl, parent)))
 					tl = idVar(tl, parent);
+			}
+			if (g_setting_select_locked_parent && idVar(tl, lock) > 0 && idVar(tl, parent) != global::_app->id)
+				tl = idVar(tl, parent);
 			
 			action_tl_select(self, tl);
 			if (sVar(setting_timeline_select_jump) > 0)

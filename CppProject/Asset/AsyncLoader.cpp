@@ -20,6 +20,9 @@
 #include <algorithm>
 #include <cmath>
 
+#define ZIP_STATIC
+#include <zip.h>
+
 namespace CppProject
 {
 	extern IntType json_load_from_doc(const QJsonDocument& loadDoc, IntType typeMapId = 0);
@@ -47,17 +50,111 @@ namespace CppProject
 				extLower == "bmp" || extLower == "tga" || extLower == "webp";
 		}
 
+		QByteArray StripUtf8Bom(const QByteArray& bytes)
+		{
+			if (bytes.size() >= 3 &&
+				(uchar)bytes[0] == 0xEF &&
+				(uchar)bytes[1] == 0xBB &&
+				(uchar)bytes[2] == 0xBF)
+				return bytes.mid(3);
+			return bytes;
+		}
+
+		// Thread-safe zip extraction using pure QString/libzip (never touches Mine-imator's non-thread-safe StringType table)
+		int UnzipArchiveQt(const QString& src, const QString& dst, std::atomic<bool>* cancelFlag = nullptr)
+		{
+			int err = 0;
+			const QByteArray srcUtf8 = QFile::encodeName(src);
+			struct zip* za = zip_open(srcUtf8.constData(), 0, &err);
+			if (!za)
+				return -1;
+
+			const zip_int64_t numEntries = zip_get_num_entries(za, 0);
+			int files = 0;
+			int numFiles = (int)numEntries;
+			for (zip_int64_t i = 0; i < numEntries; i++)
+			{
+				if (cancelFlag && cancelFlag->load(std::memory_order_relaxed))
+				{
+					zip_close(za);
+					return -2;
+				}
+				struct zip_stat sb;
+				if (zip_stat_index(za, (zip_uint64_t)i, 0, &sb) != 0)
+					continue;
+
+				const QString rawName = QString::fromUtf8(sb.name);
+				if (rawName.endsWith('/'))
+				{
+					numFiles--;
+					continue;
+				}
+				const QString relName = QDir::cleanPath(rawName);
+				if (relName.isEmpty() || relName == "." || relName.startsWith("..") || QDir::isAbsolutePath(relName))
+				{
+					numFiles--;
+					continue;
+				}
+				const QString fileName = QDir(dst).filePath(relName);
+				const QFileInfo info(fileName);
+				if (!QDir(info.path()).exists())
+					QDir().mkpath(info.path());
+
+				struct zip_file* zf = zip_fopen_index(za, (zip_uint64_t)i, 0);
+				if (!zf)
+					continue;
+				QFile file(fileName);
+				AddPerms(file);
+				if (!file.open(QFile::WriteOnly))
+				{
+					zip_fclose(zf);
+					continue;
+				}
+
+				int64_t sum = 0;
+				bool readErr = false;
+				char buf[8192];
+				while (sum < (int64_t)sb.size)
+				{
+					const zip_int64_t readNum = zip_fread(zf, buf, sizeof(buf));
+					if (readNum <= 0)
+					{
+						readErr = true;
+						break;
+					}
+					if (file.write(buf, readNum) < 0)
+					{
+						readErr = true;
+						break;
+					}
+					sum += readNum;
+				}
+				file.close();
+				zip_fclose(zf);
+				if (!readErr)
+					files++;
+			}
+
+			if (zip_close(za) < 0)
+				return -1;
+			return (files > 0 || numFiles == 0) ? 1 : -1;
+		}
+
 		QString FindFileInDirByExtensions(const QString& dirPath, const QStringList& exts)
 		{
 			QDir dir(dirPath);
 			if (!dir.exists())
 				return {};
-			const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Readable);
-			for (const QFileInfo& fi : entries)
+			const QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Readable, QDir::Name);
+			// Match in extension priority order so .miproject / .miobject / .miparticles beat bundled .mimodel/.schematic files
+			for (const QString& wantedExt : exts)
 			{
-				const QString suffix = "." + fi.suffix().toLower();
-				if (exts.contains(suffix))
-					return fi.absoluteFilePath();
+				for (const QFileInfo& fi : entries)
+				{
+					const QString suffix = "." + fi.suffix().toLower();
+					if (suffix == wantedExt)
+						return fi.absoluteFilePath();
+				}
 			}
 			return {};
 		}
@@ -74,19 +171,33 @@ namespace CppProject
 			if (!found.isEmpty())
 				return found;
 			QDir dir(rootDir);
-			const QFileInfoList subdirs = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+			const QFileInfoList subdirs = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
 			for (const QFileInfo& sub : subdirs)
 			{
 				found = FindFileInDirByExtensions(sub.absoluteFilePath(), kAssetExts);
 				if (!found.isEmpty())
 					return found;
 			}
+			// Check one level deeper for zips with nested wrapper folders
+			for (const QFileInfo& sub : subdirs)
+			{
+				QDir subDir(sub.absoluteFilePath());
+				const QFileInfoList nested = subDir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+				for (const QFileInfo& n : nested)
+				{
+					found = FindFileInDirByExtensions(n.absoluteFilePath(), kAssetExts);
+					if (!found.isEmpty())
+						return found;
+				}
+			}
 			return {};
 		}
 
-		QString MakeUniqueTempSubdir(const QString& prefix, uint64_t id)
+		QString MakeUniqueTempSubdir(const QString& baseDir, const QString& prefix, uint64_t id)
 		{
-			QString base = StringType(unzip_directory).QStr();
+			QString base = baseDir;
+			if (base.isEmpty())
+				base = QDir::tempPath() + "/mi_async_unzip/";
 			if (!base.endsWith('/') && !base.endsWith('\\'))
 				base += '/';
 			QString path = base + prefix + "_" + QString::number((qulonglong)id) + "/";
@@ -108,6 +219,10 @@ namespace CppProject
 
 	void AsyncLoader::Start()
 	{
+		// Capture unzip_directory on main thread before workers ever touch it (StringType is not thread-safe)
+		if (unzipBaseDir_.isEmpty())
+			unzipBaseDir_ = StringType(unzip_directory).QStr();
+
 		std::lock_guard<std::mutex> lock(mutex_);
 		if (started_)
 			return;
@@ -155,6 +270,9 @@ namespace CppProject
 		activePack_.reset();
 		trackedItems_.clear();
 		pendingResCounts_.clear();
+		for (const QString& dir : deferredTempDirs_)
+			CleanupTempDir(dir);
+		deferredTempDirs_.clear();
 		ClearPredecodedImages();
 	}
 
@@ -302,6 +420,9 @@ namespace CppProject
 			activePack_.reset();
 		}
 
+		for (const QString& dir : deferredTempDirs_)
+			tempDirsToClean.append(dir);
+		deferredTempDirs_.clear();
 		for (const QString& dir : tempDirsToClean)
 			CleanupTempDir(dir);
 
@@ -325,6 +446,9 @@ namespace CppProject
 		doneFadeTimer_ = 0.0;
 		hadActiveWork_ = false;
 		drawerOpen_ = false;
+		cancelBtnPressed_ = false;
+		drawerCancelBtnPressed_ = false;
+		pillPressed_ = false;
 		UpdateTaskbarProgress();
 
 		if (showToast && hadWork && global::_app)
@@ -682,18 +806,29 @@ namespace CppProject
 				const QString ext = "." + fi.suffix().toLower();
 				if (ext == ".zip")
 				{
-					QString extractDir = MakeUniqueTempSubdir("proj", task.id);
+					QString extractDir = MakeUniqueTempSubdir(unzipBaseDir_, "proj", task.id);
 					res.tempExtractDir = extractDir;
-					if (lib_unzip(StringType(projPath), StringType(extractDir)) < 0)
+					const int uz = UnzipArchiveQt(projPath, extractDir, task.cancelFlag.get());
+					if (uz == -2 || isCancelled()) { res.cancelled = true; return res; }
+					if (uz < 0)
 					{
 						res.errorKey = "erroropenprojectzip";
 						return res;
 					}
-					if (isCancelled()) { res.cancelled = true; return res; }
 					static const QStringList kProjExts = { ".miproject", ".mproj", ".mani" };
 					QString found = FindFileInDirByExtensions(extractDir, kProjExts);
 					if (found.isEmpty())
 						found = FindFileInDirByExtensions(QDir(extractDir).filePath(fi.completeBaseName()), kProjExts);
+					if (found.isEmpty())
+					{
+						QDir ed(extractDir);
+						for (const QFileInfo& sub : ed.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+						{
+							found = FindFileInDirByExtensions(sub.absoluteFilePath(), kProjExts);
+							if (!found.isEmpty())
+								break;
+						}
+					}
 					if (found.isEmpty())
 					{
 						res.errorKey = "erroropenprojectzip";
@@ -722,7 +857,7 @@ namespace CppProject
 				if (isJsonProj)
 				{
 					QJsonParseError err;
-					res.jsonDoc = QJsonDocument::fromJson(bytes, &err);
+					res.jsonDoc = QJsonDocument::fromJson(StripUtf8Bom(bytes), &err);
 					if (err.error != QJsonParseError::NoError || !res.jsonDoc.isObject())
 					{
 						res.errorKey = "errorfilecorrupted";
@@ -753,14 +888,15 @@ namespace CppProject
 				QString ext = "." + fi.suffix().toLower();
 				if (ext == ".zip")
 				{
-					QString extractDir = MakeUniqueTempSubdir("asset", task.id);
+					QString extractDir = MakeUniqueTempSubdir(unzipBaseDir_, "asset", task.id);
 					res.tempExtractDir = extractDir;
-					if (lib_unzip(StringType(assetPath), StringType(extractDir)) < 0)
+					const int uz = UnzipArchiveQt(assetPath, extractDir, task.cancelFlag.get());
+					if (uz == -2 || isCancelled()) { res.cancelled = true; return res; }
+					if (uz < 0)
 					{
 						res.errorKey = "erroropenassetzip";
 						return res;
 					}
-					if (isCancelled()) { res.cancelled = true; return res; }
 					QString found = FindFirstAssetInUnzipDir(extractDir);
 					if (!found.isEmpty())
 					{
@@ -794,7 +930,7 @@ namespace CppProject
 					f.close();
 					if (isCancelled()) { res.cancelled = true; return res; }
 					QJsonParseError err;
-					res.jsonDoc = QJsonDocument::fromJson(bytes, &err);
+					res.jsonDoc = QJsonDocument::fromJson(StripUtf8Bom(bytes), &err);
 					if (err.error != QJsonParseError::NoError || !res.jsonDoc.isObject())
 					{
 						res.errorKey = "errorfilecorrupted";
@@ -882,7 +1018,7 @@ namespace CppProject
 				if (task.externalMesh)
 				{
 					const bool isAbs = QDir::isAbsolutePath(task.filename);
-					if (isAbs || task.loadFolder != task.saveFolder)
+					if (!task.saveFolder.isEmpty() && (isAbs || task.loadFolder != task.saveFolder))
 					{
 						const QString bundled = ImportMeshFiles(effPath, task.saveFolder);
 						if (bundled.isEmpty())
@@ -1000,20 +1136,21 @@ namespace CppProject
 
 				if (task.resType == e_res_type_PACK_UNZIPPED)
 				{
-					res.tempExtractDir = StringType(unzip_directory).QStr();
+					res.tempExtractDir = unzipBaseDir_;
 					PredecodePackImages(res.tempExtractDir, res.predecodedImages, task.cancelFlag.get());
 					res.ok = true;
 				}
 				else
 				{
-					QString extractDir = MakeUniqueTempSubdir("pack", task.id);
+					QString extractDir = MakeUniqueTempSubdir(unzipBaseDir_, "pack", task.id);
 					res.tempExtractDir = extractDir;
-					if (lib_unzip(StringType(task.srcPath), StringType(extractDir)) < 0)
+					const int uz = UnzipArchiveQt(task.srcPath, extractDir, task.cancelFlag.get());
+					if (uz == -2 || isCancelled()) { res.cancelled = true; return res; }
+					if (uz < 0)
 					{
 						res.errorKey = "errorunzippack";
 						return res;
 					}
-					if (isCancelled()) { res.cancelled = true; return res; }
 					PredecodePackImages(extractDir, res.predecodedImages, task.cancelFlag.get());
 					if (isCancelled()) { res.cancelled = true; return res; }
 					res.ok = true;
@@ -1073,6 +1210,12 @@ namespace CppProject
 		if (IsBusy())
 			return;
 		ClearPredecodedImages();
+		if (!deferredTempDirs_.isEmpty())
+		{
+			for (const QString& dir : deferredTempDirs_)
+				CleanupTempDir(dir);
+			deferredTempDirs_.clear();
+		}
 		if (hadActiveWork_)
 		{
 			doneFadeTimer_ = 1.3;
@@ -1093,8 +1236,13 @@ namespace CppProject
 		{
 			if (self->model == resId)
 			{
-				temp_update(ScopeAny(self));
-				// Attach or rebuild timeline parts for timelines using this model
+				// 1. Update template model_file / model_block_map / pattern first
+				temp_update_model(ScopeAny(self));
+				if (self->type == e_temp_type_BODYPART)
+					temp_update_model_part(ScopeAny(self));
+
+				// 2. Attach or rebuild model timeline parts BEFORE rebuilding shapes
+				//    (otherwise tl->model_part is still null during tl_update_model_shape, leaving parts invisible!)
 				bool hasUnpopulatedTimeline = false;
 				withAll(obj_timeline, self->id)
 				{
@@ -1104,27 +1252,75 @@ namespace CppProject
 							hasUnpopulatedTimeline = true;
 					}
 				}
-				if (hasUnpopulatedTimeline)
+				if (hasUnpopulatedTimeline || self->load_update_tree)
+				{
 					temp_update_model_timeline_tree(ScopeAny(self));
+					self->load_update_tree = false;
+				}
 				else
 					temp_update_model_timeline_parts(ScopeAny(self));
+
+				// 3. Rebuild model shapes, rotation point, display name, and every referencing timeline
+				temp_update_model_shape(ScopeAny(self));
+				temp_update_rot_point(ScopeAny(self));
+				temp_update_display_name(ScopeAny(self));
+
+				withAll(obj_timeline, self->id)
+				{
+					if (self->temp == self.otherId)
+					{
+						tl_update_model_shape(ScopeAny(self));
+						tl_update_value_types(ScopeAny(self));
+						tl_update_values(ScopeAny(self));
+						tl_update_type_name(ScopeAny(self));
+						tl_update_display_name(ScopeAny(self));
+						self->update_matrix = true;
+					}
+				}
 			}
-			else if (self->scenery == resId)
+			if (self->scenery == resId)
 			{
 				temp_update_display_name(ScopeAny(self));
 				temp_update_rot_point(ScopeAny(self));
+				withAll(obj_timeline, self->id)
+				{
+					if (self->temp == self.otherId || (self->part_of != null_ && instance_exists(self->part_of) && idVar(self->part_of, temp) == self.otherId))
+					{
+						if (self->part_of != null_)
+							tl_update_scenery_part(ScopeAny(self));
+						self->update_matrix = true;
+					}
+				}
 			}
-			else if (self->model_tex == resId || self->model_tex_material == resId || self->model_tex_normal == resId)
+			if (self->model_tex == resId || self->model_tex_material == resId || self->model_tex_normal == resId)
 			{
 				temp_update_model_shape(ScopeAny(self));
+				if (self->pattern_type != /*""*/ STR(0))
+					array_add(VarType::CreateRef(global::pattern_update), self->id);
+				temp_update_armor(self->id);
 			}
-			else if (self->item_tex == resId || self->item_tex_material == resId || self->item_tex_normal == resId)
+			if (self->shape_tex == resId || self->shape_tex_material == resId || self->shape_tex_normal == resId)
+			{
+				temp_update_shape(ScopeAny(self));
+				temp_update_display_name(ScopeAny(self));
+			}
+			if (self->item_tex == resId || self->item_tex_material == resId || self->item_tex_normal == resId)
 			{
 				render_generate_item(ScopeAny(self));
 			}
-			else if (self->block_tex == resId || self->block_tex_material == resId || self->block_tex_normal == resId)
+			if (self->block_tex == resId || self->block_tex_material == resId || self->block_tex_normal == resId)
 			{
+				if (self->type == e_temp_type_BLOCK)
+					temp_update_block(ScopeAny(self));
 				temp_update_display_name(ScopeAny(self));
+			}
+			if (self->text_font == resId)
+			{
+				withAll(obj_timeline, self->id)
+				{
+					if (self->temp == self.otherId && self->type == e_tl_type_TEXT)
+						tl_update_values(ScopeAny(self));
+				}
 			}
 		}
 
@@ -1138,13 +1334,45 @@ namespace CppProject
 			}
 		}
 
-		// Refresh bench preview item if needed
+		// Refresh workbench preview for models, textures, items, shapes, and scenery
 		if (global::_app && instance_exists(global::_app->bench_settings))
 		{
 			withOne(obj_bench_settings, global::_app->bench_settings, self->id)
 			{
-				if (self->item_tex == resId)
+				bool benchUpdated = false;
+				if (self->model == resId)
+				{
+					temp_update_model(ScopeAny(self));
+					temp_update_model_shape(ScopeAny(self));
+					if (instance_exists(self->preview))
+					{
+						withOne(obj_preview, self->preview, self->id)
+							preview_reset_view(ScopeAny(self));
+					}
+					benchUpdated = true;
+				}
+				if (self->model_tex == resId || self->model_tex_material == resId || self->model_tex_normal == resId)
+				{
+					temp_update_model_shape(ScopeAny(self));
+					benchUpdated = true;
+				}
+				if (self->shape_tex == resId || self->shape_tex_material == resId || self->shape_tex_normal == resId)
+				{
+					temp_update_shape(ScopeAny(self));
+					benchUpdated = true;
+				}
+				if (self->item_tex == resId || self->item_tex_material == resId || self->item_tex_normal == resId)
+				{
 					render_generate_item(ScopeAny(self));
+					benchUpdated = true;
+				}
+				if (self->scenery == resId)
+				{
+					temp_update_rot_point(ScopeAny(self));
+					benchUpdated = true;
+				}
+				if (benchUpdated && instance_exists(self->preview))
+					ObjType(obj_preview, self->preview)->update = true;
 			}
 		}
 
@@ -1161,13 +1389,21 @@ namespace CppProject
 			}
 		}
 
-		// Refresh text timelines when a font finishes loading
-		if (resType == e_res_type_FONT)
+		// Refresh timeline-level font & texture overrides
+		if (resType == e_res_type_FONT || resType == e_res_type_TEXTURE || resType == e_res_type_SKIN ||
+			resType == e_res_type_DOWNLOADED_SKIN || resType == e_res_type_PACK)
 		{
 			withAll(obj_timeline, self->id)
 			{
-				if (self->type == e_tl_type_TEXT)
+				if (self->type == e_tl_type_TEXT && resType == e_res_type_FONT)
 					tl_update_values(ScopeAny(self));
+				else if (self->glint_tex == resId ||
+					self->value_default.Value(e_value_TEXTURE_OBJ) == resId ||
+					self->value_default.Value(e_value_TEXTURE_MATERIAL_OBJ) == resId ||
+					self->value_default.Value(e_value_TEXTURE_NORMAL_OBJ) == resId)
+				{
+					tl_update_values(ScopeAny(self));
+				}
 			}
 		}
 
@@ -1499,6 +1735,9 @@ namespace CppProject
 		global::render_samples = -IntType(1);
 		render_invalidate_shadow_cache();
 
+		if (!res.tempExtractDir.isEmpty())
+			deferredTempDirs_.append(res.tempExtractDir);
+
 		MarkItemCompleted(taskId);
 	}
 
@@ -1517,6 +1756,7 @@ namespace CppProject
 		if (res.isZipPack)
 		{
 			action_res_pack_load(self, StringType(res.srcPath));
+			CleanupTempDir(res.tempExtractDir);
 			MarkItemCompleted(taskId);
 			return;
 		}
@@ -1527,24 +1767,32 @@ namespace CppProject
 		// Non-JSON/non-legacy asset files dispatch to their normal async-enabled loaders
 		if (ext == StringType(".schem") || ext == StringType(".litematic") || ext == /*".schematic"*/ STR(816) || ext == /*".nbt"*/ STR(817) || ext == /*".blocks"*/ STR(818))
 		{
+			if (!res.tempExtractDir.isEmpty())
+				deferredTempDirs_.append(res.tempExtractDir);
 			action_lib_scenery_load(self, fn);
 			MarkItemCompleted(taskId);
 			return;
 		}
 		if (ext == StringType(".obj") || ext == StringType(".gltf") || ext == StringType(".glb") || ext == StringType(".bbmodel") || ext == StringType(".fbx") || ext == /*".mimodel"*/ STR(820) || ext == /*".json"*/ STR(821))
 		{
+			if (!res.tempExtractDir.isEmpty())
+				deferredTempDirs_.append(res.tempExtractDir);
 			action_res_model_load(self, fn);
 			MarkItemCompleted(taskId);
 			return;
 		}
 		if (ext == /*".mp3"*/ STR(823) || ext == /*".wav"*/ STR(824) || ext == /*".ogg"*/ STR(825) || ext == /*".flac"*/ STR(826) || ext == /*".wma"*/ STR(827) || ext == /*".m4a"*/ STR(828))
 		{
+			if (!res.tempExtractDir.isEmpty())
+				deferredTempDirs_.append(res.tempExtractDir);
 			action_res_sound_load(self, fn);
 			MarkItemCompleted(taskId);
 			return;
 		}
 		if (ext == /*".ttf"*/ STR(830))
 		{
+			if (!res.tempExtractDir.isEmpty())
+				deferredTempDirs_.append(res.tempExtractDir);
 			action_res_font_load(self, fn);
 			MarkItemCompleted(taskId);
 			return;
@@ -1552,20 +1800,22 @@ namespace CppProject
 		if (ext == /*".miframes"*/ STR(35) || ext == /*".keyframes"*/ STR(815))
 		{
 			action_tl_keyframes_load(self, fn);
+			CleanupTempDir(res.tempExtractDir);
 			MarkItemCompleted(taskId);
 			return;
 		}
 		if (ext == /*".png"*/ STR(10) || ext == /*".jpg"*/ STR(832) || ext == /*".jpeg"*/ STR(833) || ext == /*".dat"*/ STR(834) ||
 			ext == StringType(".mp4") || ext == StringType(".webm") || ext == StringType(".mov") || ext == StringType(".avi") || ext == StringType(".mkv") || ext == StringType(".gif"))
 		{
+			if (!res.tempExtractDir.isEmpty())
+				deferredTempDirs_.append(res.tempExtractDir);
 			ds_list_add({ ObjType(obj_popup, global::_app->popup_importimage)->filenames, fn });
 			popup_importimage_show(self, DsList(ObjType(obj_popup, global::_app->popup_importimage)->filenames).Value(IntType(0)));
 			MarkItemCompleted(taskId);
 			return;
 		}
 
-		// .miobject / .miparticles / .miproject / legacy .object
-		IntType hobj = history_set(self, ID_asset_load);
+		// .miobject / .miparticles / .miproject / legacy .object — validate BEFORE pushing undo history
 		IntType rootmap = null_;
 
 		if (!res.isLegacy)
@@ -1589,6 +1839,14 @@ namespace CppProject
 				MarkItemCompleted(taskId);
 				return;
 			}
+			else if (global::load_format < e_project_FORMAT_110_PRE_1)
+			{
+				error(/*"errorfilecorrupted"*/ STR(2379));
+				ds_map_destroy(rootmap);
+				CleanupTempDir(res.tempExtractDir);
+				MarkItemCompleted(taskId);
+				return;
+			}
 		}
 		else
 		{
@@ -1599,6 +1857,8 @@ namespace CppProject
 				return;
 			}
 		}
+
+		IntType hobj = history_set(self, ID_asset_load);
 
 		project_reset_loaded(self);
 		global::save_folder = global::_app->project_folder;
@@ -1696,6 +1956,9 @@ namespace CppProject
 		tl_update_matrix(self);
 		global::render_samples = -IntType(1);
 		render_invalidate_shadow_cache();
+
+		if (!res.tempExtractDir.isEmpty())
+			deferredTempDirs_.append(res.tempExtractDir);
 
 		MarkItemCompleted(taskId);
 	}
@@ -1819,12 +2082,13 @@ namespace CppProject
 		}
 
 		// Update bundled filename if ImportMeshFiles ran on the worker thread
-		if (res.externalMesh && !res.resolvedFilename.isEmpty())
+		const bool usedBundledSave = res.externalMesh && !res.resolvedFilename.isEmpty() && !res.saveFolder.isEmpty();
+		if (usedBundledSave)
 			ObjType(obj_resource, resId)->filename = StringType(res.resolvedFilename);
 
 		StringType prevLoad = global::load_folder;
 		StringType prevSave = global::save_folder;
-		global::load_folder = res.externalMesh ? StringType(res.saveFolder) : StringType(res.loadFolder);
+		global::load_folder = usedBundledSave ? StringType(res.saveFolder) : StringType(res.loadFolder);
 		global::save_folder = StringType(res.saveFolder);
 
 		syncResLoadDepth_++;
@@ -2358,17 +2622,20 @@ namespace CppProject
 		// Right-side buttons (Cancel + Expand chevron) when busy
 		RealType rightEdge = x + w - pad;
 		bool clickedCancel = false;
+		bool cancelHover = false;
 		if (busy)
 		{
 			const RealType cancelX = rightEdge - btnSize;
 			const RealType cancelY = cy - btnSize * 0.5;
-			const bool cancelHover = app_mouse_box(self, cancelX, cancelY, btnSize, btnSize);
+			cancelHover = app_mouse_box(self, cancelX, cancelY, btnSize, btnSize);
 			if (cancelHover)
 			{
 				draw_box(cancelX, cancelY, btnSize, btnSize, false, global::c_error, 0.22);
 				tip_set(self, text_get({ StringType("asyncloadcanceltooltip") }), cancelX, cancelY, btnSize, btnSize);
 				global::_app->mouse_cursor = cr_handpoint;
-				if (global::_app->mouse_left_released)
+				if (global::_app->mouse_left_pressed && global::_app->window_busy == /*""*/ STR(0))
+					cancelBtnPressed_ = true;
+				if (cancelBtnPressed_ && global::_app->mouse_left_released)
 					clickedCancel = true;
 			}
 			draw_image({ ID_spr_icons, icons_CLOSE_SMALL, cancelX + btnSize * 0.5, cancelY + btnSize * 0.5, 1.0, 1.0, cancelHover ? global::c_error : global::c_text_secondary, cancelHover ? 1.0 : global::a_text_secondary });
@@ -2385,6 +2652,11 @@ namespace CppProject
 			}
 			draw_image({ ID_spr_icons, drawerOpen_ ? icons_CHEVRON_DOWN_TINY : icons_CHEVRON_UP_TINY, chevX + btnSize * 0.5, chevY + btnSize * 0.5, 1.0, 1.0, global::c_text_secondary, global::a_text_secondary });
 			rightEdge = chevX - 6.0;
+		}
+		else
+		{
+			cancelBtnPressed_ = false;
+			pillPressed_ = false;
 		}
 
 		// Percentage label + progress bar
@@ -2419,16 +2691,25 @@ namespace CppProject
 		draw_set_font(global::_app->font_caption);
 		draw_label(self, { string_limit(StringType(labelText), maxTextW), textX, cy, fa_left, fa_middle, global::c_text_main, global::a_text_main, global::_app->font_caption });
 
-		// Click pill (excluding Cancel button) toggles the details drawer
+		// Click pill (excluding Cancel button) toggles the details drawer — only when press started on the control
 		if (clickedCancel)
 		{
+			cancelBtnPressed_ = false;
+			pillPressed_ = false;
 			CancelAll(self, true);
 		}
-		else if (busy && hoverAll && !clickedCancel)
+		else if (busy && hoverAll && !cancelHover)
 		{
 			global::_app->mouse_cursor = cr_handpoint;
-			if (global::_app->mouse_left_released)
+			if (global::_app->mouse_left_pressed && global::_app->window_busy == /*""*/ STR(0))
+				pillPressed_ = true;
+			if (pillPressed_ && global::_app->mouse_left_released)
 				drawerOpen_ = !drawerOpen_;
+		}
+		if (!global::_app->mouse_left)
+		{
+			cancelBtnPressed_ = false;
+			pillPressed_ = false;
 		}
 
 		draw_set_alpha(1.0);
@@ -2499,12 +2780,17 @@ namespace CppProject
 		if (cancelHover)
 		{
 			global::_app->mouse_cursor = cr_handpoint;
-			if (global::_app->mouse_left_released)
+			if (global::_app->mouse_left_pressed && global::_app->window_busy == /*""*/ STR(0))
+				drawerCancelBtnPressed_ = true;
+			if (drawerCancelBtnPressed_ && global::_app->mouse_left_released)
 			{
+				drawerCancelBtnPressed_ = false;
 				CancelAll(self, true);
 				return;
 			}
 		}
+		if (!global::_app->mouse_left)
+			drawerCancelBtnPressed_ = false;
 
 		curY += headerH;
 

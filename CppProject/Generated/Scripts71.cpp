@@ -57,6 +57,13 @@ namespace CppProject
 		tab_control_dragger(self);
 		draw_dragger(self, /*"frameeditorcamerafov"*/ STR(4417), sVar(dx), sVar(dy), dragger_width, idVar(global::tl_edit, value).Value(e_value_CAM_FOV), IntType(1), IntType(1), IntType(170), IntType(45), IntType(0), idInt(idVar(sVar(tab), camera), tbx_fov), ID_action_tl_frame_cam_fov);
 		tab_next(self);
+		{
+			extern RealType tl_ext_get_cam_aspect(IntType tlId);
+			extern IntType tl_ext_get_cam_aspect_tbx();
+			tab_control_dragger(self);
+			draw_dragger(self, StringType("frameeditorcameraaspect"), sVar(dx), sVar(dy), dragger_width, tl_ext_get_cam_aspect(global::tl_edit), 0.01, 0.1, 10.0, 1.0, 0.01, tl_ext_get_cam_aspect_tbx(), IntType(3113), null_, true, false, StringType("frameeditorcameraaspecttip"));
+			tab_next(self);
+		}
 		if (sReal(setting_advanced_mode) > 0)
 		{
 			tab_control_switch(self);

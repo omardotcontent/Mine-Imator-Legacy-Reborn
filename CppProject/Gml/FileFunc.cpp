@@ -379,11 +379,15 @@ namespace CppProject
 
 	IntType json_load_from_string(StringType json, IntType typeMapId = 0)
 	{
-		if (json.IsEmpty() || (!json.StartsWith("{") && !json.StartsWith("[")))
+		QByteArray utf8 = json.ToUtf8();
+		if (utf8.size() >= 3 && (uchar)utf8[0] == 0xEF && (uchar)utf8[1] == 0xBB && (uchar)utf8[2] == 0xBF)
+			utf8 = utf8.mid(3);
+		QByteArray trimmed = utf8.trimmed();
+		if (trimmed.isEmpty() || (!trimmed.startsWith('{') && !trimmed.startsWith('[')))
 			return -1;
 
 		QJsonParseError jsonError;
-		QJsonDocument loadDoc = QJsonDocument::fromJson(json.ToUtf8(), &jsonError);
+		QJsonDocument loadDoc = QJsonDocument::fromJson(utf8, &jsonError);
 		if (jsonError.error)
 		{
 			global::json_error = jsonError.errorString() + " on line " + NumStr(json.Left(jsonError.offset).Count("\n"));

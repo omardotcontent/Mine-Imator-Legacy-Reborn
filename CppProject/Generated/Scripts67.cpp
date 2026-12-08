@@ -972,7 +972,7 @@ namespace CppProject
 	{
 		if (array_length(VarType::CreateRef(parts)) == IntType(0))
 			return IntType(0);
-		for (IntType _it = 0, _it_max = IntType(2); _it < _it_max; _it++)
+		for (IntType _it = 0, _it_max = IntType(3); _it < _it_max; _it++)
 		{
 			BoolType update = false;
 			for (IntType i = IntType(0); i < array_length(VarType::CreateRef(parts)); i++)

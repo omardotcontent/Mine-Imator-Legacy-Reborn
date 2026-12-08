@@ -981,10 +981,29 @@ namespace CppProject
 		ds_list_clear(sInt(recent_list_display));
 		recent_update_sort(self, pinnedlist);
 		recent_update_sort(self, unpinnedlist);
+		extern StringType g_recent_search;
+		StringType searchUpper = string_upper(g_recent_search);
+		auto matchesSearch = [&](VarType item) -> BoolType {
+			if (searchUpper == /*""*/ STR(0))
+				return true;
+			StringType nm = string_upper(filename_name(idVar(item, name)));
+			if (string_contains(nm, searchUpper))
+				return true;
+			StringType fn = string_upper(filename_name(idVar(item, filename)));
+			return string_contains(fn, searchUpper);
+		};
 		for (IntType i = IntType(0); i < ds_list_size(pinnedlist); i++)
-			ds_list_add({ sInt(recent_list_display), DsList(pinnedlist).Value(i) });
+		{
+			VarType it = DsList(pinnedlist).Value(i);
+			if (matchesSearch(it))
+				ds_list_add({ sInt(recent_list_display), it });
+		}
 		for (IntType i = IntType(0); i < ds_list_size(unpinnedlist); i++)
-			ds_list_add({ sInt(recent_list_display), DsList(unpinnedlist).Value(i) });
+		{
+			VarType it = DsList(unpinnedlist).Value(i);
+			if (matchesSearch(it))
+				ds_list_add({ sInt(recent_list_display), it });
+		}
 		sReal(recent_list_amount) = ds_list_size(sInt(recent_list_display));
 		ds_list_destroy(pinnedlist);
 		ds_list_destroy(unpinnedlist);

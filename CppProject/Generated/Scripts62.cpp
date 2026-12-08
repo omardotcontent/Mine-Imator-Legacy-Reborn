@@ -422,6 +422,12 @@ namespace CppProject
 		tab_control_switch(self);
 		draw_switch(self, /*"settingsplacenew"*/ STR(3921), sVar(dx), sVar(dy), sVar(setting_place_new), ID_action_setting_place_new);
 		tab_next(self);
+		{
+			extern BoolType g_setting_select_locked_parent;
+			tab_control_switch(self);
+			draw_switch(self, StringType("settingsselectlockedparent"), sVar(dx), sVar(dy), g_setting_select_locked_parent, IntType(3112), StringType("settingsselectlockedparenttip"));
+			tab_next(self);
+		}
 	}
 	
 	void tab_settings_program(ScopeAny self)

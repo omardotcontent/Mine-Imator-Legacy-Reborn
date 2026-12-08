@@ -4950,5 +4950,15 @@
 	"asyncloadcancelled": "Background loading cancelled.",
 	"asyncloadmore": "+%1 more queued...",
 	"asyncloadblocksave": "Please wait for background loading to finish before saving.",
-	"asyncloadblockexport": "Please wait for background loading to finish before exporting."
+	"asyncloadblockexport": "Please wait for background loading to finish before exporting.",
+	"recentsearchcaption": "Search projects...",
+	"settingsselectlockedparent": "Select locked parent",
+	"settingsselectlockedparenttip": "Clicking a locked child object in the viewport selects its unlocked parent instead of ignoring the click.",
+	"frameeditorcameraaspect": "Aspect multiplier",
+	"frameeditorcameraaspecttip": "Multiplies the camera horizontal aspect ratio for anamorphic or stretched projection effects (1.0 = default).",
+	"viewoverlaysettings": "Overlays",
+	"viewoverlaycontrols": "Transform controls",
+	"viewoverlayshapes": "Object wireframes",
+	"viewoverlayguides": "Camera & light guides",
+	"viewoverlayguidestip": "Show selected camera frustum / DOF planes and point or spotlight range & fade guides in the viewport."
 }

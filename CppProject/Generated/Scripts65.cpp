@@ -7,6 +7,7 @@
 */
 
 #include "Scripts.hpp"
+#include "Asset/AsyncLoader.hpp"
 #include "Asset/ExternalRig.hpp"
 
 namespace CppProject
@@ -711,6 +712,8 @@ namespace CppProject
 	
 	void temp_update_model_timeline_tree(ScopeAny self, VarType hobj)
 	{
+		if (sVar(type) == e_temp_type_MODEL && sVar(model) != null_ && AsyncLoader::Instance().IsResourcePending(sVar(model)))
+			return;
 		withAll (obj_timeline, self->id)
 		{
 			if (self->temp != self.otherId || (self->part_list == null_ && !(self->part_of == null_ && self->type == e_tl_type_MODEL && ext_rig_temp_has_rig(self->temp))))

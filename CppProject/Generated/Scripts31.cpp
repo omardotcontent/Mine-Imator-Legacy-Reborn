@@ -533,7 +533,7 @@ namespace CppProject
 	
 	StringType file_dialog_open_asset(BoolType multiple)
 	{
-		StringType exts = asset_exts + StringType(";*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
+		StringType exts = asset_exts + StringType("*.schem;*.litematic;*.obj;*.gltf;*.glb;*.bbmodel;*.fbx;*.mp4;*.webm;*.mov;*.avi;*.mkv;*.gif");
 		if (multiple)
 			return file_dialog_open_multiple(text_get({ /*"filedialogopenasset"*/ STR(1265) }) + /*"|"*/ STR(981) + exts, /*""*/ STR(0), /*""*/ STR(0), text_get({ /*"filedialogopenassetcaption"*/ STR(1266) }));
 		else

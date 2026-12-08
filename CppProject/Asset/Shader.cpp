@@ -1016,8 +1016,9 @@ namespace CppProject
 				AddUniform(name, typeName, isStatic, isArray, arrayMaxSize);
 			}
 
-			#if API_D3D11 // Erase uniforms in HLSL, replaced by Cbuffer
+			#if API_D3D11 // Erase uniforms in HLSL/Vulkan, replaced by Cbuffer/SSBO
 				code.replace(match.captured(0) + "\n", "");
+				code.replace(match.captured(0), "");
 			#else
 				if (VK_ACTIVE)
 				{

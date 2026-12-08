@@ -72,6 +72,104 @@ namespace CppProject
 		
 	}
 	
+	static void view_shape_camera_frustum(IntType tl)
+	{
+		extern RealType tl_ext_get_cam_aspect(IntType tlId);
+		RealType camW = max({ 1.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_WIDTH) });
+		RealType camH = max({ 1.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_HEIGHT) });
+		RealType ratio = (camW / camH) * tl_ext_get_cam_aspect(tl);
+		RealType fov = (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_FOV);
+		RealType sizemath = tan(degtorad(fov * 0.5));
+		RealType cnear = global::cam_near;
+		RealType cfar = global::cam_far;
+
+		ArrType viewfrustumpoints = ArrType::From({
+			point3D(-((sizemath * cnear) * ratio), cnear, -sizemath * cnear),
+			point3D(-((sizemath * cnear) * ratio), cnear,  sizemath * cnear),
+			point3D( ((sizemath * cnear) * ratio), cnear, -sizemath * cnear),
+			point3D( ((sizemath * cnear) * ratio), cnear,  sizemath * cnear),
+			point3D(-((sizemath * cfar) * ratio),  cfar,  -sizemath * cfar),
+			point3D(-((sizemath * cfar) * ratio),  cfar,   sizemath * cfar),
+			point3D( ((sizemath * cfar) * ratio),  cfar,  -sizemath * cfar),
+			point3D( ((sizemath * cfar) * ratio),  cfar,   sizemath * cfar)
+		});
+
+		draw_set_color((IntType)global::c_control_red);
+		draw_set_alpha(0.5);
+		view_shape_draw({ viewfrustumpoints, ObjType(obj_timeline, tl)->matrix });
+		draw_set_color(c_white);
+		draw_set_alpha(1.0);
+	}
+
+	static void view_shape_camera_frustum_dof(IntType tl)
+	{
+		extern RealType tl_ext_get_cam_aspect(IntType tlId);
+		RealType camW = max({ 1.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_WIDTH) });
+		RealType camH = max({ 1.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_HEIGHT) });
+		RealType ratio = (camW / camH) * tl_ext_get_cam_aspect(tl);
+		RealType fov = (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_FOV);
+		RealType sizemath = tan(degtorad(fov * 0.5));
+
+		RealType cnear = global::cam_near;
+		RealType cfar = global::cam_far;
+		RealType depth = (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_DOF_DEPTH);
+		RealType range = (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_DOF_RANGE);
+		RealType fade = (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_CAM_DOF_FADE_SIZE);
+
+		RealType dofnear = min({ cfar, max({ cnear, depth - range }) });
+		RealType doffar = min({ cfar, max({ cnear, depth + range }) });
+		RealType dofblurnear = min({ cfar, max({ cnear, (depth - range) - fade }) });
+		RealType dofblurfar = min({ cfar, max({ cnear, (depth + range) + fade }) });
+
+		ArrType dofPts = ArrType::From({
+			point3D(-((sizemath * dofnear) * ratio), dofnear, -sizemath * dofnear),
+			point3D(-((sizemath * dofnear) * ratio), dofnear,  sizemath * dofnear),
+			point3D( ((sizemath * dofnear) * ratio), dofnear, -sizemath * dofnear),
+			point3D( ((sizemath * dofnear) * ratio), dofnear,  sizemath * dofnear),
+			point3D(-((sizemath * doffar) * ratio),  doffar,  -sizemath * doffar),
+			point3D(-((sizemath * doffar) * ratio),  doffar,   sizemath * doffar),
+			point3D( ((sizemath * doffar) * ratio),  doffar,  -sizemath * doffar),
+			point3D( ((sizemath * doffar) * ratio),  doffar,   sizemath * doffar)
+		});
+		ArrType blurPts = ArrType::From({
+			point3D(-((sizemath * dofblurnear) * ratio), dofblurnear, -sizemath * dofblurnear),
+			point3D(-((sizemath * dofblurnear) * ratio), dofblurnear,  sizemath * dofblurnear),
+			point3D( ((sizemath * dofblurnear) * ratio), dofblurnear, -sizemath * dofblurnear),
+			point3D( ((sizemath * dofblurnear) * ratio), dofblurnear,  sizemath * dofblurnear),
+			point3D(-((sizemath * dofblurfar) * ratio),  dofblurfar,  -sizemath * dofblurfar),
+			point3D(-((sizemath * dofblurfar) * ratio),  dofblurfar,   sizemath * dofblurfar),
+			point3D( ((sizemath * dofblurfar) * ratio),  dofblurfar,  -sizemath * dofblurfar),
+			point3D( ((sizemath * dofblurfar) * ratio),  dofblurfar,   sizemath * dofblurfar)
+		});
+
+		ArrType mat = array_copy_1d(ObjType(obj_timeline, tl)->matrix);
+		matrix_remove_scale(VarType::CreateRef(mat));
+
+		draw_set_alpha(0.5);
+		draw_set_color((IntType)global::c_control_blue);
+		view_shape_line(point3D_mul_matrix(dofPts.Value(0), mat), point3D_mul_matrix(dofPts.Value(1), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(1), mat), point3D_mul_matrix(dofPts.Value(3), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(3), mat), point3D_mul_matrix(dofPts.Value(2), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(2), mat), point3D_mul_matrix(dofPts.Value(0), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(4), mat), point3D_mul_matrix(dofPts.Value(5), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(5), mat), point3D_mul_matrix(dofPts.Value(7), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(7), mat), point3D_mul_matrix(dofPts.Value(6), mat));
+		view_shape_line(point3D_mul_matrix(dofPts.Value(6), mat), point3D_mul_matrix(dofPts.Value(4), mat));
+
+		draw_set_color((IntType)global::c_control_cyan);
+		view_shape_line(point3D_mul_matrix(blurPts.Value(0), mat), point3D_mul_matrix(blurPts.Value(1), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(1), mat), point3D_mul_matrix(blurPts.Value(3), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(3), mat), point3D_mul_matrix(blurPts.Value(2), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(2), mat), point3D_mul_matrix(blurPts.Value(0), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(4), mat), point3D_mul_matrix(blurPts.Value(5), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(5), mat), point3D_mul_matrix(blurPts.Value(7), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(7), mat), point3D_mul_matrix(blurPts.Value(6), mat));
+		view_shape_line(point3D_mul_matrix(blurPts.Value(6), mat), point3D_mul_matrix(blurPts.Value(4), mat));
+
+		draw_set_color(c_white);
+		draw_set_alpha(1.0);
+	}
+
 	void view_shape_camera(IntType tl)
 	{
 		VarType mat = ObjType(obj_timeline, tl)->matrix;
@@ -87,22 +185,32 @@ namespace CppProject
 			mat = matrix_multiply(shakemat, mat);
 		}
 		matrix_remove_scale(VarType::CreateRef(mat));
+		ArrType basemat = array_copy_1d(ObjType(obj_timeline, tl)->matrix);
+		matrix_remove_scale(VarType::CreateRef(basemat));
 		view_shape_box({ point3D(-3.5, -IntType(5), -IntType(4)), point3D(3.5, IntType(5), IntType(4)), ObjType(obj_timeline, tl)->matrix });
 		view_shape_circle({ point3D(IntType(0), IntType(3), 6.5), 2.5, ObjType(obj_timeline, tl)->matrix });
 		view_shape_circle({ point3D(IntType(0), -IntType(3), 6.5), 2.5, ObjType(obj_timeline, tl)->matrix });
 		ArrType lens = ArrType::From({ point3D(-1.5, IntType(5), -1.5), point3D(-1.5, IntType(5), 1.5), point3D(1.5, IntType(5), -1.5), point3D(1.5, IntType(5), 1.5), point3D(-IntType(3), IntType(9), -IntType(3)), point3D(-IntType(3), IntType(9), IntType(3)), point3D(IntType(3), IntType(9), -IntType(3)), point3D(IntType(3), IntType(9), IntType(3)) });
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(0)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(1)), ObjType(obj_timeline, tl)->matrix));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(1)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(3)), ObjType(obj_timeline, tl)->matrix));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(3)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(2)), ObjType(obj_timeline, tl)->matrix));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(2)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(0)), ObjType(obj_timeline, tl)->matrix));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(0)), basemat), point3D_mul_matrix(lens.Value(IntType(1)), basemat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(1)), basemat), point3D_mul_matrix(lens.Value(IntType(3)), basemat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(3)), basemat), point3D_mul_matrix(lens.Value(IntType(2)), basemat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(2)), basemat), point3D_mul_matrix(lens.Value(IntType(0)), basemat));
 		view_shape_line(point3D_mul_matrix(lens.Value(IntType(4)), mat), point3D_mul_matrix(lens.Value(IntType(5)), mat));
 		view_shape_line(point3D_mul_matrix(lens.Value(IntType(5)), mat), point3D_mul_matrix(lens.Value(IntType(7)), mat));
 		view_shape_line(point3D_mul_matrix(lens.Value(IntType(7)), mat), point3D_mul_matrix(lens.Value(IntType(6)), mat));
 		view_shape_line(point3D_mul_matrix(lens.Value(IntType(6)), mat), point3D_mul_matrix(lens.Value(IntType(4)), mat));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(0)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(4)), mat));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(1)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(5)), mat));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(3)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(7)), mat));
-		view_shape_line(point3D_mul_matrix(lens.Value(IntType(2)), ObjType(obj_timeline, tl)->matrix), point3D_mul_matrix(lens.Value(IntType(6)), mat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(0)), basemat), point3D_mul_matrix(lens.Value(IntType(4)), mat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(1)), basemat), point3D_mul_matrix(lens.Value(IntType(5)), mat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(3)), basemat), point3D_mul_matrix(lens.Value(IntType(7)), mat));
+		view_shape_line(point3D_mul_matrix(lens.Value(IntType(2)), basemat), point3D_mul_matrix(lens.Value(IntType(6)), mat));
+
+		extern BoolType g_setting_overlay_timeline_guides;
+		if (ObjType(obj_timeline, tl)->selected > 0 && g_setting_overlay_timeline_guides && mod(ObjType(obj_timeline, tl)->value.Value(e_value_CAM_FOV), IntType(180)) != IntType(0))
+		{
+			if (ObjType(obj_timeline, tl)->value.Value(e_value_CAM_DOF) > 0)
+				view_shape_camera_frustum_dof(tl);
+			view_shape_camera_frustum(tl);
+		}
 	}
 	
 	RealType view_shape_circle(VarArgs argument)
@@ -368,11 +476,40 @@ namespace CppProject
 	{
 		view_shape_circle({ point3D_add(ObjType(obj_timeline, tl)->world_pos, vec3(IntType(0), IntType(0), IntType(4))), IntType(4) });
 		view_shape_box({ point3D_add(ObjType(obj_timeline, tl)->world_pos, vec3(-1.5, -1.5, -IntType(4))), point3D_add(ObjType(obj_timeline, tl)->world_pos, vec3(1.5, 1.5, IntType(0))) });
+		extern BoolType g_setting_overlay_timeline_guides;
+		if (ObjType(obj_timeline, tl)->selected > 0 && g_setting_overlay_timeline_guides)
+		{
+			RealType range = max({ 0.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_LIGHT_RANGE) });
+			RealType fade = clamp(1.0 - (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_LIGHT_FADE_SIZE), 0.0, 1.0);
+			draw_set_alpha(0.5);
+			draw_set_color((IntType)global::c_control_red);
+			view_shape_circle({ ObjType(obj_timeline, tl)->world_pos, range });
+			draw_set_color((IntType)global::c_control_yellow);
+			view_shape_circle({ ObjType(obj_timeline, tl)->world_pos, range * fade });
+			draw_set_color(c_white);
+			draw_set_alpha(1.0);
+		}
 	}
 	
 	ArrType view_shape_project(VarType point)
 	{
 		return point3D_project(point, global::view_proj_matrix, global::_app->content_width, global::_app->content_height);
+	}
+
+	static void view_shape_spotlight_guidecircle(const ArrType& mat, RealType range, RealType radius)
+	{
+		RealType length = max({ 0.0, range });
+		RealType lensin = sin(degtorad(radius * 0.5));
+		RealType lencos = cos(degtorad(radius * 0.5));
+		const RealType detail = 32.0;
+		VecType start3D = point3D_mul_matrix(point3D(cos(0.0) * length * lensin, abs(length * lencos), sin(0.0) * length * lensin), mat);
+		for (IntType step = 1; step <= (IntType)detail; step++)
+		{
+			RealType frac = (RealType)step / detail;
+			VecType end3D = point3D_mul_matrix(point3D(cos(pi_ * 2.0 * frac) * length * lensin, abs(length * lencos), sin(pi_ * 2.0 * frac) * length * lensin), mat);
+			view_shape_line(start3D, end3D);
+			start3D = end3D;
+		}
 	}
 	
 	void view_shape_spotlight(IntType tl)
@@ -381,6 +518,35 @@ namespace CppProject
 		view_shape_circle({ ObjType(obj_timeline, tl)->world_pos, IntType(2) });
 		points = ArrType::From({ point3D(-IntType(2), -IntType(3), -IntType(2)), point3D(-IntType(2), -IntType(3), IntType(2)), point3D(IntType(2), -IntType(3), -IntType(2)), point3D(IntType(2), -IntType(3), IntType(2)), point3D(-IntType(4), IntType(6), -IntType(4)), point3D(-IntType(4), IntType(6), IntType(4)), point3D(IntType(4), IntType(6), -IntType(4)), point3D(IntType(4), IntType(6), IntType(4)) });
 		view_shape_draw({ points, ObjType(obj_timeline, tl)->matrix });
+
+		extern BoolType g_setting_overlay_timeline_guides;
+		if (ObjType(obj_timeline, tl)->selected > 0 && g_setting_overlay_timeline_guides)
+		{
+			ArrType mat = array_copy_1d(ObjType(obj_timeline, tl)->matrix);
+			matrix_remove_scale(VarType::CreateRef(mat));
+			RealType range = max({ 0.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_LIGHT_RANGE) });
+			RealType radius = max({ 0.0, (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_LIGHT_SPOT_RADIUS) });
+			RealType sharpness = clamp((RealType)ObjType(obj_timeline, tl)->value.Value(e_value_LIGHT_SPOT_SHARPNESS), 0.0, 1.0);
+			RealType fade = clamp(1.0 - (RealType)ObjType(obj_timeline, tl)->value.Value(e_value_LIGHT_FADE_SIZE), 0.0, 1.0);
+			RealType lensin = sin(degtorad(radius * 0.5));
+			RealType lencos = cos(degtorad(radius * 0.5));
+
+			draw_set_alpha(0.5);
+			draw_set_color((IntType)global::c_control_yellow);
+			view_shape_spotlight_guidecircle(mat, range, radius * sharpness);
+			view_shape_spotlight_guidecircle(mat, range * fade, radius);
+
+			draw_set_color((IntType)global::c_control_red);
+			VecType origin = point3D_mul_matrix(point3D(0.0, 0.0, 0.0), mat);
+			view_shape_line(origin, point3D_mul_matrix(point3D(0.0, range, 0.0), mat));
+			view_shape_line(origin, point3D_mul_matrix(point3D(0.0, abs(range * lencos), range * lensin), mat));
+			view_shape_line(origin, point3D_mul_matrix(point3D(0.0, abs(range * lencos), range * -lensin), mat));
+			view_shape_line(origin, point3D_mul_matrix(point3D(range * lensin, abs(range * lencos), 0.0), mat));
+			view_shape_line(origin, point3D_mul_matrix(point3D(range * -lensin, abs(range * lencos), 0.0), mat));
+			view_shape_spotlight_guidecircle(mat, range, radius);
+			draw_set_color(c_white);
+			draw_set_alpha(1.0);
+		}
 	}
 	
 	RealType view_shape_tnb_frame(VarType pos, VarType tangent, VarType normal)
@@ -783,51 +949,56 @@ namespace CppProject
 		
 		if (ObjType(obj_view, view)->gizmos > 0)
 		{
-			if (global::tl_edit_amount > IntType(0))
+			extern BoolType g_setting_overlay_view_controls;
+			extern BoolType g_setting_overlay_view_shapes;
+			if (g_setting_overlay_view_controls && global::tl_edit_amount > IntType(0))
 				ObjType(obj_view, view)->surface_select = render_select(self, e_render_mode_SELECT, ObjType(obj_view, view)->surface_select);
 			if (surface_exists((IntType)(global::render_target)))
 			{
 				surface_set_target((IntType)(global::render_target));
 			{
-				withAll (obj_timeline, global::_app->id)
+				if (g_setting_overlay_view_shapes)
 				{
-					withOne (app, global::_app->id, self->id)
+					withAll (obj_timeline, global::_app->id)
 					{
-						IntType tl = self.otherId;
-						if (ObjType(obj_timeline, tl)->hide > 0 || !ObjType(obj_timeline, tl)->value_inherit.Value(e_value_VISIBLE))
-							continue;
-						draw_set_color((ObjType(obj_timeline, tl)->selected > 0 || ObjType(obj_timeline, tl)->parent_is_selected) ? c_white : c_controls);
-						if (ObjType(obj_timeline, tl)->type == e_tl_type_SPOT_LIGHT)
-							view_shape_spotlight(tl);
-						else
-							if (ObjType(obj_timeline, tl)->type == e_tl_type_POINT_LIGHT)
-								view_shape_pointlight(tl);
+						withOne (app, global::_app->id, self->id)
+						{
+							IntType tl = self.otherId;
+							if (ObjType(obj_timeline, tl)->hide > 0 || !ObjType(obj_timeline, tl)->value_inherit.Value(e_value_VISIBLE))
+								continue;
+							draw_set_color((ObjType(obj_timeline, tl)->selected > 0 || ObjType(obj_timeline, tl)->parent_is_selected) ? c_white : c_controls);
+							if (ObjType(obj_timeline, tl)->type == e_tl_type_SPOT_LIGHT)
+								view_shape_spotlight(tl);
 							else
-								if (ObjType(obj_timeline, tl)->type == e_tl_type_CAMERA && tl != cam)
-									view_shape_camera(tl);
+								if (ObjType(obj_timeline, tl)->type == e_tl_type_POINT_LIGHT)
+									view_shape_pointlight(tl);
 								else
-									if (ObjType(obj_timeline, tl)->type == e_tl_type_PARTICLE_SPAWNER)
-										view_shape_particles(tl);
+									if (ObjType(obj_timeline, tl)->type == e_tl_type_CAMERA && tl != cam)
+										view_shape_camera(tl);
 									else
-										if (ObjType(obj_timeline, tl)->type == e_tl_type_PATH)
-											view_shape_path(ScopeAny(self), view, tl);
-						
-						extern void view_draw_extended_gizmos(ScopeAny self, IntType view, IntType tl, VarType cam);
-						view_draw_extended_gizmos(ScopeAny(self), view, tl, cam);
+										if (ObjType(obj_timeline, tl)->type == e_tl_type_PARTICLE_SPAWNER)
+											view_shape_particles(tl);
+										else
+											if (ObjType(obj_timeline, tl)->type == e_tl_type_PATH)
+												view_shape_path(ScopeAny(self), view, tl);
+							
+							extern void view_draw_extended_gizmos(ScopeAny self, IntType view, IntType tl, VarType cam);
+							view_draw_extended_gizmos(ScopeAny(self), view, tl, cam);
+									
 								
 							
-						
-						
-						if (dev_mode_show_bones && ObjType(obj_timeline, tl)->selected > 0 && ObjType(obj_timeline, tl)->type == e_tl_type_BODYPART && array_length(VarType::CreateRef(ObjType(obj_timeline, tl)->part_joints_pos)) > IntType(0))
-						{
-							for (IntType i = IntType(0); i < IntType(2); i++)
-								view_shape_bone(ObjType(obj_timeline, tl)->part_joints_pos.Value(i), point3D_distance(ObjType(obj_timeline, tl)->part_joints_pos.Value(i), ObjType(obj_timeline, tl)->part_joints_pos.Value(i + IntType(1))), ObjType(obj_timeline, tl)->part_joints_bone_matrix.Value(i));
+							
+							if (dev_mode_show_bones && ObjType(obj_timeline, tl)->selected > 0 && ObjType(obj_timeline, tl)->type == e_tl_type_BODYPART && array_length(VarType::CreateRef(ObjType(obj_timeline, tl)->part_joints_pos)) > IntType(0))
+							{
+								for (IntType i = IntType(0); i < IntType(2); i++)
+									view_shape_bone(ObjType(obj_timeline, tl)->part_joints_pos.Value(i), point3D_distance(ObjType(obj_timeline, tl)->part_joints_pos.Value(i), ObjType(obj_timeline, tl)->part_joints_pos.Value(i + IntType(1))), ObjType(obj_timeline, tl)->part_joints_bone_matrix.Value(i));
+							}
 						}
+						
 					}
-					
 				}
 				
-				if (global::tl_edit != null_ && instance_exists(global::tl_edit) && global::tl_edit != cam && ObjType(obj_view, view)->gizmos > 0)
+				if (g_setting_overlay_view_controls && global::tl_edit != null_ && instance_exists(global::tl_edit) && global::tl_edit != cam && ObjType(obj_view, view)->gizmos > 0)
 				{
 					BoolType vis = idBool(global::tl_edit, render_visible);
 					idVec(global::tl_edit, world_pos_2d) = view_shape_project(idVar(global::tl_edit, world_pos));

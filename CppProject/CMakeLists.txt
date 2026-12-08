@@ -57,6 +57,7 @@ if (WIN32)
 		find_package(libzip CONFIG REQUIRED)
 		find_package(Freetype REQUIRED)
 		find_package(OpenAL CONFIG REQUIRED)
+		find_package(VulkanHeaders CONFIG QUIET)
 
 		set(FFMPEG_DIR "$ENV{FFMPEG_DIR}" CACHE PATH "FFmpeg root directory")
 		set(FFMPEG_INCLUDE_DIRS "${FFMPEG_DIR}/include")
@@ -79,6 +80,9 @@ if (WIN32)
 			"d3d11.lib" "d3dcompiler.lib"
 			"Winmm" "Ole32" "User32" "Ws2_32" "Bcrypt"
 		)
+		if (TARGET Vulkan::Headers)
+			list(APPEND LIBS Vulkan::Headers)
+		endif()
 	else()
 		set(DEV_DIR $ENV{DEV_DIR})
 		set(EXT_DIR "${CMAKE_SOURCE_DIR}/External/${WIN_EXT_FOLDER}")

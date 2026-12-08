@@ -542,6 +542,11 @@ namespace CppProject
 	BoolType g_setting_gizmo_volume = true;
 	BoolType g_setting_gizmo_hdr_light = true;
 	BoolType g_setting_gizmo_modifiers = true;
+	BoolType g_setting_select_locked_parent = false;
+	BoolType g_setting_overlay_view_controls = true;
+	BoolType g_setting_overlay_view_shapes = true;
+	BoolType g_setting_overlay_timeline_guides = false;
+	StringType g_recent_search = /*""*/ STR(0);
 
 	BoolType g_cam_work_bookmark_used[5] = { false, false, false, false, false };
 	VecType g_cam_work_bookmark_from[5];
